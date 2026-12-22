@@ -195,6 +195,9 @@ export function formatShiftMinutes(minutes: number | null | undefined): string |
     return [h ? `${h} sa` : "", m ? `${m} dk` : ""].filter(Boolean).join(" ") || "0 dk";
 }
 
+/** Boşluksuz plaka: 2 rakam + 1–3 harf + 2–4 rakam (sunucudaki normalize-plate ile aynı kural) */
+export const PLATE_RE = /^\d{2}[A-Z]{1,3}\d{2,4}$/;
+
 export type PersonnelSensitive = {
     // Genel
     maritalStatus: MaritalStatus | null;
@@ -202,6 +205,9 @@ export type PersonnelSensitive = {
     // İletişim — şahsi
     personalEmails: string[]; // birden fazla olabilir
     personalPhone: string | null;
+    /** Şahsi araç: günlük kayıtta "Şahsi araç" seçilince plaka buradan önerilir */
+    personalVehiclePlate: string | null;
+    personalVehicleModel: string | null;
 
     // İş bilgileri
     officialStartDate: string | null; // İşe başlama (resmi)

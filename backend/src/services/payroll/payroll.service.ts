@@ -30,8 +30,8 @@ import { getPayrollParams } from "../../constants/payroll-params.js";
 import { calculateMonthlyPayroll, minimumWageTaxBase, proratedSalary, solveGrossForNet } from "./payroll-engine.js";
 import { garnishmentLines, type GarnishmentFile } from "./garnishment-rules.js";
 import { applyRecurringAdjustments } from "./payroll-personnel.service.js";
-import { workplaceResolver } from "./payroll-workplace.service.js";
-import { decryptOptional } from "../../utils/crypto.js";
+import { employerResolver } from "./payroll-workplace.service.js";
+import { decryptOrNull } from "../../utils/crypto.js";
 import { computeTimesheets, premiumDaysFor, type TimesheetFigures } from "./payroll-timesheet.service.js";
 
 /** Toplu girişte sistem rakamlarına eklenebilen alanlar */
@@ -165,7 +165,7 @@ export async function getPeriodSummary(year: number, month: number) {
   const period = await ensurePeriod(year, month);
   const monthStart = new Date(Date.UTC(year, month - 1, 1));
   const monthEnd = new Date(Date.UTC(year, month, 0));
-  const [cards, timesheets, approved, adjustments, slips, bankExported, sgkFiled, garnishments, pendingReports] = await Promise.all([
+  const [cards, timesheets, approved, adjustments, slips, bankExported, sgkFiled, garnishments, pendingReports, returned] = await Promise.all([
     prisma.payrollWageCard.count({ where: { isActive: true, user: { isActive: true } } }),
     prisma.payrollTimesheet.count({ where: { periodId: period.id } }),
     prisma.payrollTimesheet.count({ where: { periodId: period.id, status: "APPROVED" } }),
@@ -179,6 +179,7 @@ export async function getPeriodSummary(year: number, month: number) {
     prisma.payrollSgkDocument.count({ where: { year, month, documentType: "ASIL" } }),
     prisma.payrollGarnishment.count({ where: { isClosed: false, date: { lte: monthEnd } } }),
     prisma.payrollSickReport.count({ where: { status: "PENDING", startDate: { lte: monthEnd }, endDate: { gte: monthStart } } }),
+    prisma.payrollSlip.count({ where: { periodId: period.id, paymentStatus: "RETURNED" } }),
   ]);
 
   return {
@@ -201,6 +202,8 @@ export async function getPeriodSummary(year: number, month: number) {
       sgkDocuments: sgkFiled,
       activeGarnishments: garnishments,
       pendingReports,
+      /** Bankadan dönen, yeniden ödenmeyi bekleyen maaşlar */
+      returnedPayments: returned,
     },
     totals: {
       gross: toFixed2(m(slips._sum.grossEarnings)),
@@ -685,7 +688,7 @@ export async function deleteTimesheets(ids: number[]) {
 export async function getTimesheetCard(id: number) {
   const row = await prisma.payrollTimesheet.findUnique({ where: { id }, include: timesheetInclude });
   if (!row) notFound("Puantaj bulunamadı.", "PAYROLL_TIMESHEET_NOT_FOUND");
-  const [card, adjustments, slip, neighbours] = await Promise.all([
+  const [card, adjustments, slip, neighbours, personnelCard] = await Promise.all([
     prisma.payrollWageCard.findUnique({ where: { userId: row.userId } }),
     prisma.payrollAdjustment.findMany({
       where: { periodId: row.periodId, userId: row.userId },
@@ -700,10 +703,14 @@ export async function getTimesheetCard(id: number) {
       select: { id: true, userId: true },
       orderBy: { userId: "desc" },
     }),
+    prisma.payrollPersonnelCard.findUnique({ where: { userId: row.userId }, select: { insuranceGroup: true } }),
   ]);
   const index = neighbours.findIndex((item) => item.id === id);
+  const group = personnelCard?.insuranceGroup ?? "SIGORTALI";
   return {
     timesheet: serializeTimesheet(row),
+    /** Personel Kartı'ndaki sigorta grubu (Emekli → SGDP ile hesaplanır) */
+    insuranceGroup: INSURANCE_LABELS[group] ?? group,
     monthDays: monthDays(row.period.year, row.period.month),
     dailyHours: DAILY_HOURS,
     monthlyHours: MONTHLY_HOURS,
@@ -1161,7 +1168,17 @@ export function grossItems(monthlyGross: Money, sheet: SheetForPay, grossAdjustm
   return { baseSalary, ...extra, grossEarnings };
 }
 
-type CardForPay = NonNullable<Awaited<ReturnType<typeof prisma.payrollWageCard.findUnique>>>;
+/** Ücret kartı + Personel Kartı'ndaki sigorta grubundan "emekli mi" (SGDP) */
+type CardForPay = NonNullable<Awaited<ReturnType<typeof prisma.payrollWageCard.findUnique>>> & { sgdp?: boolean };
+
+/** Personel Kartı'nda sigorta grubu "Emekli (SGDP)" olanlar */
+async function sgdpUsers(userIds: number[]) {
+  const rows = await prisma.payrollPersonnelCard.findMany({
+    where: { userId: { in: userIds }, insuranceGroup: "EMEKLI" },
+    select: { userId: true },
+  });
+  return new Set(rows.map((row) => row.userId));
+}
 type SheetRow = NonNullable<Awaited<ReturnType<typeof prisma.payrollTimesheet.findUnique>>>;
 type AdjustmentRow = Awaited<ReturnType<typeof prisma.payrollAdjustment.findMany>>[number];
 
@@ -1174,6 +1191,7 @@ function engineOptions(card: CardForPay) {
       : card.treasuryDiscount === "MANUFACTURING"
         ? "manufacturing"
         : "standard") as "none" | "standard" | "manufacturing",
+    sgdp: card.sgdp === true,
   };
 }
 
@@ -1343,7 +1361,8 @@ export async function recalculateUsers(year: number, fromMonth: number, userIds:
       select: { userId: true, cumulativeTaxBaseAfter: true, period: { select: { month: true } } },
     }),
   ]);
-  const cardOf = new Map(cards.map((card) => [card.userId, card]));
+  const retired = await sgdpUsers(userIds);
+  const cardOf = new Map(cards.map((card) => [card.userId, { ...card, sgdp: retired.has(card.userId) }]));
   const garnish = await loadGarnishments(userIds, year, fromMonth);
   const cumulative = new Map<number, { month: number; value: Money }>();
   for (const slip of previousSlips) {
@@ -1429,8 +1448,9 @@ export async function recalculateUsers(year: number, fromMonth: number, userIds:
 export async function previewTimesheet(id: number, input: TimesheetInput) {
   const row = await prisma.payrollTimesheet.findUnique({ where: { id }, include: { period: true } });
   if (!row) notFound("Puantaj bulunamadı.", "PAYROLL_TIMESHEET_NOT_FOUND");
-  const card = await prisma.payrollWageCard.findUnique({ where: { userId: row.userId } });
-  if (!card) badRequest("Bu kişinin ücret kartı yok.", "PAYROLL_NO_WAGE_CARD");
+  const wageCard = await prisma.payrollWageCard.findUnique({ where: { userId: row.userId } });
+  if (!wageCard) badRequest("Bu kişinin ücret kartı yok.", "PAYROLL_NO_WAGE_CARD");
+  const card = { ...wageCard, sgdp: (await sgdpUsers([row.userId])).has(row.userId) };
   const { year, month } = row.period;
   const total = monthDays(year, month);
   const previous = await prisma.payrollSlip.findFirst({
@@ -1598,6 +1618,12 @@ function serializeSlip(row: SlipRow) {
     paymentMethod: row.paymentMethod,
     calculatedAt: row.calculatedAt,
     bankExportId: row.bankExportId,
+    /** Bankadan gelen sonuç: PAID ödendi, RETURNED döndü (boş: gönderildi ya da listede değil) */
+    paymentStatus: row.paymentStatus,
+    /** Muhasebe fişine alındıysa (Personel Puantaj Listesi "M") */
+    accountingExportedAt: row.accountingExportedAt,
+    // Emekli (SGDP): matrah var ama işsizlik primi yok
+    sgdp: m(row.sgkBase) > ZERO && m(row.employeeUnemployment) === ZERO && m(row.employeeSgk) > ZERO,
     ...amounts,
   };
 }
@@ -1640,7 +1666,7 @@ export async function getSlip(id: number) {
  *   dosya bazında gelir.
  * - actorId verilirse (PDF bordro) TC kimlik no açılır ve her kişi için
  *   SensitiveAccessLog'a EXPORT yazılır; verilmezse TC gelmez.
- * - İşveren bilgileri personelin firmasına göre (Bordro İşyeri Bilgileri).
+ * - İşveren bilgileri: firma (İşyeri bilgileri) + kişinin SGK işyeri (şube).
  * - Ödeme tarihi: dönemde girilen; yoksa son banka dosyasının ödeme tarihi.
  */
 export async function getSlipDetails(ids: number[], actorId?: number) {
@@ -1673,14 +1699,14 @@ export async function getSlipDetails(ids: number[], actorId?: number) {
       select: { periodId: true, paymentDate: true },
       orderBy: { createdAt: "desc" },
     }),
-    workplaceResolver(),
+    employerResolver(userIds),
   ]);
 
   const profileOf = new Map(profiles.map((row) => [row.userId, row]));
   const cardOf = new Map(cards.map((row) => [row.userId, row]));
   const tcOf = new Map<number, string | null>();
   if (actorId !== undefined) {
-    for (const userId of userIds) tcOf.set(userId, decryptOptional(profileOf.get(userId)?.tcNoEnc ?? null));
+    for (const userId of userIds) tcOf.set(userId, decryptOrNull(profileOf.get(userId)?.tcNoEnc));
     const withTc = userIds.filter((userId) => tcOf.get(userId));
     if (withTc.length > 0) {
       await prisma.sensitiveAccessLog.createMany({
@@ -1714,7 +1740,7 @@ export async function getSlipDetails(ids: number[], actorId?: number) {
           sgkNo: card?.sgkNumber ?? tcNo,
           jobTitle: row.user.profile?.jobTitle?.nameTr ?? card?.position ?? card?.profession ?? null,
         },
-        employer: resolveWorkplace(profileOf.get(row.userId)?.company ?? null),
+        employer: resolveWorkplace(row.userId, profileOf.get(row.userId)?.company ?? null),
         timesheet: sheet ? serializeTimesheet(sheet) : null,
         adjustments: adjustments
           .filter((item) => key(item.periodId, item.userId) === k)
@@ -1723,6 +1749,9 @@ export async function getSlipDetails(ids: number[], actorId?: number) {
             kind: item.kind,
             title: item.title,
             amount: toFixed2(m(item.amount)),
+            /** Gün/saat ile girilen fişte birim sayısı (tutar ücretten hesaplanır) */
+            quantity: item.quantity ? item.quantity.toString() : null,
+            paymentUnit: item.paymentUnit,
           })),
         garnishments: garnishments
           .filter((item) => key(item.periodId, item.userId) === k)

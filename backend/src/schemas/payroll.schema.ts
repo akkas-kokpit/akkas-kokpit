@@ -364,13 +364,21 @@ export const bankExportSchema = z.object({
   body: z.object({
     year,
     month,
-    branch: z.string().trim().max(120).nullish().transform((v) => v || null),
+    // "all" tüm personel, "none" firması girilmemiş, sayı: grup şirketi
+    company: z.union([z.literal("all"), z.literal("none"), id]),
     paymentDate: date("Ödeme tarihi"),
-    bankCode: code20,
-    branchCode: code20,
-    accountNumber: code20,
-    accountSuffix: code20,
-    format: z.enum(["EXCEL", "TXT"]),
+    description: z.string().trim().min(1, "Açıklama girin (ör. ARALIK 2026 MAAS).").max(50, "Açıklama en fazla 50 karakter olabilir."),
+    onlyReturned: z.boolean().default(false),
+  }),
+});
+
+export const bankPaymentStatusSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    slipIds: z.array(id).min(1, "Kişi seçin.").max(2000),
+    status: z.enum(["SENT", "PAID", "RETURNED"]),
+    note: z.string().trim().max(200).nullish().transform((v) => v || null),
   }),
 });
 
@@ -441,6 +449,14 @@ export const garnishmentListSchema = z.object({
   query: z.object({ status: z.enum(["active", "closed", "all"]).default("active") }),
 });
 export const garnishmentCreateSchema = z.object({ body: garnishmentBody });
+export const garnishmentPaymentSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    ids: z.array(id).min(1, "Listeye alınacak kesinti seçin.").max(1000),
+    paymentDate: date("Ödeme tarihi"),
+  }),
+});
 export const garnishmentUpdateSchema = z.object({ params: z.object({ id }), body: garnishmentBody });
 export const garnishmentDeleteSchema = z.object({
   body: z.object({ ids: z.array(id).min(1, "Silinecek dosyayı seçin.").max(500) }),
@@ -564,21 +580,22 @@ export const paymentDateSchema = z.object({
   body: z.object({ year, month, paymentDate: date("Ödeme tarihi").nullable() }),
 });
 
+const digitsOnlyIban = (value: string | null) => (value ? value.replace(/\s+/g, "").toUpperCase() : null);
 const digitsOnly = (value: string | null) => (value ? value.replace(/\s+/g, "") : null);
 export const workplaceSchema = z.object({
   body: z.object({
     companyId: id.nullable(),
     tradeName: text(250),
-    // SGK işyeri sicil no 26 hanedir; boşluklu yazılabilir, boşluksuz saklanır
-    sgkWorkplaceNo: text(40)
-      .transform(digitsOnly)
-      .refine((v) => v === null || /^\d{26}$/.test(v), "SGK işyeri sicil no 26 haneli olmalıdır."),
     taxOffice: text(80),
     // Vergi kimlik no 10, şahıs işletmesinde TC kimlik no 11 hane
     taxNumber: text(20)
       .transform(digitsOnly)
       .refine((v) => v === null || /^\d{10,11}$/.test(v), "Vergi numarası 10 (ya da 11) haneli olmalıdır."),
     address: text(400),
+    bankName: text(80),
+    bankIban: text(40)
+      .transform(digitsOnlyIban)
+      .refine((v) => v === null || /^TR\d{24}$/.test(v), "Firma hesabı IBAN'ı TR ile başlayan 26 karakter olmalıdır."),
   }),
 });
 
@@ -607,4 +624,39 @@ export const viziteContactSchema = z.object({
     email: z.string().trim().email("Geçerli bir e-posta girin.").max(50),
     phone: z.string().trim().regex(/^5\d{9}$|^05\d{9}$/, "Cep telefonunu 05XXXXXXXXX biçiminde girin."),
   }),
+});
+
+const accountKey = z.enum([
+  "GROSS_EXPENSE",
+  "EMPLOYER_SGK_EXPENSE",
+  "EMPLOYER_UNEMPLOYMENT_EXPENSE",
+  "SGK_PAYABLE",
+  "UNEMPLOYMENT_PAYABLE",
+  "TREASURY_DISCOUNT",
+  "INCOME_TAX_PAYABLE",
+  "STAMP_TAX_PAYABLE",
+  "BES_PAYABLE",
+  "GARNISHMENT_PAYABLE",
+  "OTHER_DEDUCTIONS",
+  "NET_PAYABLE",
+  "ROUNDING",
+]);
+
+export const accountingAccountsSchema = z.object({
+  body: z.object({
+    accounts: z
+      .array(
+        z.object({
+          key: accountKey,
+          code: z.string().trim().min(1, "Hesap kodu boş olamaz.").max(40),
+          name: z.string().trim().min(1, "Hesap adı boş olamaz.").max(120),
+        }),
+      )
+      .min(1)
+      .max(20),
+  }),
+});
+
+export const accountingVoucherSchema = z.object({
+  body: z.object({ year, month, markExported: z.boolean().default(false) }),
 });

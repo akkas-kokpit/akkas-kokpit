@@ -24,6 +24,7 @@ import {
   garnishmentCreateSchema,
   garnishmentDeleteSchema,
   garnishmentListSchema,
+  garnishmentPaymentSchema,
   garnishmentUpdateSchema,
   adjustmentTypeSchema,
   adjustmentTypeUpdateSchema,
@@ -32,6 +33,9 @@ import {
   fisListQuerySchema,
   fisUpdateSchema,
   bankExportSchema,
+  bankPaymentStatusSchema,
+  accountingAccountsSchema,
+  accountingVoucherSchema,
   bulkCreateSchema,
   personnelCardSchema,
   recurringCreateSchema,
@@ -61,6 +65,17 @@ import {
   viziteWorkplaceQuerySchema,
   viziteWorkplaceSchema,
 } from "../schemas/payroll.schema.js";
+import {
+  createGarnishmentPaymentList,
+  getGarnishmentPayments,
+  type GarnishmentPaymentInput,
+} from "../services/payroll/payroll-garnishment-payment.service.js";
+import {
+  buildAccountingVoucher,
+  getAccountingAccounts,
+  saveAccountingAccounts,
+  type AccountKey,
+} from "../services/payroll/payroll-accounting.service.js";
 import {
   approveWithVizite,
   closeWithVizite,
@@ -131,7 +146,13 @@ import {
   type ReportInput,
   type ReportQuery,
 } from "../services/payroll/payroll-report.service.js";
-import { createBankExport, getBankScreen, type BankExportInput } from "../services/payroll/payroll-bank.service.js";
+import {
+  createBankExport,
+  getBankPayments,
+  getBankScreen,
+  setBankPaymentStatus,
+  type BankExportInput,
+} from "../services/payroll/payroll-bank.service.js";
 import {
   createRecurring,
   deleteRecurring,
@@ -431,6 +452,27 @@ payrollRouter.get("/bank", manage, validate(periodQuerySchema), handle((req) => 
   return getBankScreen(year, month);
 }));
 
+// Muhasebe fişi
+payrollRouter.get("/accounting/accounts", manage, handle(() => getAccountingAccounts()));
+
+payrollRouter.put("/accounting/accounts", manage, validate(accountingAccountsSchema), handle((req) =>
+  saveAccountingAccounts((req.body as { accounts: Array<{ key: AccountKey; code: string; name: string }> }).accounts, req.user!.id),
+));
+
+payrollRouter.post("/accounting/voucher", manage, validate(accountingVoucherSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; markExported: boolean };
+  return buildAccountingVoucher(body.year, body.month, body.markExported);
+}));
+
+payrollRouter.get("/bank/payments", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return getBankPayments(year, month);
+}));
+
+payrollRouter.post("/bank/payments/status", manage, validate(bankPaymentStatusSchema), handle((req) =>
+  setBankPaymentStatus(req.body as Parameters<typeof setBankPaymentStatus>[0], req.user!.id),
+));
+
 payrollRouter.post("/bank/export", manage, validate(bankExportSchema), handle((req) =>
   createBankExport(req.body as BankExportInput, req.user!.id),
 201));
@@ -467,6 +509,16 @@ payrollRouter.delete("/fis-turleri/:id", manage, validate(idParamSchema), handle
 ));
 
 // Personel İcra/Nafaka Takibi (DİA PER1090)
+// İcra/nafaka ödeme listesi ("/icra/:id"den önce)
+payrollRouter.get("/icra/payments", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return getGarnishmentPayments(year, month);
+}));
+
+payrollRouter.post("/icra/payments", manage, validate(garnishmentPaymentSchema), handle((req) =>
+  createGarnishmentPaymentList(req.body as GarnishmentPaymentInput, req.user!.id),
+));
+
 payrollRouter.get("/icra", manage, validate(garnishmentListSchema), handle((req) =>
   listGarnishments((req.query.status as "active" | "closed" | "all" | undefined) ?? "active"),
 ));

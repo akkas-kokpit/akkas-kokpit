@@ -15,12 +15,23 @@ export type OverviewEntry = {
   description: string;
   createdAt: string;
   updatedAt: string;
-  vehicle: VehicleSummary;
+  transportMode: "COMPANY_VEHICLE" | "PERSONAL_VEHICLE" | "PUBLIC_TRANSPORT";
+  vehicle: VehicleSummary | null;
+  personalPlate: string | null;
+};
+
+/** Şirket aracı yerine kişinin sahaya nasıl çıktığı */
+export type OverviewOwnTransport = {
+  mode: "PERSONAL_VEHICLE" | "PUBLIC_TRANSPORT";
+  personalPlate: string | null;
 };
 
 export type OverviewPersonDay = {
   user: Person;
   vehicles: VehicleSummary[];
+  ownTransport: OverviewOwnTransport | null;
+  /** O gün araç atanmış ama kişi onu kullanmamış */
+  unusedVehicle: VehicleSummary | null;
   entries: OverviewEntry[];
 };
 

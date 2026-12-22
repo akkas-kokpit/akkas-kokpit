@@ -84,3 +84,22 @@ export function encryptOptional(
 export function decryptOptional(value: string | null): string | null {
     return value === null ? null : decrypt(value);
 }
+/**
+ * Çözülemeyen kayıt (başka anahtarla şifrelenmiş, bozuk) hata fırlatmaz:
+ * null döner. Tek bir kişinin bozuk kaydı kartı ya da listeyi düşürmesin.
+ * Değerin kendisi asla loglanmaz.
+ */
+export function decryptOrNull(value: string | null | undefined): string | null {
+    if (!value) return null;
+    try {
+        return decrypt(value);
+    } catch {
+        console.warn("Şifreli alan çözülemedi (anahtar uyuşmuyor ya da kayıt bozuk).");
+        return null;
+    }
+}
+
+/** Kayıt var ama bu anahtarla açılamıyor mu? */
+export function isUnreadable(value: string | null | undefined): boolean {
+    return Boolean(value) && decryptOrNull(value) === null;
+}

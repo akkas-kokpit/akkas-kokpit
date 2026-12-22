@@ -1,35 +1,53 @@
 /**
- * Bordroda yazan işveren / işyeri bilgileri (ticari unvan, SGK işyeri sicil
- * no, vergi dairesi ve no, adres) ve dönemin maaş ödeme tarihi.
+ * Bordroda yazan işveren bilgileri ve dönemin maaş ödeme tarihi.
  *
- * - Bilgiler grup şirketi başına tutulur; personelin Kişi Kartı'ndaki firması
- *   hangisiyse bordrosunda o yazar.
- * - Firması girilmemiş personel için "varsayılan" kayıt (companyId boş) kullanılır.
+ * İki kaynak birleşir:
+ * - Firma (grup şirketi) başına: ticari unvan, vergi dairesi / no, adres,
+ *   maaş ödeme hesabı (PayrollWorkplace). Firması girilmemiş personel için
+ *   "varsayılan" kayıt (companyId boş).
+ * - Şube başına SGK işyeri (Tuba, E-Bildirge › İşyerleri, PayrollSgkWorkplace):
+ *   SGK işyeri sicil no, şube adı, işyeri adresi. SGK sicili şubeye göre
+ *   verildiği için bordroda kişinin SGK işyerininki yazar ve bordro şube
+ *   (SGK işyeri) bazında ayrılır. Kişinin işyeri E-Bildirge'deki seçimle aynı
+ *   kuralla bulunur (resolveSgkWorkplaces).
  */
 import { prisma } from "../../config/env.js";
+import { AppError } from "../../errors/app-error.js";
+import { HTTP_STATUS } from "../../utils/http-status.js";
 import { ensurePeriod, getPeriodSummary } from "./payroll.service.js";
+import { normalizeIban } from "./payroll-bank.service.js";
+import { resolveSgkWorkplaces, workplaceLabel } from "./payroll-sgk-workplace.service.js";
 
 export type WorkplaceInput = {
   companyId: number | null;
   tradeName: string | null;
-  sgkWorkplaceNo: string | null;
   taxOffice: string | null;
   taxNumber: string | null;
   address: string | null;
+  bankName: string | null;
+  bankIban: string | null;
 };
 
 export type WorkplaceInfo = Omit<WorkplaceInput, "companyId">;
 
-const EMPTY: WorkplaceInfo = { tradeName: null, sgkWorkplaceNo: null, taxOffice: null, taxNumber: null, address: null };
+const EMPTY: WorkplaceInfo = {
+  tradeName: null,
+  taxOffice: null,
+  taxNumber: null,
+  address: null,
+  bankName: null,
+  bankIban: null,
+};
 
 function pick(row: WorkplaceInfo | null | undefined): WorkplaceInfo {
   if (!row) return { ...EMPTY };
   return {
     tradeName: row.tradeName,
-    sgkWorkplaceNo: row.sgkWorkplaceNo,
     taxOffice: row.taxOffice,
     taxNumber: row.taxNumber,
     address: row.address,
+    bankName: row.bankName,
+    bankIban: row.bankIban,
   };
 }
 
@@ -64,6 +82,9 @@ export async function listWorkplaces() {
 
 export async function saveWorkplace(input: WorkplaceInput, actorId: number) {
   const { companyId, ...data } = input;
+  if (data.bankIban && !normalizeIban(data.bankIban)) {
+    throw new AppError("Firma hesabı IBAN'ı geçersiz (kontrol basamağı tutmuyor).", { statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY, code: "PAYROLL_IBAN_INVALID" });
+  }
   if (companyId === null) {
     // companyId boş kayıt tek olmalı (benzersiz indeks boş değerleri ayırmaz)
     const existing = await prisma.payrollWorkplace.findFirst({ where: { companyId: null } });
@@ -93,6 +114,47 @@ export async function workplaceResolver() {
     if (!company) return { ...fallback, companyName: null };
     const own = byCompany.get(company.id) ?? { ...EMPTY };
     return { ...own, tradeName: own.tradeName ?? company.name, companyName: company.name };
+  };
+}
+
+export type Employer = WorkplaceInfo & {
+  companyName: string | null;
+  /** SGK işyeri sicil no (26 hane), kişinin SGK işyerinden */
+  sgkWorkplaceNo: string | null;
+  /** Şube (SGK işyeri) adı, ör. "OSGB · MERKEZ" */
+  branchName: string | null;
+  /** Bordroyu bölmek için: aynı işyerindekiler aynı anahtarı alır */
+  workplaceKey: string;
+};
+
+/**
+ * Kişi başına işveren bilgisi: firma bilgileri + kişinin SGK işyeri (şube).
+ * Unvan: firmanın ticari unvanı, yoksa SGK işyerindeki unvan, yoksa firma adı.
+ * Adres: SGK işyerinin (şubenin) adresi, yoksa firmanınki.
+ * Vergi no: SGK işyerinde girilmişse o, yoksa firmanınki.
+ */
+export async function employerResolver(userIds: number[]) {
+  const [resolveFirm, sgkOf] = await Promise.all([workplaceResolver(), resolveSgkWorkplaces(userIds)]);
+  const ids = [...new Set([...sgkOf.values()].filter((id): id is number => id !== null))];
+  const rows = ids.length
+    ? await prisma.payrollSgkWorkplace.findMany({ where: { id: { in: ids } }, include: { company: { select: { name: true } } } })
+    : [];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return (userId: number, company: { id: number; name: string } | null): Employer => {
+    const firm = resolveFirm(company);
+    const sgkId = sgkOf.get(userId) ?? null;
+    const sgk = sgkId !== null ? byId.get(sgkId) : undefined;
+    // Firmalı personelde firma kaydı yoksa resolveFirm firma adını unvan yapar; SGK unvanı daha doğru
+    const firmHasOwnName = Boolean(firm.tradeName && firm.tradeName !== company?.name);
+    return {
+      ...firm,
+      tradeName: (firmHasOwnName ? firm.tradeName : null) ?? sgk?.unvan ?? firm.tradeName,
+      address: sgk?.adres ?? firm.address,
+      taxNumber: sgk?.vergiNo ?? firm.taxNumber,
+      sgkWorkplaceNo: sgk ? `${sgk.sicilNo}${sgk.kontrolNo}${sgk.araciNo}` : null,
+      branchName: sgk ? workplaceLabel({ company: sgk.company?.name ?? null, name: sgk.name }) : null,
+      workplaceKey: sgk ? `sgk:${sgk.id}` : `firma:${company?.id ?? "-"}`,
+    };
   };
 }
 

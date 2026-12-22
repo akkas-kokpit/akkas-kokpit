@@ -34,12 +34,14 @@ function toEntry(record: OverviewEntryRecord): OverviewEntry {
     description: record.description,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
+    transportMode: record.transportMode,
     vehicle: record.vehicle,
+    personalPlate: record.personalPlate,
   };
 }
 
 export class DailyOverviewService {
-  constructor(private readonly repository: DailyOverviewRepository) {}
+  constructor(private readonly repository: DailyOverviewRepository) { }
 
   async getDay(date?: string): Promise<DailyOverview> {
     const today = todayInIstanbul();
@@ -72,6 +74,8 @@ export class DailyOverviewService {
       const entry = people.get(record.userId) ?? {
         user: record.user,
         vehicles: [],
+        ownTransport: null,
+        unusedVehicle: null,
         entries: [],
       };
       entry.entries.push(toEntry(record));
@@ -79,12 +83,35 @@ export class DailyOverviewService {
     }
 
     for (const person of people.values()) {
-      // Sadece en son atanan araç; o gün ataması yoksa son girdiği kaydın aracı
-      const lastEntry = person.entries.reduce((a, b) =>
-        b.createdAt > a.createdAt ? b : a,
+      // Başlıktaki araç: en son atanan araç; o gün ataması yoksa kaydın aracı
+      const assigned = latestVehicle.get(person.user.id) ?? null;
+      const byTime = [...person.entries].sort((a, b) =>
+        a.createdAt.localeCompare(b.createdAt),
       );
-      const vehicle = latestVehicle.get(person.user.id) ?? lastEntry.vehicle;
-      person.vehicles = vehicle ? [vehicle] : [];
+
+      // Gün içinde şirket aracıyla girdiği kayıt varsa araç kullanılmıştır
+      const lastCompany = byTime
+        .filter((e) => e.transportMode === "COMPANY_VEHICLE")
+        .at(-1);
+      if (lastCompany) {
+        const vehicle = assigned ?? lastCompany.vehicle;
+        person.vehicles = vehicle ? [vehicle] : [];
+      } else {
+        // Hiç şirket aracıyla girmemiş: araç atanmışsa "kullanılmadı"
+        person.unusedVehicle = assigned;
+      }
+
+      // Şahsi araç / toplu taşımayla girdiği son kayıt (ikisi de kullanıldıysa
+      // başlıkta şirket aracıyla yan yana görünür; satırlarda ayrı ayrı yazar)
+      const lastOwn = byTime
+        .filter((e) => e.transportMode !== "COMPANY_VEHICLE")
+        .at(-1);
+      if (lastOwn && lastOwn.transportMode !== "COMPANY_VEHICLE") {
+        person.ownTransport = {
+          mode: lastOwn.transportMode,
+          personalPlate: lastOwn.personalPlate,
+        };
+      }
 
       person.entries.sort(
         (a, b) =>

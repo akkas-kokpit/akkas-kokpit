@@ -15,6 +15,7 @@ import {
     type PersonnelGmailAccount,
     type PersonnelProfile,
     PERSONAL_EMAIL_MAX,
+    PLATE_RE,
 } from "@/lib/personnel";
 import {
     InputField, MiniButton, ReadonlyField,
@@ -34,10 +35,12 @@ function formatPhone(raw: string): string {
     return formatPhoneInput(raw);
 }
 
+type ContactKey = "extension" | "personalEmails" | "personalPhone" | "personalVehiclePlate";
+
 function useBlurErrors(editing: boolean, draft: EditProps["draft"], errors: NonNullable<EditProps["errors"]>) {
     const [blurred, setBlurred] = useState<Record<string, boolean>>({});
     if (!editing && Object.keys(blurred).length > 0) setBlurred({});
-    const fieldError = (key: "extension" | "personalEmails" | "personalPhone") => {
+    const fieldError = (key: ContactKey) => {
         if (!draft) return undefined;
         if (key === "extension") return draft.extension.trim() && !/^\d{2,6}$/.test(draft.extension.trim()) ? "Dahili 2–6 haneli olmalı." : undefined;
         if (key === "personalEmails") {
@@ -46,11 +49,15 @@ function useBlurErrors(editing: boolean, draft: EditProps["draft"], errors: NonN
             const bad = list.find((v) => !isEmail(v));
             return bad ? `Geçerli bir e-posta girin: ${bad}` : undefined;
         }
+        if (key === "personalVehiclePlate") {
+            const v = draft.personalVehiclePlate.replace(/\s/g, "").toLocaleUpperCase("en-US");
+            return v && !PLATE_RE.test(v) ? "Plaka 34 ABC 123 biçiminde olmalı." : undefined;
+        }
         return draft.personalPhone.trim() && !/^0\d{10}$/.test(digits(draft.personalPhone)) ? "0 ile başlayan 11 haneli bir numara girin." : undefined;
     };
     return {
-        blur: (key: "extension" | "personalEmails" | "personalPhone") => () => setBlurred((b) => ({ ...b, [key]: true })),
-        live: (key: "extension" | "personalEmails" | "personalPhone") => errors[key] ?? (blurred[key] ? fieldError(key) : undefined),
+        blur: (key: ContactKey) => () => setBlurred((b) => ({ ...b, [key]: true })),
+        live: (key: ContactKey) => errors[key] ?? (blurred[key] ? fieldError(key) : undefined),
     };
 }
 
@@ -270,6 +277,33 @@ export function ContactSection({
                                         />
                                     )}
                                 </InputField>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <InputField label="Şahsi araç plakası" error={live("personalVehiclePlate")}>
+                                        {({ id, invalid }) => (
+                                            <TextInput
+                                                id={id}
+                                                autoComplete="off"
+                                                placeholder="34 ABC 123"
+                                                invalid={invalid}
+                                                value={draft.personalVehiclePlate}
+                                                onChange={(v) => set("personalVehiclePlate", v.toLocaleUpperCase("en-US"))}
+                                                onBlur={blur("personalVehiclePlate")}
+                                                className="font-mono uppercase"
+                                            />
+                                        )}
+                                    </InputField>
+                                    <InputField label="Araç modeli">
+                                        {({ id }) => (
+                                            <TextInput
+                                                id={id}
+                                                autoComplete="off"
+                                                placeholder="Örn. Fiat Egea"
+                                                value={draft.personalVehicleModel}
+                                                onChange={(v) => set("personalVehicleModel", v)}
+                                            />
+                                        )}
+                                    </InputField>
+                                </div>
                             </div>
                         </MiniCard>
                     )}
@@ -542,6 +576,16 @@ function ContactOverview({ person, profile }: { person: Person; profile: Personn
                     </InfoLine>
                     <InfoLine label="Cep telefonu">
                         {phoneLink(s.personalPhone)}
+                    </InfoLine>
+                    <InfoLine label="Şahsi araç">
+                        {s.personalVehiclePlate ? (
+                            <span>
+                                <span className="font-mono">{s.personalVehiclePlate}</span>
+                                {s.personalVehicleModel && <span className="text-subtle"> · {s.personalVehicleModel}</span>}
+                            </span>
+                        ) : (
+                            <span className="text-subtle">—</span>
+                        )}
                     </InfoLine>
                 </MiniCard>
             )}
