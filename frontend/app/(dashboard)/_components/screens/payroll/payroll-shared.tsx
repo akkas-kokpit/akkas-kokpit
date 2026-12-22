@@ -104,6 +104,7 @@ const TABS = [
   { href: "/bordrolama/e-bildirge", label: "E-Bildirge Hazırlama" },
   { href: "/bordrolama/rapor-sorgulama", label: "Personel Rapor Sorgulama" },
   { href: "/bordrolama/ucret-kartlari", label: "Ücret Kartları" },
+  { href: "/bordrolama/parametreler", label: "Personel Parametreleri" },
 ];
 
 export function PayrollTabs() {

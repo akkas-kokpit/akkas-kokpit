@@ -1,5 +1,6 @@
 import {
   MapPin,
+  SlidersHorizontal,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
@@ -740,6 +741,17 @@ export const navigationItems = [
     label: "Ücret Kartları",
     href: "/bordrolama/ucret-kartlari",
     icon: IdCard,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    // Personel Parametreleri (DİA PER3000/PER3001): bordronun yasal rakamları, firma/şube/departman
+    // bazında yıl yıl. Kurallar: backend/src/services/payroll/payroll-parameters.service.ts
+    label: "Personel Parametreleri",
+    href: "/bordrolama/parametreler",
+    icon: SlidersHorizontal,
     permission: "payroll:manage",
     permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
     permissionGroup: "Bordro",
