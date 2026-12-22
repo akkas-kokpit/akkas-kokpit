@@ -75,15 +75,18 @@ export class DailyEntryService {
       payload.entryDate === today,
     );
 
-    const transport = vehicle
-      ? // O gün şirket aracı atanmışsa ulaşım her zaman şirket aracıdır;
-      // ön yüzden gelen seçim yok sayılır.
-      {
-        transportMode: "COMPANY_VEHICLE" as const,
-        vehicleId: vehicle.id,
-        personalPlate: null,
-      }
-      : await this.resolveOwnTransport(userId, payload);
+    // Atanmış araç varsa varsayılan şirket aracıdır; araç arızalı / serviste
+    // olabileceği için çalışan şahsi araç ya da toplu taşıma da seçebilir.
+    // O zaman kayda araç bağlanmaz (araç raporunda o gün kullanılmamış görünür).
+    const mode = payload.transportMode;
+    const transport =
+      vehicle && (!mode || mode === "COMPANY_VEHICLE")
+        ? {
+            transportMode: "COMPANY_VEHICLE" as const,
+            vehicleId: vehicle.id,
+            personalPlate: null,
+          }
+        : await this.resolveOwnTransport(userId, payload);
 
     const entry = await this.dailyEntryRepository.create({
       userId,
@@ -120,8 +123,8 @@ export class DailyEntryService {
   }
 
   /**
-   * Atanmış aracı olmayan günde ulaşımı çalışan seçer: şahsi araç ya da toplu
-   * taşıma. Şahsi araçta plaka girilmemişse profildeki plaka kullanılır;
+   * Şirket aracı dışındaki ulaşım: şahsi araç ya da toplu taşıma. Atanmış
+   * aracı olmayan günde bu ikisinden biri zorunludur. Şahsi araçta plaka girilmemişse profildeki plaka kullanılır;
    * profilde plaka yoksa girilen plaka profile de kaydedilir.
    */
   private async resolveOwnTransport(

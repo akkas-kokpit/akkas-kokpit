@@ -42,27 +42,29 @@ export async function buildDailyOverviewWorkbook(
   const entries = addSheet(workbook, "Kayıtlar", [
     { header: "Kişi", key: "user", width: 24 },
     { header: "Telefon", key: "phone", width: 16 },
-    { header: "Araç", key: "plate", width: 20 },
+    { header: "Araç", key: "plate", width: 36 },
     { header: "Açıklama", key: "description", width: 70 },
     { header: "Giriş saati", key: "time", width: 12 },
   ]);
 
   for (const person of overview.people) {
-    // Ekranla aynı: kişinin en son atanan aracı; yoksa şahsi araç / toplu taşıma
-    const own = person.ownTransport;
-    const plate =
-      person.vehicles[0]?.plate ??
-      (own?.mode === "PERSONAL_VEHICLE"
-        ? `Şahsi: ${own.personalPlate ?? ""}`.trim()
-        : own?.mode === "PUBLIC_TRANSPORT"
-          ? "Toplu taşıma"
-          : undefined);
+    // Her satırda o kaydın ulaşımı (gün içinde araç değiştirmiş olabilir).
+    // Şirket aracında ekranla aynı: kişinin en son atanan aracı.
+    const unused = person.unusedVehicle
+      ? ` (atanan ${person.unusedVehicle.plate} kullanılmadı)`
+      : "";
+    const transportText = (entry: (typeof person.entries)[number]) =>
+      entry.transportMode === "COMPANY_VEHICLE"
+        ? (person.vehicles[0]?.plate ?? entry.vehicle?.plate ?? "")
+        : (entry.transportMode === "PERSONAL_VEHICLE"
+          ? `Şahsi: ${entry.personalPlate ?? ""}`.trim()
+          : "Toplu taşıma") + unused;
 
     for (const entry of person.entries) {
       const row = entries.addRow({
         user: fullName(person.user),
         phone: formatPhoneDisplay(person.user.phone),
-        plate: plate ?? entry.vehicle?.plate ?? "",
+        plate: transportText(entry),
         description: entry.description,
         time: timeFormatter.format(new Date(entry.createdAt)),
       });

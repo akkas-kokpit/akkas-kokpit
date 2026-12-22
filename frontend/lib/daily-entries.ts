@@ -68,8 +68,8 @@ export async function fetchUpcoming(): Promise<DailyEntry[]> {
 export async function createEntry(input: {
   entryDate: string;
   description: string;
-  /** Sadece şirket aracı olmayan günde gönderilir */
-  transportMode?: OwnTransportMode;
+  /** Gönderilmezse: atanmış araç varsa şirket aracı */
+  transportMode?: TransportMode;
   personalPlate?: string | null;
 }): Promise<DailyEntry> {
   const result = await apiFetch<{ entry: DailyEntry }>("/daily-entries", {

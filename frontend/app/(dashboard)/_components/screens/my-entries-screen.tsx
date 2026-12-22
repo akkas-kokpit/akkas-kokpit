@@ -13,6 +13,7 @@ import {
   type DailyEntry,
   type MyDay,
   type OwnTransportMode,
+  type TransportMode,
 } from "@/lib/daily-entries";
 import { cn } from "@/lib/utils";
 
@@ -111,24 +112,45 @@ export function MyEntriesScreen() {
   const currentDate = day.date;
   const vehicle = day.currentVehicle;
 
-  // Şirket aracı yoksa günün son kaydındaki ulaşım: composer'da seçili gelir
-  const lastOwnEntry = vehicle
-    ? undefined
+  // Günün son kaydındaki ulaşım composer'da seçili gelir. Araç atanmış olsa
+  // da kişi şahsi araç / toplu taşıma seçmiş olabilir (araç arızalı vb.).
+  const lastEntry = day.entries.reduce<DailyEntry | undefined>(
+    (last, entry) => (!last || entry.createdAt > last.createdAt ? entry : last),
+    undefined,
+  );
+  const lastMode: TransportMode | undefined = vehicle
+    ? lastEntry?.transportMode
     : [...day.entries]
-      .reverse()
-      .find((entry) => entry.transportMode !== "COMPANY_VEHICLE");
-  const ownMode = lastOwnEntry?.transportMode as OwnTransportMode | undefined;
+        .reverse()
+        .find((entry) => entry.transportMode !== "COMPANY_VEHICLE")
+        ?.transportMode;
+  // Günün ilk kaydında varsayılan, önem sırasıyla: atanmış araç → profildeki
+  // şahsi araç → toplu taşıma. Gün içinde sonraki kayıtlar son seçimi korur.
+  const defaultMode: TransportMode = vehicle
+    ? "COMPANY_VEHICLE"
+    : day.personalVehicle
+      ? "PERSONAL_VEHICLE"
+      : "PUBLIC_TRANSPORT";
+  const ownMode =
+    lastMode && lastMode !== "COMPANY_VEHICLE"
+      ? (lastMode as OwnTransportMode)
+      : undefined;
+  const lastOwnEntry = ownMode
+    ? [...day.entries]
+        .reverse()
+        .find((entry) => entry.transportMode === ownMode)
+    : undefined;
   const ownPlate =
     ownMode === "PERSONAL_VEHICLE"
       ? (lastOwnEntry?.personalPlate ?? day.personalVehicle?.plate ?? null)
       : null;
   const ownCaption = ownPlate
     ? [
-      "Şahsi araç",
-      day.personalVehicle?.plate === ownPlate ? day.personalVehicle.model : null,
-    ]
-      .filter(Boolean)
-      .join(" · ")
+        "Şahsi araç",
+        day.personalVehicle?.plate === ownPlate ? day.personalVehicle.model : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : undefined;
   const isFuture = day.date > day.today;
   const relative = relativeDayLabel(day.date, day.today);
@@ -159,8 +181,8 @@ export function MyEntriesScreen() {
           </p>
         </div>
         <LicensePlate
-          plate={vehicle?.plate ?? ownPlate}
-          model={vehicle?.brandModel ?? ownCaption}
+          plate={ownMode ? ownPlate : (vehicle?.plate ?? null)}
+          model={ownMode ? ownCaption : vehicle?.brandModel}
           emptyLabel={
             ownMode === "PUBLIC_TRANSPORT" ? "Toplu taşıma" : undefined
           }
@@ -212,8 +234,8 @@ export function MyEntriesScreen() {
               key={day.date}
               date={day.date}
               today={day.today}
-              hasCompanyVehicle={!!vehicle}
-              initialMode={ownMode}
+              companyPlate={vehicle?.plate ?? null}
+              initialMode={lastMode ?? defaultMode}
               initialPlate={ownPlate ?? day.personalVehicle?.plate ?? ""}
               onCreated={handleCreated}
             />

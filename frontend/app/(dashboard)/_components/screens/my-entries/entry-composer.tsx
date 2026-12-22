@@ -8,13 +8,14 @@ import {
   createEntry,
   TRANSPORT_LABELS,
   type DailyEntry,
-  type OwnTransportMode,
+  type TransportMode,
 } from "@/lib/daily-entries";
 import { cn } from "@/lib/utils";
 
 const MAX_LENGTH = 2000;
 
-const OWN_MODES: { value: OwnTransportMode; icon: typeof UserRound }[] = [
+const MODES: { value: TransportMode; icon: typeof UserRound }[] = [
+  { value: "COMPANY_VEHICLE", icon: CarFront },
   { value: "PERSONAL_VEHICLE", icon: UserRound },
   { value: "PUBLIC_TRANSPORT", icon: BusFront },
 ];
@@ -22,10 +23,10 @@ const OWN_MODES: { value: OwnTransportMode; icon: typeof UserRound }[] = [
 interface EntryComposerProps {
   date: string;
   today: string;
-  /** O gün şirket aracı atanmışsa ulaşım sorulmaz */
-  hasCompanyVehicle: boolean;
-  /** Günün önceki kaydındaki ulaşım (varsa seçili gelir) */
-  initialMode?: OwnTransportMode;
+  /** O gün atanmış şirket aracının plakası; yoksa "Şirket aracı" seçilemez */
+  companyPlate: string | null;
+  /** Günün önceki kaydındaki ulaşım (yoksa atanmış araç varsa şirket aracı) */
+  initialMode?: TransportMode;
   /** Şahsi araçta önerilen plaka: günün önceki kaydı ya da profil */
   initialPlate: string;
   onCreated: (entry: DailyEntry) => void | Promise<void>;
@@ -33,13 +34,14 @@ interface EntryComposerProps {
 
 export function EntryComposer({
   date,
-  hasCompanyVehicle,
+  companyPlate,
   initialMode,
   initialPlate,
   onCreated,
 }: EntryComposerProps) {
-  const [mode, setMode] = useState<OwnTransportMode | null>(
-    initialMode ?? null,
+  const hasCompanyVehicle = companyPlate !== null;
+  const [mode, setMode] = useState<TransportMode | null>(
+    initialMode ?? (hasCompanyVehicle ? "COMPANY_VEHICLE" : null),
   );
   const [plate, setPlate] = useState(initialPlate);
   const [text, setText] = useState("");
@@ -49,9 +51,8 @@ export function EntryComposer({
 
   const trimmed = text.trim();
   const isTooLong = text.length > MAX_LENGTH;
-  const needsTransport = !hasCompanyVehicle;
   const transportReady =
-    !needsTransport ||
+    (mode === "COMPANY_VEHICLE" && hasCompanyVehicle) ||
     mode === "PUBLIC_TRANSPORT" ||
     (mode === "PERSONAL_VEHICLE" && plate.trim().length > 0);
   const canSubmit =
@@ -67,12 +68,12 @@ export function EntryComposer({
       const entry = await createEntry({
         entryDate: date,
         description: trimmed,
-        ...(needsTransport && mode
+        ...(mode
           ? {
-            transportMode: mode,
-            personalPlate:
-              mode === "PERSONAL_VEHICLE" ? plate.trim() : null,
-          }
+              transportMode: mode,
+              personalPlate:
+                mode === "PERSONAL_VEHICLE" ? plate.trim() : null,
+            }
           : {}),
       });
       setText("");
@@ -102,74 +103,92 @@ export function EntryComposer({
       onSubmit={handleSubmit}
       className="flex flex-col gap-2.5 rounded-xl border border-border bg-card px-4 py-3.5 transition-colors focus-within:border-ring"
     >
-      {needsTransport && (
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1.5 text-sm font-medium">
-            Sahaya nasıl çıktın?
-          </legend>
-          <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2">
-            <div
-              aria-disabled
-              className="flex min-h-11 flex-col items-center justify-center rounded-lg border border-dashed border-input px-2 py-1.5 text-center text-subtle"
-            >
-              <span className="flex items-center gap-1.5 text-sm">
-                <CarFront className="size-4" aria-hidden />
-                {TRANSPORT_LABELS.COMPANY_VEHICLE}
-              </span>
-              <span className="text-[11px]">Atanmış aracın yok</span>
-            </div>
-            {OWN_MODES.map(({ value, icon: Icon }) => {
-              const selected = mode === value;
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 text-sm font-medium">
+          Sahaya nasıl çıktın?
+        </legend>
+        <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2">
+          {MODES.map(({ value, icon: Icon }) => {
+            if (value === "COMPANY_VEHICLE" && !hasCompanyVehicle) {
               return (
-                <label
+                <div
                   key={value}
-                  className={cn(
-                    "flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/40",
-                    selected
-                      ? "border-2 border-primary bg-accent font-semibold"
-                      : "border-input bg-background hover:bg-accent/60",
-                  )}
+                  aria-disabled
+                  className="flex min-h-11 flex-col items-center justify-center rounded-lg border border-dashed border-input px-2 py-1.5 text-center text-subtle"
                 >
-                  <input
-                    type="radio"
-                    name={`transport-${date}`}
-                    value={value}
-                    checked={selected}
-                    onChange={() => setMode(value)}
-                    className="sr-only"
-                  />
+                  <span className="flex items-center gap-1.5 text-sm">
+                    <Icon className="size-4" aria-hidden />
+                    {TRANSPORT_LABELS[value]}
+                  </span>
+                  <span className="text-[11px]">Atanmış aracın yok</span>
+                </div>
+              );
+            }
+
+            const selected = mode === value;
+            return (
+              <label
+                key={value}
+                className={cn(
+                  "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-lg border px-2 py-1.5 text-center text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/40",
+                  selected
+                    ? "border-2 border-primary bg-accent font-semibold"
+                    : "border-input bg-background hover:bg-accent/60",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`transport-${date}`}
+                  value={value}
+                  checked={selected}
+                  onChange={() => setMode(value)}
+                  className="sr-only"
+                />
+                <span className="flex items-center gap-1.5">
                   <Icon className="size-4" aria-hidden />
                   {TRANSPORT_LABELS[value]}
-                </label>
-              );
-            })}
-          </div>
-
-          {mode === "PERSONAL_VEHICLE" && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-background px-3 py-2">
-              <label htmlFor="personal-plate" className="text-sm text-muted-foreground">
-                Plaka
+                </span>
+                {value === "COMPANY_VEHICLE" && (
+                  <span className="font-mono text-[11px] font-normal text-muted-foreground">
+                    {companyPlate}
+                  </span>
+                )}
               </label>
-              <input
-                id="personal-plate"
-                value={plate}
-                onChange={(event) =>
-                  setPlate(event.target.value.toLocaleUpperCase("tr-TR"))
-                }
-                placeholder="34 ABC 123"
-                maxLength={15}
-                autoComplete="off"
-                className="h-9 w-36 rounded-md border border-input bg-card px-2.5 font-mono text-sm tracking-wide outline-none placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
-              />
-              <span className="text-xs text-subtle">
-                {initialPlate
-                  ? "Profilindeki plaka geldi; başka araçla gittiysen değiştir."
-                  : "İlk girdiğin plaka Profilim'e kaydedilir."}
-              </span>
-            </div>
-          )}
-        </fieldset>
-      )}
+            );
+          })}
+        </div>
+
+        {hasCompanyVehicle && mode !== null && mode !== "COMPANY_VEHICLE" && (
+          <p className="text-xs text-subtle">
+            Atanan araç ({companyPlate}) bu kayda bağlanmaz; araç arızalı ya da
+            serviste olabilir, yöneticin bunu genel bakışta görür.
+          </p>
+        )}
+
+        {mode === "PERSONAL_VEHICLE" && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-background px-3 py-2">
+            <label htmlFor="personal-plate" className="text-sm text-muted-foreground">
+              Plaka
+            </label>
+            <input
+              id="personal-plate"
+              value={plate}
+              onChange={(event) =>
+                setPlate(event.target.value.toLocaleUpperCase("tr-TR"))
+              }
+              placeholder="34 ABC 123"
+              maxLength={15}
+              autoComplete="off"
+              className="h-9 w-36 rounded-md border border-input bg-card px-2.5 font-mono text-sm tracking-wide outline-none placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+            />
+            <span className="text-xs text-subtle">
+              {initialPlate
+                ? "Profilindeki plaka geldi; başka araçla gittiysen değiştir."
+                : "İlk girdiğin plaka Profilim'e kaydedilir."}
+            </span>
+          </div>
+        )}
+      </fieldset>
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor="entry-text" className="text-sm font-medium">

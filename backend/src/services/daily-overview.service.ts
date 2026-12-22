@@ -75,6 +75,7 @@ export class DailyOverviewService {
         user: record.user,
         vehicles: [],
         ownTransport: null,
+        unusedVehicle: null,
         entries: [],
       };
       entry.entries.push(toEntry(record));
@@ -82,18 +83,33 @@ export class DailyOverviewService {
     }
 
     for (const person of people.values()) {
-      // Sadece en son atanan araç; o gün ataması yoksa son girdiği kaydın aracı
-      const lastEntry = person.entries.reduce((a, b) =>
-        b.createdAt > a.createdAt ? b : a,
+      // Başlıktaki araç: en son atanan araç; o gün ataması yoksa kaydın aracı
+      const assigned = latestVehicle.get(person.user.id) ?? null;
+      const byTime = [...person.entries].sort((a, b) =>
+        a.createdAt.localeCompare(b.createdAt),
       );
-      const vehicle = latestVehicle.get(person.user.id) ?? lastEntry.vehicle;
-      person.vehicles = vehicle ? [vehicle] : [];
 
-      // Şirket aracı yoksa son kaydındaki ulaşım: şahsi araç ya da toplu taşıma
-      if (!vehicle && lastEntry.transportMode !== "COMPANY_VEHICLE") {
+      // Gün içinde şirket aracıyla girdiği kayıt varsa araç kullanılmıştır
+      const lastCompany = byTime
+        .filter((e) => e.transportMode === "COMPANY_VEHICLE")
+        .at(-1);
+      if (lastCompany) {
+        const vehicle = assigned ?? lastCompany.vehicle;
+        person.vehicles = vehicle ? [vehicle] : [];
+      } else {
+        // Hiç şirket aracıyla girmemiş: araç atanmışsa "kullanılmadı"
+        person.unusedVehicle = assigned;
+      }
+
+      // Şahsi araç / toplu taşımayla girdiği son kayıt (ikisi de kullanıldıysa
+      // başlıkta şirket aracıyla yan yana görünür; satırlarda ayrı ayrı yazar)
+      const lastOwn = byTime
+        .filter((e) => e.transportMode !== "COMPANY_VEHICLE")
+        .at(-1);
+      if (lastOwn && lastOwn.transportMode !== "COMPANY_VEHICLE") {
         person.ownTransport = {
-          mode: lastEntry.transportMode,
-          personalPlate: lastEntry.personalPlate,
+          mode: lastOwn.transportMode,
+          personalPlate: lastOwn.personalPlate,
         };
       }
 
