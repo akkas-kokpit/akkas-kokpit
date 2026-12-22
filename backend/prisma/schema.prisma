@@ -329,6 +329,11 @@ model User {
   payrollSickReportsClosed   PayrollSickReport[]           @relation("PayrollSickReportClosedBy")
   payrollSickReportsCreated  PayrollSickReport[]           @relation("PayrollSickReportCreatedBy")
   payrollWorkplacesUpdated   PayrollWorkplace[]            @relation("PayrollWorkplaceUpdatedBy")
+  payrollSeverances          PayrollSeverancePayment[]     @relation("PayrollSeveranceUser")
+  payrollSeverancesCreated   PayrollSeverancePayment[]     @relation("PayrollSeveranceCreatedBy")
+  payrollSeverancesUpdated   PayrollSeverancePayment[]     @relation("PayrollSeveranceUpdatedBy")
+  payrollParametersCreated   PayrollParameterSet[]         @relation("PayrollParameterCreatedBy")
+  payrollParametersUpdated   PayrollParameterSet[]         @relation("PayrollParameterUpdatedBy")
   // İSG: uzmanın firmaları ve ziyaret takvimi
   isgFirms                   IsgFirm[]                    @relation("IsgFirmExpert")
   isgFirmsCreated            IsgFirm[]                    @relation("IsgFirmCreatedBy")
@@ -1160,6 +1165,7 @@ model GroupCompany {
   payrollWorkplace   PayrollWorkplace?
   /// Bu firmanın SGK işyerleri, şube başına (E-Bildirge)
   sgkWorkplaces      PayrollSgkWorkplace[]
+  payrollParameters  PayrollParameterSet[]
   payrollBankExports PayrollBankExport[]
 }
 
@@ -2267,6 +2273,7 @@ enum AuditModule {
   PROJECT_TASK
   WORK_TASK // Görev Yönetimi: görev, yorum ve dosya işlemleri
   ISG_TRACKING // İSG Takip: eğitim, makine, bakım ve kalibrasyon kayıtları
+  PAYROLL // Bordro: Personel Parametreleri
 }
 
 model AuditLog {
@@ -5217,6 +5224,7 @@ model PayrollSgkWorkplace {
   updatedBy User?                 @relation("PayrollSgkWorkplaceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   people    PayrollSgkPerson[]
   documents PayrollSgkDocument[]
+  payrollParameters PayrollParameterSet[]
 
   @@unique([companyId, name])
 }
@@ -5641,4 +5649,98 @@ model IsgCalibration {
 
   @@index([machineId, deletedAt])
   @@index([nextDate])
+}
+
+/// Kıdem, İhbar Tazminatı Fişi (DİA PER1030 listesi, PER1031 Kıdem-İhbar Hesapla).
+/// Girilen değerler ve kaydedildiği andaki hesap sonucu saklanır (sonradan
+/// parametre ya da ücret değişse de fiş değişmez). Bordroya dokunmaz.
+model PayrollSeverancePayment {
+  id                Int       @id @default(autoincrement())
+  userId            Int
+  startDate         DateTime  @db.Date
+  endDate           DateTime  @db.Date
+  /// Aylık brüt ücret, TL (yerel): dövizli ücrette döviz tutarı × kur
+  monthlyGross      Decimal   @db.Decimal(14, 2)
+  /// Ücretin döviz türü (DİA "Döviz Türü"); TL ise döviz tutarı = yerel
+  currency          String    @default("TL")
+  exchangeRate      Decimal   @default(1) @db.Decimal(14, 4)
+  /// Döviz cinsinden aylık brüt ücret
+  foreignGross      Decimal?  @db.Decimal(14, 2)
+  /// Giydirilmiş ücrete eklenen düzenli ödemeler (yemek, yol …)
+  otherPayments     Decimal   @default(0) @db.Decimal(14, 2)
+  /// Çıkış ayına kadarki kümülatif gelir vergisi matrahı (ihbarın dilimi için)
+  cumulativeTaxBase Decimal   @default(0) @db.Decimal(14, 2)
+  unpaidLeaveDays   Int       @default(0)
+  /// Elle eklenen gün (DİA "+ Gün Sayısı")
+  extraDays         Int       @default(0)
+  includeNotice     Boolean
+  includeSeverance  Boolean
+  /// Cari fiş tarihi
+  ledgerDate        DateTime? @db.Date
+  /// Muhasebeleştirme tarihi
+  accountingDate    DateTime? @db.Date
+  /// MUHSGK beyan dönemi: EXIT (çıkış tarihi), LEDGER (cari fiş), ACCOUNTING (muhasebeleştirme)
+  muhsgkPeriod      String    @default("EXIT")
+  includeInMuhsgk   Boolean   @default(true)
+  // Hesap sonucu (kayıt anındaki)
+  totalDays         Int
+  noticeDays        Int
+  severanceBase     Decimal   @db.Decimal(14, 2)
+  severanceGross    Decimal   @db.Decimal(14, 2)
+  severanceStampTax Decimal   @db.Decimal(14, 2)
+  severanceNet      Decimal   @db.Decimal(14, 2)
+  noticeGross       Decimal   @db.Decimal(14, 2)
+  noticeIncomeTax   Decimal   @db.Decimal(14, 2)
+  noticeStampTax    Decimal   @db.Decimal(14, 2)
+  noticeNet         Decimal   @db.Decimal(14, 2)
+  createdById       Int?
+  updatedById       Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user      User  @relation("PayrollSeveranceUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("PayrollSeveranceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("PayrollSeveranceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([endDate])
+}
+
+/// Personel Parametresi (DİA PER3000 listesi / PER3001 ekranı): bordro hesabının yasal
+/// rakamları ve oranları. Firma, şube (SGK işyeri) ve departmana göre yıl yıl tanımlanır;
+/// hesap kişiye uyan en özel aktif tanımla yapılır (constants/payroll-params.ts).
+model PayrollParameterSet {
+  id          Int      @id @default(autoincrement())
+  year        Int
+  /// null = GENEL (tüm firmalar)
+  companyId   Int?
+  /// SGK işyeri (şube); null = tüm şubeler
+  workplaceId Int?
+  /// Personel Kartı'ndaki departman kodu; null = tüm departmanlar
+  department  String?
+  description String
+  isActive    Boolean  @default(true)
+  /// Tanımlama alanları (ParameterValues)
+  values      Json
+  /// 1 Gelir Vergisi Dilimleri
+  incomeTax   Json
+  /// 2 Sigorta Matrah ve Oranları
+  insurance   Json
+  /// 3 İhbar Tazminat Süreleri
+  notice      Json
+  /// 4 AGİ, Sakatlık İndirimi, Eğitim Tazminatı
+  allowances  Json
+  /// 5 Sosyal Yardım Parametreleri
+  social      Json
+  createdById Int?
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   GroupCompany?        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  workplace PayrollSgkWorkplace? @relation(fields: [workplaceId], references: [id], onDelete: Cascade)
+  createdBy User?                @relation("PayrollParameterCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?                @relation("PayrollParameterUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([year])
 }

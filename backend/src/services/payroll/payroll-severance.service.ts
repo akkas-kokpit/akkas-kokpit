@@ -1,0 +1,461 @@
+/**
+ * Kıdem, İhbar Tazminatı Fişleri (DİA PER1030) ve Kıdem-İhbar Hesapla (PER1031).
+ *
+ * - Hesap payroll-engine.ts'teki calculateSeverance ile yapılır (Bordro Hesaplama ile
+ *   aynı; DİA örneğiyle kuruşu kuruşuna aynı): kıdem = kıdeme esas ücret × gün / 365
+ *   (tavanla sınırlı), damga vergisi; ihbar = giydirilmiş ücret × ihbar günü / 30,
+ *   gelir vergisi (kümülatif matraha göre dilim) ve damga vergisi.
+ * - "Bilgileri Al": kıdem başlangıcı (Personel Kartı'ndaki kıdem tarihi, yoksa işe giriş),
+ *   çıkış tarihi, ücret kartındaki brüt, o ay süren tekrarlayan kazançlar (diğer ödemeler),
+ *   çıkış ayına kadarki kümülatif GV matrahı ve onaylı ücretsiz izin günleri. Hepsi formda
+ *   değiştirilebilir. Kıdem/ihbar hakkı SGK çıkış kodundan önerilir.
+ * - Fiş kaydedilince girilen değerler ve o anki hesap sonucu saklanır. Bordroya dokunmaz.
+ * - Bordro çıktısında TC kimlik no çözülür; SensitiveAccessLog'a EXPORT yazılır.
+ */
+
+import { prisma } from "../../config/env.js";
+import type { Prisma } from "../../generated/prisma/client.js";
+import { decryptOptional } from "../../utils/crypto.js";
+import { todayInIstanbul } from "../../utils/istanbul-date.js";
+import { getPayrollParams, type PayrollYearParams } from "../../constants/payroll-params.js";
+import { calculateSeverance, serviceLength } from "./payroll-engine.js";
+import { parameterScopes } from "./payroll-parameters.service.js";
+import { money, mul, round2, toFixed2, ZERO, type Money } from "./money.js";
+import { badRequest, m, notFound, person, personSelect } from "./payroll.service.js";
+import { listSgkWorkplaces, resolveSgkWorkplaces, workplaceLabel } from "./payroll-sgk-workplace.service.js";
+
+/** SGK işten çıkış kodları: önerilen kıdem ve ihbar hakkı (formda değiştirilebilir) */
+const RIGHTS: Record<string, { severance: boolean; notice: boolean }> = {
+  "01": { severance: false, notice: false }, // Deneme süresinde işveren feshi
+  "02": { severance: false, notice: false }, // Deneme süresinde işçi feshi
+  "03": { severance: false, notice: false }, // İstifa
+  "04": { severance: true, notice: true }, // İşveren feshi (haklı sebep yok)
+  "05": { severance: true, notice: false }, // Belirli süreli sözleşmenin bitmesi
+  "08": { severance: true, notice: false }, // Emeklilik / toptan ödeme
+  "09": { severance: true, notice: false }, // Malulen emeklilik
+  "10": { severance: true, notice: false }, // Ölüm (mirasçılara)
+  "11": { severance: true, notice: false }, // İş kazası sonucu ölüm
+  "12": { severance: true, notice: false }, // Askerlik
+  "13": { severance: true, notice: false }, // Kadın işçinin evlenmesi (1 yıl içinde)
+  "14": { severance: true, notice: false }, // Emeklilik için yaş dışındaki şartlar
+  "15": { severance: true, notice: true }, // Toplu işçi çıkarma
+  "16": { severance: false, notice: false }, // Aynı işverenin başka işyerine nakil
+  "17": { severance: true, notice: true }, // İşyerinin kapanması
+  "18": { severance: true, notice: true }, // İşin sona ermesi
+  "22": { severance: false, notice: false }, // Diğer nedenler: kontrol edilmeli
+  "23": { severance: true, notice: false }, // İşçi: zorunlu neden
+  "24": { severance: true, notice: false }, // İşçi: sağlık nedeni
+  "25": { severance: true, notice: false }, // İşçi: işverenin ahlak ve iyi niyete aykırılığı
+  "26": { severance: false, notice: false }, // Disiplin kurulu kararı
+  "27": { severance: true, notice: false }, // İşveren: zorunlu neden / tutukluluk
+  "28": { severance: true, notice: false }, // İşveren: sağlık nedeni
+  "32": { severance: true, notice: true }, // 4046 özelleştirme
+  "34": { severance: true, notice: true }, // İşyerinin devri, niteliğinin değişmesi
+};
+// 42–50: işveren, ahlak ve iyi niyet kurallarına aykırılık (25/II): kıdem ve ihbar yok
+for (let code = 42; code <= 50; code += 1) RIGHTS[String(code)] = { severance: false, notice: false };
+
+/** Kıdemden düşülen onaylı ücretsiz izinler */
+const UNPAID_TYPES = ["UNPAID", "UNPAID_MATERNITY", "OTHER_UNPAID"] as const;
+
+export const MUHSGK_PERIODS = { EXIT: "Çıkış Tarihi", LEDGER: "Cari Fiş Tarihi", ACCOUNTING: "Muhasebeleştirme Tarihi" } as const;
+export type MuhsgkPeriod = keyof typeof MUHSGK_PERIODS;
+
+const iso = (date: Date) => date.toISOString().slice(0, 10);
+const dateOf = (value: string) => new Date(`${value}T00:00:00.000Z`);
+const isoOrNull = (date: Date | null) => (date ? iso(date) : null);
+
+/** Kıdem süresine giren ücretsiz izin günleri (yarım gün 0,5) */
+function unpaidDays(leaves: { startDate: Date; endDate: Date; period: string }[], start: string, end: string) {
+  let total = 0;
+  for (const leave of leaves) {
+    const from = iso(leave.startDate) < start ? start : iso(leave.startDate);
+    const to = iso(leave.endDate) > end ? end : iso(leave.endDate);
+    if (to < from) continue;
+    if (leave.period === "MORNING" || leave.period === "AFTERNOON") total += 0.5;
+    else if (leave.period === "FULL_DAY") total += Math.round((dateOf(to).getTime() - dateOf(from).getTime()) / 86_400_000) + 1;
+  }
+  return Math.floor(total);
+}
+
+// ---------------------------------------------------------------------------
+// Hesap
+// ---------------------------------------------------------------------------
+
+export const CURRENCIES = ["TL", "USD", "EUR", "GBP"] as const;
+export type Currency = (typeof CURRENCIES)[number];
+
+export type SeveranceCalcInput = {
+  startDate: string;
+  endDate: string;
+  /** Aylık brüt ücret, seçilen döviz cinsinden (TL'de yerel) */
+  monthlyGross: string;
+  currency: Currency;
+  exchangeRate: string;
+  otherPayments: string;
+  cumulativeTaxBase: string;
+  unpaidLeaveDays: number;
+  extraDays: number;
+  includeNotice: boolean;
+  includeSeverance: boolean;
+};
+
+/** DİA'daki gibi "4 Yıl / 6 Ay / 30 Gün": çıkış günü de sayılır */
+function lengthOf(start: string, end: string) {
+  const length = serviceLength(start, end);
+  return { ...length, days: length.days + 1 };
+}
+
+/** Aylık brüt ücret (yerel) = döviz tutarı × kur; TL'de kur 1 */
+function localGross(input: Pick<SeveranceCalcInput, "monthlyGross" | "currency" | "exchangeRate">) {
+  const rate = input.currency === "TL" ? money(1) : money(input.exchangeRate);
+  if (rate <= ZERO) badRequest("Döviz kurunu girin.", "PAYROLL_SEVERANCE_RATE");
+  return round2(mul(money(input.monthlyGross), rate));
+}
+
+function compute(input: SeveranceCalcInput, params: PayrollYearParams) {
+  if (input.endDate < input.startDate) badRequest("İşten ayrılış tarihi işe başlamadan önce olamaz.", "PAYROLL_SEVERANCE_DATE");
+  const gross = localGross(input);
+  let r;
+  try {
+    r = calculateSeverance({
+      params,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      monthlyGross: gross,
+      otherPayments: money(input.otherPayments),
+      cumulativeTaxBase: money(input.cumulativeTaxBase),
+      unpaidLeaveDays: input.unpaidLeaveDays,
+      extraDays: input.extraDays,
+      includeSeverance: input.includeSeverance,
+      includeNotice: input.includeNotice,
+    });
+  } catch (error) {
+    badRequest(error instanceof Error ? error.message : "Hesaplanamadı.", "PAYROLL_SEVERANCE_PARAMS");
+  }
+  const length = lengthOf(input.startDate, input.endDate);
+  // İhbar hakkı (seçilmese de bilgi için)
+  const full = calculateSeverance({
+    params,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    monthlyGross: gross,
+    cumulativeTaxBase: ZERO,
+    unpaidLeaveDays: input.unpaidLeaveDays,
+    extraDays: input.extraDays,
+  });
+  const summary =
+    `Toplam ${r!.totalDays} Gün Çalışmıştır (${length.years} Yıl / ${length.months} Ay / ${length.days} Gün). ` +
+    // DİA'nın yazısı: kıdem hak edildiyse yalnız ihbar günü yazılır
+    (full.severanceEligible
+      ? `${full.noticeDays} Gün İhbar Tazminatı Hakedilmiştir !`
+      : `${full.noticeDays} Gün İhbar Tazminatı Hakedilmiştir , henüz kıdem tazminatı hakedilmemiştir!`);
+  return { r: r!, length, summary, full, gross };
+}
+
+function serializeResult({ r, length, summary, full, gross }: ReturnType<typeof compute>) {
+  return {
+    summary,
+    /** Aylık brüt ücret (yerel) */
+    localGross: toFixed2(gross),
+    /** Kutulardan bağımsız: hizmet süresine göre kıdem hakkı ve ihbar günü */
+    entitledSeverance: full.severanceEligible,
+    entitledNoticeDays: full.noticeDays,
+    years: length.years,
+    months: length.months,
+    days: length.days,
+    totalDays: r.totalDays,
+    severanceEligible: r.severanceEligible,
+    ceiling: toFixed2(r.ceiling),
+    dressedWage: toFixed2(r.dressedWage),
+    severanceBase: toFixed2(r.severanceBase),
+    severanceGross: toFixed2(r.severanceGross),
+    severanceStampTax: toFixed2(r.severanceStampTax),
+    severanceNet: toFixed2(r.severanceNet),
+    noticeWeeks: r.noticeWeeks,
+    noticeDays: r.noticeDays,
+    noticeGross: toFixed2(r.noticeGross),
+    noticeIncomeTax: toFixed2(r.noticeIncomeTax),
+    noticeStampTax: toFixed2(r.noticeStampTax),
+    noticeNet: toFixed2(r.noticeNet),
+    totalNet: toFixed2(r.totalNet),
+  };
+}
+
+/** Formdaki anlık hesap (kaydetmez) */
+/**
+ * Kişinin Personel Parametresi (firma / şube / departman; yoksa GENEL), çıkış yılı ve ayına göre.
+ * O yıl için tanım yoksa anlaşılır hata.
+ */
+async function paramsFor(userId: number | null | undefined, endDate: string) {
+  const scope = userId ? (await parameterScopes([userId])).get(userId) : null;
+  try {
+    return getPayrollParams(Number(endDate.slice(0, 4)), Number(endDate.slice(5, 7)), scope);
+  } catch (error) {
+    badRequest(error instanceof Error ? error.message : "Bordro parametreleri tanımlı değil.", "PAYROLL_SEVERANCE_PARAMS");
+  }
+}
+
+export async function previewSeverance(input: SeveranceCalcInput & { userId?: number | null }) {
+  return serializeResult(compute(input, (await paramsFor(input.userId, input.endDate))!));
+}
+
+// ---------------------------------------------------------------------------
+// Bilgileri Al
+// ---------------------------------------------------------------------------
+
+/** Kişinin kart bilgilerinden formun varsayılanları; endDate verilmezse çıkış tarihi, o da yoksa bugün */
+export async function severanceDefaults(userId: number, endDateInput?: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      ...personSelect,
+      payrollWageCard: { select: { monthlyGross: true, openingTaxBase: true, openingYear: true } },
+      payrollPersonnelCard: { select: { seniorityDate: true, exitReasonSgk: true, departmentCode: true } },
+      payrollRecurring: { select: { kind: true, title: true, amount: true, fromMonth: true, toMonth: true } },
+      leaves: { where: { status: "APPROVED", type: { in: [...UNPAID_TYPES] } }, select: { startDate: true, endDate: true, period: true } },
+    },
+  });
+  if (!user) notFound("Personel bulunamadı.", "EMPLOYEE_NOT_FOUND");
+  const p = person(user);
+  const card = user.payrollPersonnelCard;
+  const startDate = card?.seniorityDate ? iso(card.seniorityDate) : p.startDate;
+  const endDate = endDateInput ?? p.leaveDate ?? todayInIstanbul();
+  const ym = endDate.slice(0, 7);
+  const recurring = user.payrollRecurring.filter(
+    (r) => r.kind !== "NET_DEDUCTION" && r.kind !== "GROSS_DEDUCTION" && r.fromMonth <= ym && (!r.toMonth || r.toMonth >= ym),
+  );
+  const endYear = Number(endDate.slice(0, 4));
+  const slip = await prisma.payrollSlip.findFirst({
+    where: { userId, period: { year: endYear, month: { lte: Number(endDate.slice(5, 7)) } } },
+    orderBy: { period: { month: "desc" } },
+    select: { cumulativeTaxBaseAfter: true },
+  });
+  const opening = user.payrollWageCard?.openingYear === endYear ? m(user.payrollWageCard.openingTaxBase) : ZERO;
+  const exitCode = card?.exitReasonSgk ?? null;
+  return {
+    person: p,
+    department: card?.departmentCode ?? null,
+    exitCode,
+    /** Çıkış kodundan önerilen hak; kod yoksa null */
+    rights: exitCode ? (RIGHTS[exitCode] ?? null) : null,
+    startDate,
+    endDate,
+    monthlyGross: user.payrollWageCard ? toFixed2(m(user.payrollWageCard.monthlyGross)) : null,
+    otherPayments: toFixed2(recurring.reduce((sum, r) => sum + m(r.amount), ZERO)),
+    otherPaymentTitles: recurring.map((r) => r.title),
+    cumulativeTaxBase: toFixed2(slip ? m(slip.cumulativeTaxBaseAfter) : opening),
+    unpaidLeaveDays: startDate ? unpaidDays(user.leaves, startDate, endDate) : 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Fişler
+// ---------------------------------------------------------------------------
+
+export type SeveranceInput = SeveranceCalcInput & {
+  userId: number;
+  ledgerDate: string | null;
+  accountingDate: string | null;
+  muhsgkPeriod: MuhsgkPeriod;
+  includeInMuhsgk: boolean;
+};
+
+const name = { select: { firstName: true, lastName: true } } as const;
+const include = {
+  user: { select: { ...personSelect, payrollPersonnelCard: { select: { departmentCode: true } } } },
+  createdBy: name,
+  updatedBy: name,
+} as const;
+type Row = Prisma.PayrollSeverancePaymentGetPayload<{ include: typeof include }>;
+const full = (u: { firstName: string; lastName: string } | null) => (u ? `${u.firstName} ${u.lastName}` : null);
+const fixed = (value: Prisma.Decimal) => toFixed2(m(value));
+const toFixed4 = (value: Prisma.Decimal) => value.toFixed(4);
+
+function serialize(row: Row) {
+  const length = lengthOf(iso(row.startDate), iso(row.endDate));
+  return {
+    id: row.id,
+    person: person(row.user),
+    department: row.user.payrollPersonnelCard?.departmentCode ?? null,
+    startDate: iso(row.startDate),
+    endDate: iso(row.endDate),
+    /** Döviz cinsinden ücret (formdaki Aylık Brüt Ücret); yerel tutar localGross */
+    monthlyGross: row.foreignGross ? fixed(row.foreignGross) : fixed(row.monthlyGross),
+    localGross: fixed(row.monthlyGross),
+    currency: row.currency as Currency,
+    exchangeRate: toFixed4(row.exchangeRate),
+    otherPayments: fixed(row.otherPayments),
+    cumulativeTaxBase: fixed(row.cumulativeTaxBase),
+    unpaidLeaveDays: row.unpaidLeaveDays,
+    extraDays: row.extraDays,
+    includeNotice: row.includeNotice,
+    includeSeverance: row.includeSeverance,
+    ledgerDate: isoOrNull(row.ledgerDate),
+    accountingDate: isoOrNull(row.accountingDate),
+    muhsgkPeriod: row.muhsgkPeriod as MuhsgkPeriod,
+    includeInMuhsgk: row.includeInMuhsgk,
+    years: length.years,
+    months: length.months,
+    days: length.days,
+    totalDays: row.totalDays,
+    noticeDays: row.noticeDays,
+    severanceBase: fixed(row.severanceBase),
+    severanceGross: fixed(row.severanceGross),
+    severanceStampTax: fixed(row.severanceStampTax),
+    severanceNet: fixed(row.severanceNet),
+    noticeGross: fixed(row.noticeGross),
+    noticeIncomeTax: fixed(row.noticeIncomeTax),
+    noticeStampTax: fixed(row.noticeStampTax),
+    noticeNet: fixed(row.noticeNet),
+    totalNet: toFixed2(m(row.severanceNet) + m(row.noticeNet)),
+    createdBy: full(row.createdBy),
+    updatedBy: full(row.updatedBy),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+/** Liste: dönem (çıkış yılı) ve firma; companyId 0 = firmasız */
+export async function listSeverances(year: number, companyId: number | null) {
+  const rows = await prisma.payrollSeverancePayment.findMany({
+    where: {
+      endDate: { gte: dateOf(`${year}-01-01`), lte: dateOf(`${year}-12-31`) },
+      ...(companyId === null ? {} : { user: { profile: companyId === 0 ? { companyId: null } : { companyId } } }),
+    },
+    include,
+    orderBy: [{ endDate: "desc" }, { id: "desc" }],
+  });
+  const [resolved, { workplaces, companies }] = await Promise.all([resolveSgkWorkplaces([...new Set(rows.map((r) => r.userId))]), listSgkWorkplaces()]);
+  const byId = new Map(workplaces.map((w) => [w.id, w]));
+  return {
+    rows: rows.map((row) => {
+      const w = byId.get(resolved.get(row.userId) ?? -1);
+      return { ...serialize(row), workplace: w ? workplaceLabel(w) : null };
+    }),
+    companies,
+  };
+}
+
+async function find(id: number) {
+  const row = await prisma.payrollSeverancePayment.findUnique({ where: { id }, include });
+  if (!row) notFound("Fiş bulunamadı.", "PAYROLL_SEVERANCE_NOT_FOUND");
+  return row;
+}
+
+export async function getSeverance(id: number) {
+  return serialize(await find(id));
+}
+
+async function dataOf(input: SeveranceInput) {
+  const { r } = compute(input, (await paramsFor(input.userId, input.endDate))!);
+  if (!input.includeNotice && !input.includeSeverance) badRequest("İhbar ya da kıdem tazminatından en az birini işaretleyin.", "PAYROLL_SEVERANCE_EMPTY");
+  if (input.includeSeverance && !r.severanceEligible) badRequest("1 yıldan kısa çalışmada kıdem tazminatı hak edilmez; Kıdem kutusunu kaldırın.", "PAYROLL_SEVERANCE_SHORT");
+  return {
+    userId: input.userId,
+    startDate: dateOf(input.startDate),
+    endDate: dateOf(input.endDate),
+    monthlyGross: toFixed2(localGross(input)),
+    currency: input.currency,
+    exchangeRate: input.currency === "TL" ? "1" : input.exchangeRate,
+    foreignGross: input.monthlyGross,
+    otherPayments: input.otherPayments,
+    cumulativeTaxBase: input.cumulativeTaxBase,
+    unpaidLeaveDays: input.unpaidLeaveDays,
+    extraDays: input.extraDays,
+    includeNotice: input.includeNotice,
+    includeSeverance: input.includeSeverance,
+    ledgerDate: input.ledgerDate ? dateOf(input.ledgerDate) : null,
+    accountingDate: input.accountingDate ? dateOf(input.accountingDate) : null,
+    muhsgkPeriod: input.muhsgkPeriod,
+    includeInMuhsgk: input.includeInMuhsgk,
+    totalDays: r.totalDays,
+    noticeDays: r.noticeDays,
+    severanceBase: toFixed2(r.severanceBase),
+    severanceGross: toFixed2(r.severanceGross),
+    severanceStampTax: toFixed2(r.severanceStampTax),
+    severanceNet: toFixed2(r.severanceNet),
+    noticeGross: toFixed2(r.noticeGross),
+    noticeIncomeTax: toFixed2(r.noticeIncomeTax),
+    noticeStampTax: toFixed2(r.noticeStampTax),
+    noticeNet: toFixed2(r.noticeNet),
+  };
+}
+
+export async function createSeverance(input: SeveranceInput, actorId: number) {
+  const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { id: true } });
+  if (!user) notFound("Personel bulunamadı.", "EMPLOYEE_NOT_FOUND");
+  const row = await prisma.payrollSeverancePayment.create({ data: { ...(await dataOf(input)), createdById: actorId, updatedById: actorId }, include });
+  return serialize(row);
+}
+
+export async function updateSeverance(id: number, input: SeveranceInput, actorId: number) {
+  await find(id);
+  const row = await prisma.payrollSeverancePayment.update({ where: { id }, data: { ...(await dataOf(input)), updatedById: actorId }, include });
+  return serialize(row);
+}
+
+export async function deleteSeverances(ids: number[]) {
+  const result = await prisma.payrollSeverancePayment.deleteMany({ where: { id: { in: ids } } });
+  return { deleted: result.count };
+}
+
+// ---------------------------------------------------------------------------
+// Kıdem / İhbar Tazminatı Bordrosu (yazdırma)
+// ---------------------------------------------------------------------------
+
+const ONES = ["", "Bir", "İki", "Üç", "Dört", "Beş", "Altı", "Yedi", "Sekiz", "Dokuz"];
+const TENS = ["", "On", "Yirmi", "Otuz", "Kırk", "Elli", "Altmış", "Yetmiş", "Seksen", "Doksan"];
+
+function hundreds(n: number) {
+  const h = Math.floor(n / 100);
+  const rest = n % 100;
+  return `${h === 0 ? "" : h === 1 ? "Yüz" : `${ONES[h]}Yüz`}${TENS[Math.floor(rest / 10)]}${ONES[rest % 10]}`;
+}
+
+/** "163951.57" → "YüzAltmışÜçBinDokuzYüzElliBirTLElliYediKR" (DİA'daki gibi bitişik) */
+export function amountInWords(value: string) {
+  const [whole, frac = "0"] = value.split(".");
+  const kurus = Number(frac.padEnd(2, "0").slice(0, 2));
+  let lira = Number(whole);
+  if (lira === 0 && kurus === 0) return "SıfırTL";
+  const scales = ["", "Bin", "Milyon", "Milyar"];
+  const parts: string[] = [];
+  for (let i = 0; lira > 0; i += 1, lira = Math.floor(lira / 1000)) {
+    const chunk = lira % 1000;
+    if (chunk === 0) continue;
+    parts.unshift(i === 1 && chunk === 1 ? "Bin" : `${hundreds(chunk)}${scales[i]}`);
+  }
+  return `${parts.join("") || "Sıfır"}TL${kurus ? `${hundreds(kurus)}KR` : ""}`;
+}
+
+/** Bordro bilgileri: işveren (kişinin SGK işyeri), personel (TC çözülür, kayda geçer), tutarlar */
+export async function severanceSlip(id: number, actorId: number) {
+  const row = await find(id);
+  const [resolved, profile, card] = await Promise.all([
+    resolveSgkWorkplaces([row.userId]),
+    prisma.personnelProfile.findUnique({ where: { userId: row.userId }, select: { tcNoEnc: true, companyId: true } }),
+    prisma.payrollPersonnelCard.findUnique({ where: { userId: row.userId }, select: { sgkNumber: true } }),
+  ]);
+  const workplaceId = resolved.get(row.userId) ?? null;
+  const workplace = workplaceId ? await prisma.payrollSgkWorkplace.findUnique({ where: { id: workplaceId } }) : null;
+  // Vergi dairesi SGK işyerinde yok: firmanın bordro işveren bilgilerinden
+  const employer = profile?.companyId ? await prisma.payrollWorkplace.findUnique({ where: { companyId: profile.companyId }, select: { taxOffice: true, tradeName: true, address: true } }) : null;
+  const tc = decryptOptional(profile?.tcNoEnc ?? null);
+  if (tc) await prisma.sensitiveAccessLog.create({ data: { viewerId: actorId, targetUserId: row.userId, field: "TC_NO", action: "EXPORT" } });
+  return {
+    ...serialize(row),
+    employer: {
+      title: workplace?.unvan ?? employer?.tradeName ?? null,
+      sicil: workplace ? `${workplace.sicilNo}${workplace.kontrolNo}${workplace.araciNo}` : null,
+      taxNumber: workplace?.vergiNo ?? null,
+      taxOffice: employer?.taxOffice ?? null,
+      address: workplace?.adres ?? employer?.address ?? null,
+      branch: workplace?.name ?? null,
+    },
+    tcNo: tc,
+    sgkNumber: card?.sgkNumber ?? null,
+    severanceInWords: amountInWords(fixed(row.severanceNet)),
+    noticeInWords: amountInWords(fixed(row.noticeNet)),
+  };
+}
