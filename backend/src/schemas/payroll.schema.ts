@@ -368,6 +368,17 @@ export const bankExportSchema = z.object({
     company: z.union([z.literal("all"), z.literal("none"), id]),
     paymentDate: date("Ödeme tarihi"),
     description: z.string().trim().min(1, "Açıklama girin (ör. ARALIK 2026 MAAS).").max(50, "Açıklama en fazla 50 karakter olabilir."),
+    onlyReturned: z.boolean().default(false),
+  }),
+});
+
+export const bankPaymentStatusSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    slipIds: z.array(id).min(1, "Kişi seçin.").max(2000),
+    status: z.enum(["SENT", "PAID", "RETURNED"]),
+    note: z.string().trim().max(200).nullish().transform((v) => v || null),
   }),
 });
 
@@ -613,4 +624,39 @@ export const viziteContactSchema = z.object({
     email: z.string().trim().email("Geçerli bir e-posta girin.").max(50),
     phone: z.string().trim().regex(/^5\d{9}$|^05\d{9}$/, "Cep telefonunu 05XXXXXXXXX biçiminde girin."),
   }),
+});
+
+const accountKey = z.enum([
+  "GROSS_EXPENSE",
+  "EMPLOYER_SGK_EXPENSE",
+  "EMPLOYER_UNEMPLOYMENT_EXPENSE",
+  "SGK_PAYABLE",
+  "UNEMPLOYMENT_PAYABLE",
+  "TREASURY_DISCOUNT",
+  "INCOME_TAX_PAYABLE",
+  "STAMP_TAX_PAYABLE",
+  "BES_PAYABLE",
+  "GARNISHMENT_PAYABLE",
+  "OTHER_DEDUCTIONS",
+  "NET_PAYABLE",
+  "ROUNDING",
+]);
+
+export const accountingAccountsSchema = z.object({
+  body: z.object({
+    accounts: z
+      .array(
+        z.object({
+          key: accountKey,
+          code: z.string().trim().min(1, "Hesap kodu boş olamaz.").max(40),
+          name: z.string().trim().min(1, "Hesap adı boş olamaz.").max(120),
+        }),
+      )
+      .min(1)
+      .max(20),
+  }),
+});
+
+export const accountingVoucherSchema = z.object({
+  body: z.object({ year, month, markExported: z.boolean().default(false) }),
 });
