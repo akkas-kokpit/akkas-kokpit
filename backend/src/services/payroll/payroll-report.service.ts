@@ -1,9 +1,10 @@
 /**
  * Personel Rapor Sorgulama (DİA PER6000): SGK istirahat raporları.
  *
- * Kokpit SGK Vizite web servisine bağlanmaz (işyeri şifresi tutulmaz).
- * Raporlar elle girilir; "Onayla" Kokpit'te işverenin çalışmadı/çalıştı
- * bildirimini kaydeder, aynı onay SGK Vizite'de de verilmelidir.
+ * Raporlar elle girilir ya da SGK Vizite'ye bağlanınca SGK'dan alınır
+ * (payroll-vizite.service.ts; şifre tutulmaz). "Onayla" işverenin çalışmadı/çalıştı
+ * bildirimini kaydeder: SGK'dan gelen raporda bildirim SGK'ya da gönderilir,
+ * elle girilen raporda aynı onay SGK Vizite'de ayrıca verilmelidir.
  * "İzin Oluştur" raporu onaylı İstirahat izni olarak açar. Puantaja dokunmaz
  * (puantaj başka ekranın işi): o aylarda fiş varsa yeniden hazırlanması gerektiğini
  * bildirir; fiş yoksa puantaj hazırlanınca rapor günleri zaten düşer.

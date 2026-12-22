@@ -231,6 +231,19 @@ const nameOf = (row: SgkReport) => `${row.user.firstName} ${row.user.lastName}`;
 const labelOf = (row: SgkReport) =>
   row.sgkWorkplace ? workplaceLabel({ company: row.sgkWorkplace.company?.name ?? null, name: row.sgkWorkplace.name }) : "SGK işyeri";
 
+/**
+ * SGK'ya bir şey göndermeden önce: SGK'dan gelen raporların bütün işyerlerine bağlı mı?
+ * Biri eksikse hiçbir rapor gönderilmez (yoksa SGK'da onaylanan rapor Kokpit'te onaysız kalırdı).
+ */
+function requireSessions(rows: SgkReport[], actorId: number) {
+  const seen = new Set<number>();
+  for (const row of rows) {
+    if (!row.medulaRaporId || !row.sgkWorkplaceId || seen.has(row.sgkWorkplaceId)) continue;
+    seen.add(row.sgkWorkplaceId);
+    sessionFor(actorId, row.sgkWorkplaceId, labelOf(row));
+  }
+}
+
 async function saveResult(id: number, text: string) {
   await prisma.payrollSickReport.update({ where: { id }, data: { sgkResult: text, sgkResultAt: new Date() } });
 }
@@ -248,6 +261,7 @@ export async function approveWithVizite(ids: number[], didNotWork: boolean, acto
   if (running.length) {
     badRequest(`Rapor bitmeden çalışmazlık bildirimi verilemez: ${running.map(nameOf).join(", ")}. Bitişten sonraki gün onaylayın.`, "PAYROLL_REPORT_NOT_ENDED");
   }
+  requireSessions(rows, actorId);
   const accepted: number[] = [];
   const rejected: string[] = [];
   for (const row of rows) {
@@ -261,6 +275,8 @@ export async function approveWithVizite(ids: number[], didNotWork: boolean, acto
       continue;
     }
     const end = row.endDate.toISOString().slice(0, 10);
+    // TC kimlik no SGK'ya gönderiliyor: E-Bildirge dosyasındaki gibi kayda geçer (KVKK)
+    await prisma.sensitiveAccessLog.create({ data: { viewerId: actorId, targetUserId: row.userId, field: "TC_NO", action: "EXPORT" } });
     try {
       const { result } = await withSession(actorId, row.sgkWorkplaceId, labelOf(row), "raporOnay", {
         tcKimlikNo: tc,
@@ -274,7 +290,6 @@ export async function approveWithVizite(ids: number[], didNotWork: boolean, acto
       accepted.push(row.id);
     } catch (error) {
       if (!(error instanceof ViziteError)) throw error;
-      if (error.message.includes("bağlantı yok")) sgkError(error);
       await saveResult(row.id, `SGK onayı reddetti: ${error.message}`);
       rejected.push(`${nameOf(row)}: ${error.message}`);
     }
@@ -291,6 +306,7 @@ export async function approveWithVizite(ids: number[], didNotWork: boolean, acto
 /** Rapor Okundu/Kapat: SGK'dan gelen rapor SGK'da da kapatılır (RaporOkunduKapat) */
 export async function closeWithVizite(ids: number[], actorId: number) {
   const rows = await linkedReports(ids);
+  requireSessions(rows.filter((row) => row.status !== "CLOSED"), actorId);
   const ok: number[] = [];
   const rejected: string[] = [];
   for (const row of rows) {
@@ -305,7 +321,6 @@ export async function closeWithVizite(ids: number[], actorId: number) {
       ok.push(row.id);
     } catch (error) {
       if (!(error instanceof ViziteError)) throw error;
-      if (error.message.includes("bağlantı yok")) sgkError(error);
       rejected.push(`${nameOf(row)}: ${error.message}`);
     }
   }
