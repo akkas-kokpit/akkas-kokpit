@@ -1,14 +1,14 @@
 /**
- * Bordro parametreleri. Her yıl Ocak'ta (ve Temmuz'da değişen kalemler için)
- * yeni satır eklenir; hesap motoru oranları yalnızca buradan okur.
+ * Bordro parametreleri: hesap motorunun kullandığı yasal rakamlar ve oranlar.
  *
- * Tutarlar TL, ondalık ayırıcı nokta ("33030.00"). Oranlar ondalık kesir ("0.14").
+ * Rakamlar kodda tutulmaz. Bordro → Personel Parametreleri ekranında (DİA PER3000/PER3001)
+ * firma, şube ve departmana göre yıl yıl girilir (PayrollParameterSet tablosu);
+ * sunucu açılırken ve her kayıtta buraya yüklenir (setParameterSets).
+ * Hesap, kişiye uyan en özel tanımla yapılır: firma + şube + departman > firma + şube >
+ * firma > GENEL (firmasız). O yıl için hiç tanım yoksa hesap yapılmaz, hata verilir.
  *
- * 2026 kaynakları:
- * - Asgari ücret, SGK taban/tavan: Asgari Ücret Tespit Komisyonu 2025/1 kararı
- * - SGK prim oranları: 5510 s. K. md. 81 (7566 s. K. ile MYÖ işveren payı %12)
- * - Gelir vergisi tarifesi: 2026 ücret gelirleri tarifesi (GVK md. 103)
- * - Kıdem tazminatı tavanı: 01.01 ve 01.07 itibarıyla ilan edilen tutarlar
+ * Motorun gördüğü biçim (PayrollYearParams): tutarlar TL, ondalık ayırıcı nokta
+ * ("33030.00"); oranlar ondalık kesir ("0.14"). Ekrandaki yüzdeler buraya çevrilir.
  */
 
 export type TaxBracket = {
@@ -57,45 +57,233 @@ export type PayrollYearParams = {
   disabilityDeduction: { 1: string; 2: string; 3: string };
   incomeTaxBrackets: TaxBracket[];
   severanceCeilings: SeveranceCeiling[];
+  /** İhbar süreleri (İş K. md. 17): hizmet ayı [fromMonth, toMonth) → ihbar günü */
+  noticePeriods: NoticePeriod[];
 };
 
-export const PAYROLL_PARAMS: Record<number, PayrollYearParams> = {
-  2026: {
-    year: 2026,
-    minimumWageGross: "33030.00",
-    sgkDailyFloor: "1101.00",
-    sgkDailyCeiling: "9909.00",
-    employeeSgkRate: "0.14",
-    employeeUnemploymentRate: "0.01",
-    employerSgkRate: "0.2175",
-    employerUnemploymentRate: "0.02",
-    // SGDP: işçi %7,5; işveren %22,5 + kısa vadeli sigorta kolları %2,25
-    sgdpEmployeeRate: "0.075",
-    sgdpEmployerRate: "0.2475",
-    treasuryDiscountRate: "0.02",
-    treasuryDiscountRateManufacturing: "0.05",
-    stampTaxRate: "0.00759",
-    minimumWageStampExemption: "250.70",
-    besRate: "0.03",
-    disabilityDeduction: { 1: "12000.00", 2: "7000.00", 3: "3000.00" },
-    incomeTaxBrackets: [
-      { upTo: "190000", rate: "0.15" },
-      { upTo: "400000", rate: "0.20" },
-      { upTo: "1500000", rate: "0.27" },
-      { upTo: "5300000", rate: "0.35" },
-      { upTo: null, rate: "0.40" },
-    ],
-    severanceCeilings: [
-      { from: "2026-01-01", to: "2026-06-30", amount: "64948.77" },
-      { from: "2026-07-01", to: "2026-12-31", amount: "73729.87" },
-    ],
-  },
+export type NoticePeriod = { fromMonth: number; toMonth: number; days: number };
+
+// ---------------------------------------------------------------------------
+// Personel Parametresi (ekrandaki biçim; DİA PER3001)
+// ---------------------------------------------------------------------------
+
+/** Ekrandaki tek değerler; tutarlar "33030.00", yüzdeler "3" (yüzde 3), oranlar "0.00759" */
+export type ParameterValues = {
+  // Tanımlama: 1. sütun
+  dailyWorkHours: string;
+  monthDays: string;
+  overtimeLimitHours: string;
+  hazardClass: string;
+  minimumWageH1: string;
+  minimumWageH2: string;
+  minimumWageUnder16: string;
+  stampTaxRate: string;
+  employerPaidSickDays: string;
+  // 2. sütun
+  sgkCeilingH1: string;
+  severanceCeilingH1: string;
+  holidayOvertimeFactor: string;
+  weekendOvertimeFactor: string;
+  nightOvertimeFactor: string;
+  overtime1Factor: string;
+  argeMinimumWageMultiple: string;
+  holidayOvertimeAddsToOvertime: boolean;
+  shortTermRateFromBranch: boolean;
+  // 3. sütun
+  sgkCeilingH2: string;
+  severanceCeilingH2: string;
+  besRate: string;
+  yearlyOvertimeLimitHours: string;
+  overtimeBy4691: boolean;
+  overtime2Factor: string;
+  weekendAddsToOvertime: boolean;
+  nightAddsToOvertime: boolean;
+  minimumWageExemptionByArgeDays: boolean;
+  /** 5510 md. 81/ı Hazine indirimi puanı (yüzde): imalat dışı / imalat (NACE C) */
+  treasuryDiscountRate: string;
+  treasuryDiscountRateManufacturing: string;
 };
 
-export function getPayrollParams(year: number): PayrollYearParams {
-  const params = PAYROLL_PARAMS[year];
-  if (!params) {
-    throw new Error(`${year} yılı bordro parametreleri tanımlı değil (src/constants/payroll-params.ts).`);
+/** 1 Gelir Vergisi Dilimleri */
+export type IncomeTaxRow = { label: string; from: string; to: string | null; rate: string };
+
+export const INSURANCE_GROUPS = {
+  SIGORTA_YOK: "Sigorta Yok",
+  SIGORTALI: "Sigortalı",
+  EMEKLI: "Emekli",
+  STAJYER_CIRAK: "Stajyer Veya Çırak",
+  YABANCI: "Yabancı",
+  DIGER: "Diğer",
+} as const;
+export type InsuranceGroup = keyof typeof INSURANCE_GROUPS;
+
+/** 2 Sigorta Matrah ve Oranları (yüzde; boş = yok) */
+export type InsuranceRow = {
+  group: InsuranceGroup;
+  employeeUnemployment: string | null;
+  employerUnemployment: string | null;
+  shortTerm: string | null;
+  longTermEmployer: string | null;
+  longTermEmployee: string | null;
+  longTermState: string | null;
+  gssEmployer: string | null;
+  gssEmployee: string | null;
+  gssState: string | null;
+  stateIncentive: string | null;
+};
+
+/** 4 AGİ, Sakatlık İndirimi, Eğitim Tazminatı */
+export type AllowanceValues = {
+  agiSelf: string;
+  agiSpouse: string;
+  agiFirstTwoChildren: string;
+  agiThirdChild: string;
+  agiFourthChild: string;
+  disability1: string;
+  disability2: string;
+  disability3: string;
+  educationAllowanceCeiling: string;
+};
+
+/** 5 Sosyal Yardım Parametreleri */
+export type SocialValues = {
+  mealSgkDaily: string;
+  mealGvDaily: string;
+  mealDvDaily: string;
+  childSgkMonthly: string;
+  childGvUnderSix: string;
+  childGvMonthly: string;
+  familySgkMonthly: string;
+  familyGvMonthly: string;
+  besGvPercent: string;
+  lifeInsuranceGvPercent: string;
+  healthInsuranceGvPercent: string;
+  employerHealthInsuranceGvPercent: string;
+};
+
+export type ParameterSet = {
+  id: number;
+  year: number;
+  /** null = GENEL (tüm firmalar) */
+  companyId: number | null;
+  /** SGK işyeri (şube); null = tüm şubeler */
+  workplaceId: number | null;
+  /** Personel Kartı'ndaki departman kodu; null = tüm departmanlar */
+  department: string | null;
+  isActive: boolean;
+  values: ParameterValues;
+  incomeTax: IncomeTaxRow[];
+  insurance: InsuranceRow[];
+  notice: NoticePeriod[];
+  allowances: AllowanceValues;
+  social: SocialValues;
+  updatedAt: Date;
+};
+
+/** Kişinin parametre kapsamı */
+export type ParameterScope = { companyId: number | null; workplaceId: number | null; department: string | null };
+
+let SETS: ParameterSet[] = [];
+
+/** Sunucu açılırken ve her kayıtta (payroll-parameters.service.ts) çağrılır; testler de kullanır */
+export function setParameterSets(sets: ParameterSet[]) {
+  SETS = sets;
+}
+
+/** Kişiye uyan en özel aktif tanım; yoksa null */
+export function findParameterSet(year: number, scope?: Partial<ParameterScope> | null): ParameterSet | null {
+  const s = { companyId: scope?.companyId ?? null, workplaceId: scope?.workplaceId ?? null, department: scope?.department ?? null };
+  let best: { set: ParameterSet; score: number } | null = null;
+  for (const set of SETS) {
+    if (!set.isActive || set.year !== year) continue;
+    if (set.companyId !== null && set.companyId !== s.companyId) continue;
+    if (set.workplaceId !== null && set.workplaceId !== s.workplaceId) continue;
+    if (set.department !== null && set.department !== s.department) continue;
+    const score = (set.companyId !== null ? 4 : 0) + (set.workplaceId !== null ? 2 : 0) + (set.department !== null ? 1 : 0);
+    if (!best || score > best.score || (score === best.score && set.updatedAt > best.set.updatedAt)) best = { set, score };
   }
-  return params;
+  return best?.set ?? null;
+}
+
+/** Bu yıl için en az bir aktif tanım var mı (doğrulamalarda) */
+export function hasPayrollParams(year: number) {
+  return SETS.some((set) => set.isActive && set.year === year);
+}
+
+// Ondalık metin aritmetiği (kayan nokta yok): 10^-8 hassasiyet
+const SCALE = 100_000_000n;
+function toUnits(value: string | null | undefined): bigint {
+  const text = (value ?? "0").trim() || "0";
+  const match = /^(-)?(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match) throw new Error(`Geçersiz sayı: ${value}`);
+  const units = BigInt(match[2]) * SCALE + BigInt((match[3] ?? "").slice(0, 8).padEnd(8, "0"));
+  return match[1] ? -units : units;
+}
+function fromUnits(units: bigint, decimals?: number): string {
+  if (decimals !== undefined) {
+    const step = 10n ** BigInt(8 - decimals);
+    units = ((units + step / 2n) / step) * step;
+  }
+  const sign = units < 0n ? "-" : "";
+  const abs = units < 0n ? -units : units;
+  const frac = (abs % SCALE).toString().padStart(8, "0");
+  const trimmed = decimals !== undefined ? frac.slice(0, decimals) : frac.replace(/0+$/, "");
+  return `${sign}${abs / SCALE}${trimmed ? `.${trimmed}` : ""}`;
+}
+/** Yüzde → kesir ("21.75" → "0.2175") */
+const pct = (...values: (string | null | undefined)[]) => fromUnits(values.reduce((sum, v) => sum + toUnits(v), 0n) / 100n);
+
+/** Ekrandaki tanımı motorun biçimine çevirir; ay 1–6 Ocak-Haziran, 7–12 Temmuz-Aralık değerlerini seçer */
+export function toYearParams(set: ParameterSet, month: number): PayrollYearParams {
+  const v = set.values;
+  const h1 = month <= 6;
+  const minimumWage = h1 ? v.minimumWageH1 : v.minimumWageH2;
+  const ceiling = h1 ? v.sgkCeilingH1 : v.sgkCeilingH2;
+  const row = (group: InsuranceGroup) => set.insurance.find((r) => r.group === group);
+  const insured = row("SIGORTALI");
+  const retired = row("EMEKLI");
+  if (!insured) throw new Error(`${set.year} parametrelerinde "Sigortalı" prim oranları yok.`);
+  return {
+    year: set.year,
+    minimumWageGross: fromUnits(toUnits(minimumWage), 2),
+    sgkDailyFloor: fromUnits(toUnits(minimumWage) / 30n, 2),
+    sgkDailyCeiling: fromUnits(toUnits(ceiling) / 30n, 2),
+    employeeSgkRate: pct(insured.longTermEmployee, insured.gssEmployee),
+    employeeUnemploymentRate: pct(insured.employeeUnemployment),
+    employerSgkRate: pct(insured.shortTerm, insured.longTermEmployer, insured.gssEmployer),
+    employerUnemploymentRate: pct(insured.employerUnemployment),
+    // Emekli (SGDP): DİA'da G.S.S sütunlarında SGDP payları, işverene kısa vadeli eklenir
+    sgdpEmployeeRate: pct(retired?.gssEmployee),
+    sgdpEmployerRate: pct(retired?.shortTerm, retired?.gssEmployer),
+    treasuryDiscountRate: pct(v.treasuryDiscountRate),
+    treasuryDiscountRateManufacturing: pct(v.treasuryDiscountRateManufacturing),
+    stampTaxRate: fromUnits(toUnits(v.stampTaxRate)),
+    minimumWageStampExemption: fromUnits((toUnits(minimumWage) * toUnits(v.stampTaxRate)) / SCALE, 2),
+    besRate: pct(v.besRate),
+    disabilityDeduction: {
+      1: fromUnits(toUnits(set.allowances.disability1), 2),
+      2: fromUnits(toUnits(set.allowances.disability2), 2),
+      3: fromUnits(toUnits(set.allowances.disability3), 2),
+    },
+    incomeTaxBrackets: [...set.incomeTax]
+      .sort((a, b) => (toUnits(a.from) < toUnits(b.from) ? -1 : 1))
+      .map((r, i, all) => ({ upTo: i === all.length - 1 || r.to === null ? null : fromUnits(toUnits(r.to)), rate: pct(r.rate) })),
+    severanceCeilings: [
+      { from: `${set.year}-01-01`, to: `${set.year}-06-30`, amount: fromUnits(toUnits(v.severanceCeilingH1), 2) },
+      { from: `${set.year}-07-01`, to: `${set.year}-12-31`, amount: fromUnits(toUnits(v.severanceCeilingH2), 2) },
+    ],
+    noticePeriods: [...set.notice].sort((a, b) => a.fromMonth - b.fromMonth),
+  };
+}
+
+/**
+ * Motorun parametreleri: yıl, ay (Ocak-Haziran / Temmuz-Aralık değerleri için) ve
+ * kişinin kapsamı (firma, şube, departman; verilmezse GENEL).
+ */
+export function getPayrollParams(year: number, month = 1, scope?: Partial<ParameterScope> | null): PayrollYearParams {
+  const set = findParameterSet(year, scope);
+  if (!set) {
+    throw new Error(`${year} yılı bordro parametreleri tanımlı değil. Bordro → Personel Parametreleri'nden ${year} yılını girin.`);
+  }
+  return toYearParams(set, month);
 }

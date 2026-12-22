@@ -16,6 +16,11 @@ import {
   solveGrossForNet,
   type MonthlyPayrollInput,
 } from "../src/services/payroll/payroll-engine.js";
+import { setParameterSets } from "../src/constants/payroll-params.js";
+import { GENEL_2026 } from "./fixtures/payroll-parameters-2026.js";
+
+// Rakamlar kodda değil, Personel Parametreleri'nde: testte 2026 GENEL tanımı yüklenir
+setParameterSets([GENEL_2026]);
 
 const january = (gross: string, besEnrolled: boolean): MonthlyPayrollInput => ({
   year: 2026,

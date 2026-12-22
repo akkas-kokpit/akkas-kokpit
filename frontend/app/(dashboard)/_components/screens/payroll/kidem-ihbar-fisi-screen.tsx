@@ -170,7 +170,9 @@ export function KidemIhbarFisiScreen() {
   }, [id]);
 
   // Alanlar değiştikçe hesap (kaydetmez)
-  const input = form ? calcInput(form) : null;
+  // Kişinin firmasının / şubesinin Personel Parametresi ile hesaplanır
+  const calc = form ? calcInput(form) : null;
+  const input = calc ? { ...calc, userId: form?.userId ?? null } : null;
   const inputKey = JSON.stringify(input);
   useEffect(() => {
     if (!input) return;

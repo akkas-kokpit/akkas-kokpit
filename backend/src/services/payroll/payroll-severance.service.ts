@@ -17,7 +17,9 @@ import { prisma } from "../../config/env.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { decryptOptional } from "../../utils/crypto.js";
 import { todayInIstanbul } from "../../utils/istanbul-date.js";
+import { getPayrollParams, type PayrollYearParams } from "../../constants/payroll-params.js";
 import { calculateSeverance, serviceLength } from "./payroll-engine.js";
+import { parameterScopes } from "./payroll-parameters.service.js";
 import { money, mul, round2, toFixed2, ZERO, type Money } from "./money.js";
 import { badRequest, m, notFound, person, personSelect } from "./payroll.service.js";
 import { listSgkWorkplaces, resolveSgkWorkplaces, workplaceLabel } from "./payroll-sgk-workplace.service.js";
@@ -111,12 +113,13 @@ function localGross(input: Pick<SeveranceCalcInput, "monthlyGross" | "currency" 
   return round2(mul(money(input.monthlyGross), rate));
 }
 
-function compute(input: SeveranceCalcInput) {
+function compute(input: SeveranceCalcInput, params: PayrollYearParams) {
   if (input.endDate < input.startDate) badRequest("İşten ayrılış tarihi işe başlamadan önce olamaz.", "PAYROLL_SEVERANCE_DATE");
   const gross = localGross(input);
   let r;
   try {
     r = calculateSeverance({
+      params,
       startDate: input.startDate,
       endDate: input.endDate,
       monthlyGross: gross,
@@ -133,6 +136,7 @@ function compute(input: SeveranceCalcInput) {
   const length = lengthOf(input.startDate, input.endDate);
   // İhbar hakkı (seçilmese de bilgi için)
   const full = calculateSeverance({
+    params,
     startDate: input.startDate,
     endDate: input.endDate,
     monthlyGross: gross,
@@ -179,8 +183,21 @@ function serializeResult({ r, length, summary, full, gross }: ReturnType<typeof 
 }
 
 /** Formdaki anlık hesap (kaydetmez) */
-export function previewSeverance(input: SeveranceCalcInput) {
-  return serializeResult(compute(input));
+/**
+ * Kişinin Personel Parametresi (firma / şube / departman; yoksa GENEL), çıkış yılı ve ayına göre.
+ * O yıl için tanım yoksa anlaşılır hata.
+ */
+async function paramsFor(userId: number | null | undefined, endDate: string) {
+  const scope = userId ? (await parameterScopes([userId])).get(userId) : null;
+  try {
+    return getPayrollParams(Number(endDate.slice(0, 4)), Number(endDate.slice(5, 7)), scope);
+  } catch (error) {
+    badRequest(error instanceof Error ? error.message : "Bordro parametreleri tanımlı değil.", "PAYROLL_SEVERANCE_PARAMS");
+  }
+}
+
+export async function previewSeverance(input: SeveranceCalcInput & { userId?: number | null }) {
+  return serializeResult(compute(input, (await paramsFor(input.userId, input.endDate))!));
 }
 
 // ---------------------------------------------------------------------------
@@ -330,8 +347,8 @@ export async function getSeverance(id: number) {
   return serialize(await find(id));
 }
 
-function dataOf(input: SeveranceInput) {
-  const { r } = compute(input);
+async function dataOf(input: SeveranceInput) {
+  const { r } = compute(input, (await paramsFor(input.userId, input.endDate))!);
   if (!input.includeNotice && !input.includeSeverance) badRequest("İhbar ya da kıdem tazminatından en az birini işaretleyin.", "PAYROLL_SEVERANCE_EMPTY");
   if (input.includeSeverance && !r.severanceEligible) badRequest("1 yıldan kısa çalışmada kıdem tazminatı hak edilmez; Kıdem kutusunu kaldırın.", "PAYROLL_SEVERANCE_SHORT");
   return {
@@ -368,13 +385,13 @@ function dataOf(input: SeveranceInput) {
 export async function createSeverance(input: SeveranceInput, actorId: number) {
   const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { id: true } });
   if (!user) notFound("Personel bulunamadı.", "EMPLOYEE_NOT_FOUND");
-  const row = await prisma.payrollSeverancePayment.create({ data: { ...dataOf(input), createdById: actorId, updatedById: actorId }, include });
+  const row = await prisma.payrollSeverancePayment.create({ data: { ...(await dataOf(input)), createdById: actorId, updatedById: actorId }, include });
   return serialize(row);
 }
 
 export async function updateSeverance(id: number, input: SeveranceInput, actorId: number) {
   await find(id);
-  const row = await prisma.payrollSeverancePayment.update({ where: { id }, data: { ...dataOf(input), updatedById: actorId }, include });
+  const row = await prisma.payrollSeverancePayment.update({ where: { id }, data: { ...(await dataOf(input)), updatedById: actorId }, include });
   return serialize(row);
 }
 

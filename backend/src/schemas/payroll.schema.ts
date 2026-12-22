@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { PAYROLL_PARAMS } from "../constants/payroll-params.js";
+import { hasPayrollParams } from "../constants/payroll-params.js";
 import { isBelgeTuru, isKanun, SGK_SORTS } from "../constants/sgk-codes.js";
 import { isValidDateString } from "../utils/istanbul-date.js";
 
@@ -14,7 +14,7 @@ const amount = (label: string) =>
 const year = z.coerce
   .number()
   .int()
-  .refine((value) => value in PAYROLL_PARAMS, "Bu yılın bordro parametreleri tanımlı değil.");
+  .refine((value) => hasPayrollParams(value), "Bu yılın bordro parametreleri tanımlı değil (Bordro → Personel Parametreleri).");
 
 const date = (label: string) =>
   z
@@ -50,7 +50,7 @@ export const severanceSchema = z.object({
       includeSeverance: z.boolean().default(true),
       includeNotice: z.boolean().default(true),
     })
-    .refine((body) => Number(body.endDate.slice(0, 4)) in PAYROLL_PARAMS, {
+    .refine((body) => hasPayrollParams(Number(body.endDate.slice(0, 4))), {
       message: "Çıkış yılının bordro parametreleri (kıdem tavanı) tanımlı değil.",
       path: ["endDate"],
     })
@@ -514,6 +514,112 @@ export const sgkPersonSchema = z.object({
   }),
 });
 
+// Personel Parametreleri (DİA PER3000 / PER3001)
+const dec = (label: string) => z.string().trim().regex(/^\d{1,12}(\.\d{1,8})?$/, `${label} geçerli bir sayı olmalı (ör. 33030.00).`);
+const decOpt = (label: string) => dec(label).nullable();
+const flag = z.boolean();
+const parameterValues = z.object({
+  dailyWorkHours: dec("Günlük çalışma saati"),
+  monthDays: dec("Ay gün sayısı"),
+  overtimeLimitHours: dec("Fazla mesai limiti"),
+  hazardClass: dec("Firma tehlike derecesi"),
+  minimumWageH1: dec("Asgari ücret (Ocak-Haziran)"),
+  minimumWageH2: dec("Asgari ücret (Temmuz-Aralık)"),
+  minimumWageUnder16: dec("16 yaşından küçükler için asgari ücret"),
+  stampTaxRate: dec("Damga vergisi oranı"),
+  employerPaidSickDays: dec("İşverenin ödeyeceği rapor günü"),
+  sgkCeilingH1: dec("SSK tavan (Ocak-Haziran)"),
+  severanceCeilingH1: dec("Kıdem tazminatı tavanı (Ocak-Haziran)"),
+  holidayOvertimeFactor: dec("Resmi tatil mesaisi katsayısı"),
+  weekendOvertimeFactor: dec("Hafta sonu mesaisi katsayısı"),
+  nightOvertimeFactor: dec("Gece mesaisi katsayısı"),
+  overtime1Factor: dec("Fazla mesai 1 katsayısı"),
+  argeMinimumWageMultiple: dec("Arge brüt 7555 katı"),
+  holidayOvertimeAddsToOvertime: flag,
+  shortTermRateFromBranch: flag,
+  sgkCeilingH2: dec("SSK tavan (Temmuz-Aralık)"),
+  severanceCeilingH2: dec("Kıdem tazminatı tavanı (Temmuz-Aralık)"),
+  besRate: dec("BES kesinti oranı"),
+  yearlyOvertimeLimitHours: dec("Yıllık fazla mesai limiti"),
+  overtimeBy4691: flag,
+  overtime2Factor: dec("Fazla mesai 2 katsayısı"),
+  weekendAddsToOvertime: flag,
+  nightAddsToOvertime: flag,
+  minimumWageExemptionByArgeDays: flag,
+  treasuryDiscountRate: dec("Hazine indirimi"),
+  treasuryDiscountRateManufacturing: dec("Hazine indirimi (imalat)"),
+});
+const parameterBody = z.object({
+  year: z.coerce.number().int().min(2000).max(2100),
+  companyId: z.coerce.number().int().positive().nullable(),
+  workplaceId: z.coerce.number().int().positive().nullable(),
+  department: z.string().trim().max(60).nullish().transform((v) => (v ? v : null)),
+  description: z.string().trim().min(1, "Açıklama girin.").max(200),
+  isActive: z.boolean(),
+  values: parameterValues,
+  incomeTax: z
+    .array(z.object({ label: z.string().trim().max(40), from: dec("Alt sınır"), to: decOpt("Üst sınır"), rate: dec("Vergi oranı") }))
+    .min(1, "Gelir vergisi dilimlerini girin.")
+    .max(20),
+  insurance: z
+    .array(
+      z.object({
+        group: z.enum(["SIGORTA_YOK", "SIGORTALI", "EMEKLI", "STAJYER_CIRAK", "YABANCI", "DIGER"]),
+        employeeUnemployment: decOpt("İşçi işsizlik"),
+        employerUnemployment: decOpt("İşveren işsizlik"),
+        shortTerm: decOpt("Kısa vadeli"),
+        longTermEmployer: decOpt("Uzun vadeli (işveren)"),
+        longTermEmployee: decOpt("Uzun vadeli (işçi)"),
+        longTermState: decOpt("U.V.S.K devlet"),
+        gssEmployer: decOpt("G.S.S (işveren)"),
+        gssEmployee: decOpt("G.S.S (işçi)"),
+        gssState: decOpt("G.S.S devlet"),
+        stateIncentive: decOpt("Devlet teşvik"),
+      }),
+    )
+    .max(10),
+  notice: z
+    .array(z.object({ fromMonth: z.coerce.number().int().min(0), toMonth: z.coerce.number().int().min(1), days: z.coerce.number().int().min(0).max(365) }))
+    .min(1, "İhbar tazminat sürelerini girin.")
+    .max(20),
+  allowances: z.object({
+    agiSelf: dec("AGİ kendisi"),
+    agiSpouse: dec("AGİ eşi"),
+    agiFirstTwoChildren: dec("AGİ ilk 2 çocuk"),
+    agiThirdChild: dec("AGİ 3. çocuk"),
+    agiFourthChild: dec("AGİ 4. çocuk"),
+    disability1: dec("1. derece sakatlık indirimi"),
+    disability2: dec("2. derece sakatlık indirimi"),
+    disability3: dec("3. derece sakatlık indirimi"),
+    educationAllowanceCeiling: dec("Eğitim tazminatı tavanı"),
+  }),
+  social: z.object({
+    mealSgkDaily: dec("Yemek parası SSK muafiyeti"),
+    mealGvDaily: dec("Yemek parası GV muafiyeti"),
+    mealDvDaily: dec("Yemek parası DV muafiyeti"),
+    childSgkMonthly: dec("Çocuk zammı SSK muafiyeti"),
+    childGvUnderSix: dec("Çocuk zammı GV muafiyeti (0-6 yaş)"),
+    childGvMonthly: dec("Çocuk zammı GV muafiyeti"),
+    familySgkMonthly: dec("Aile zammı SSK muafiyeti"),
+    familyGvMonthly: dec("Aile zammı GV muafiyeti"),
+    besGvPercent: dec("Bireysel emeklilik GV muafiyet oranı"),
+    lifeInsuranceGvPercent: dec("Özel hayat sigortası GV muafiyet oranı"),
+    healthInsuranceGvPercent: dec("Özel sağlık sigortası GV muafiyet oranı"),
+    employerHealthInsuranceGvPercent: dec("İşveren özel sağlık sigortası GV muafiyet oranı"),
+  }),
+});
+export const parameterListSchema = z.object({
+  query: z.object({
+    companyId: z.coerce.number().int().min(0).optional(),
+    status: z.enum(["active", "passive", "all"]).default("active"),
+    year: z.coerce.number().int().min(2000).max(2100).optional(),
+  }),
+});
+export const parameterIdSchema = z.object({ params: z.object({ id: z.coerce.number().int().positive() }) });
+export const parameterCreateSchema = z.object({ body: parameterBody });
+export const parameterUpdateSchema = z.object({ params: z.object({ id: z.coerce.number().int().positive() }), body: parameterBody });
+export const parameterDeleteSchema = z.object({ body: z.object({ ids: z.array(id).min(1).max(100) }) });
+
 // Kıdem, İhbar Tazminatı Fişleri (DİA PER1030 / PER1031)
 const severanceDay = (label: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, `${label} geçersiz.`);
 const severanceAmount = (label: string) => z.string().regex(/^\d{1,12}(\.\d{1,2})?$/, `${label} geçersiz.`);
@@ -530,7 +636,7 @@ const severanceCalc = z.object({
   includeNotice: z.boolean(),
   includeSeverance: z.boolean(),
 });
-export const severancePreviewSchema = z.object({ body: severanceCalc });
+export const severancePreviewSchema = z.object({ body: severanceCalc.extend({ userId: z.coerce.number().int().positive().nullish() }) });
 const severanceBody = severanceCalc.extend({
   userId: id,
   ledgerDate: severanceDay("Cari fiş tarihi").nullish().transform((v) => v ?? null),

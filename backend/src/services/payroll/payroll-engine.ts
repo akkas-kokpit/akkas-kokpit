@@ -14,7 +14,7 @@
  * - Kıdem: kıdeme esas ücret × toplam gün / 365 (giriş ve çıkış günü dahil)
  */
 
-import { getPayrollParams, type PayrollYearParams } from "../../constants/payroll-params.js";
+import { getPayrollParams, type NoticePeriod, type PayrollYearParams } from "../../constants/payroll-params.js";
 import { max, min, money, mul, ratio, round2, floorLira, ZERO, type Money } from "./money.js";
 
 // ---------------------------------------------------------------------------
@@ -70,6 +70,8 @@ export type MonthlyPayrollInput = {
   treasuryDiscount?: "none" | "standard" | "manufacturing";
   /** Emekli çalışan: SGDP (sosyal güvenlik destek primi) kesilir */
   sgdp?: boolean;
+  /** Kişinin parametreleri (firma/şube/departman tanımı); verilmezse yılın GENEL tanımı */
+  params?: PayrollYearParams;
 };
 
 export type MonthlyPayrollResult = {
@@ -100,7 +102,7 @@ export type MonthlyPayrollResult = {
 
 /** Ödenecek GV/DV ve BES öncesi neti yuvarlanmamış olarak da döndüren iç hesap */
 function computeMonth(input: MonthlyPayrollInput) {
-  const p = getPayrollParams(input.year);
+  const p = input.params ?? getPayrollParams(input.year, input.month);
   if (input.month < 1 || input.month > 12) throw new Error(`Geçersiz ay: ${input.month}`);
   const days = input.premiumDays ?? 30;
   if (days < 0 || days > 30) throw new Error(`Prim günü 0–30 olmalı: ${days}`);
@@ -246,12 +248,10 @@ export function serviceLength(start: string, end: string) {
   return { years, months, days };
 }
 
-/** İş Kanunu md. 17: hizmet süresine göre ihbar süresi (hafta) */
-export function noticeWeeks(totalMonths: number): number {
-  if (totalMonths < 6) return 2;
-  if (totalMonths < 18) return 4;
-  if (totalMonths < 36) return 6;
-  return 8;
+/** İhbar süresi (gün): Personel Parametreleri → İhbar Tazminat Süreleri (İş K. md. 17; DİA: 0–6 ay 14 gün …) */
+export function noticeDaysFor(totalMonths: number, periods: NoticePeriod[]): number {
+  const row = periods.find((p) => totalMonths >= p.fromMonth && totalMonths < p.toMonth);
+  return row?.days ?? 0;
 }
 
 export type SeveranceInput = {
@@ -271,6 +271,8 @@ export type SeveranceInput = {
   extraDays?: number;
   includeSeverance?: boolean;
   includeNotice?: boolean;
+  /** Kişinin parametreleri; verilmezse çıkış yılının GENEL tanımı */
+  params?: PayrollYearParams;
 };
 
 export type SeveranceResult = {
@@ -296,7 +298,7 @@ export type SeveranceResult = {
 
 export function calculateSeverance(input: SeveranceInput): SeveranceResult {
   const endYear = Number(input.endDate.slice(0, 4));
-  const p = getPayrollParams(endYear);
+  const p = input.params ?? getPayrollParams(endYear, Number(input.endDate.slice(5, 7)));
   const ceilingRow = p.severanceCeilings.find(
     (row) => input.endDate >= row.from && input.endDate <= row.to,
   );
@@ -316,9 +318,9 @@ export function calculateSeverance(input: SeveranceInput): SeveranceResult {
   const stampRate = money(p.stampTaxRate);
   const severanceStampTax = round2(mul(severanceGross, stampRate));
 
-  const weeks = noticeWeeks(years * 12 + months);
+  const entitledNoticeDays = noticeDaysFor(years * 12 + months, p.noticePeriods);
   const includeNotice = input.includeNotice ?? true;
-  const noticeDays = includeNotice ? weeks * 7 : 0;
+  const noticeDays = includeNotice ? entitledNoticeDays : 0;
   const noticeGross = round2(ratio(dressedWage, noticeDays, 30));
   const noticeIncomeTax = round2(
     incomeTaxOnCumulative(input.cumulativeTaxBase + noticeGross, p) -
@@ -340,7 +342,7 @@ export function calculateSeverance(input: SeveranceInput): SeveranceResult {
     severanceGross,
     severanceStampTax,
     severanceNet,
-    noticeWeeks: includeNotice ? weeks : 0,
+    noticeWeeks: includeNotice ? Math.round((entitledNoticeDays / 7) * 100) / 100 : 0,
     noticeDays,
     noticeGross,
     noticeIncomeTax,
