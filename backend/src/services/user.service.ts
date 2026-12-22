@@ -111,6 +111,8 @@ export class UserService {
         email,
         phone: normalizePhone(payload.phone),
         osgbUsername,
+        personalVehiclePlate: payload.personalVehiclePlate || null,
+        personalVehicleModel: payload.personalVehicleModel || null,
         role: payload.role ?? "USER",
         passwordHash: await hashPassword(this.getInitialPassword()),
         mustChangePassword: true,
@@ -195,6 +197,14 @@ export class UserService {
             ? undefined
             : normalizePhone(payload.phone),
         osgbUsername,
+        personalVehiclePlate:
+          payload.personalVehiclePlate === undefined
+            ? undefined
+            : payload.personalVehiclePlate || null,
+        personalVehicleModel:
+          payload.personalVehicleModel === undefined
+            ? undefined
+            : payload.personalVehicleModel || null,
         role: payload.role,
         isActive: payload.isActive,
       });
@@ -341,6 +351,8 @@ export class UserService {
       email: user.email,
       phone: user.phone,
       osgbUsername: user.osgbUsername,
+      personalVehiclePlate: user.personalVehiclePlate,
+      personalVehicleModel: user.personalVehicleModel,
       role: user.role,
       isActive: user.isActive,
       mustChangePassword: user.mustChangePassword,

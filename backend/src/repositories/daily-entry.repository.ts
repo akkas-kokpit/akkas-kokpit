@@ -1,5 +1,9 @@
 import { prisma } from "../config/env.js";
-import type { EntryType, Prisma } from "../generated/prisma/client.js";
+import type {
+  EntryType,
+  Prisma,
+  TransportMode,
+} from "../generated/prisma/client.js";
 import { istanbulDayStart } from "../utils/istanbul-date.js";
 
 const vehicleSummarySelect = {
@@ -86,9 +90,26 @@ export class DailyEntryRepository {
     });
   }
 
+  /** Kişi profilindeki şahsi araç */
+  findPersonalVehicle(userId: number) {
+    return prisma.user.findUnique({
+      where: { id: userId },
+      select: { personalVehiclePlate: true, personalVehicleModel: true },
+    });
+  }
+
+  async savePersonalPlate(userId: number, plate: string): Promise<void> {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { personalVehiclePlate: plate },
+    });
+  }
+
   create(data: {
     userId: number;
-    vehicleId: number;
+    vehicleId: number | null;
+    transportMode: TransportMode;
+    personalPlate: string | null;
     entryDate: Date;
     type: EntryType;
     description: string;

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isValidPlate, normalizePlate } from "../utils/normalize-plate.js";
+
 const name = (label: string) =>
   z
     .string()
@@ -40,6 +42,29 @@ const osgbUsername = z
   .nullable()
   .optional();
 
+/**
+* Şahsi araç: sahaya kendi aracıyla çıkan çalışanın plakası ve modeli.
+* Günlük kayıtta "Şahsi araç" seçilince plaka buradan önerilir. Boş bırakılırsa silinir.
+*/
+const personalVehiclePlate = z
+  .string()
+  .trim()
+  .max(15, "Plaka en fazla 15 karakter olabilir.")
+  .transform((value) => (value ? normalizePlate(value) : value))
+  .refine(
+    (value) => !value || isValidPlate(value),
+    "Plaka 34 ABC 123 biçiminde olmalı.",
+  )
+  .nullable()
+  .optional();
+
+const personalVehicleModel = z
+  .string()
+  .trim()
+  .max(60, "Model en fazla 60 karakter olabilir.")
+  .nullable()
+  .optional();
+
 const role = z.enum(["ADMIN", "VEHICLE_MANAGER", "USER"], {
   error: "Geçersiz rol.",
 });
@@ -65,6 +90,8 @@ export const createUserSchema = z.object({
     email,
     phone,
     osgbUsername,
+    personalVehiclePlate,
+    personalVehicleModel,
     role: role.optional(),
     teamIds,
   }),
@@ -79,6 +106,8 @@ export const updateUserSchema = z.object({
       email: email.optional(),
       phone,
       osgbUsername,
+      personalVehiclePlate,
+      personalVehicleModel,
       role: role.optional(),
       isActive: z.boolean().optional(),
       teamIds,

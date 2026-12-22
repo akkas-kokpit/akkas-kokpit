@@ -34,12 +34,14 @@ function toEntry(record: OverviewEntryRecord): OverviewEntry {
     description: record.description,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
+    transportMode: record.transportMode,
     vehicle: record.vehicle,
+    personalPlate: record.personalPlate,
   };
 }
 
 export class DailyOverviewService {
-  constructor(private readonly repository: DailyOverviewRepository) {}
+  constructor(private readonly repository: DailyOverviewRepository) { }
 
   async getDay(date?: string): Promise<DailyOverview> {
     const today = todayInIstanbul();
@@ -72,6 +74,7 @@ export class DailyOverviewService {
       const entry = people.get(record.userId) ?? {
         user: record.user,
         vehicles: [],
+        ownTransport: null,
         entries: [],
       };
       entry.entries.push(toEntry(record));
@@ -85,6 +88,14 @@ export class DailyOverviewService {
       );
       const vehicle = latestVehicle.get(person.user.id) ?? lastEntry.vehicle;
       person.vehicles = vehicle ? [vehicle] : [];
+
+      // Şirket aracı yoksa son kaydındaki ulaşım: şahsi araç ya da toplu taşıma
+      if (!vehicle && lastEntry.transportMode !== "COMPANY_VEHICLE") {
+        person.ownTransport = {
+          mode: lastEntry.transportMode,
+          personalPlate: lastEntry.personalPlate,
+        };
+      }
 
       person.entries.sort(
         (a, b) =>

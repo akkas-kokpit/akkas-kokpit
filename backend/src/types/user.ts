@@ -9,6 +9,9 @@ export type UserListItem = {
   phone: string | null;
   /** OSGB giriş kullanıcı adı (OSGB hareketlerini rapora eşlemek için) */
   osgbUsername: string | null;
+  /** Şahsi araç plakası (günlük kayıtta "Şahsi araç" için) */
+  personalVehiclePlate: string | null;
+  personalVehicleModel: string | null;
   role: UserRoleValue;
   isActive: boolean;
   mustChangePassword: boolean;
@@ -24,6 +27,8 @@ export type CreateUserInput = {
   email: string;
   phone?: string | null;
   osgbUsername?: string | null;
+  personalVehiclePlate?: string | null;
+  personalVehicleModel?: string | null;
   role?: UserRoleValue;
   teamIds?: number[];
 };
@@ -34,6 +39,8 @@ export type UpdateUserInput = {
   email?: string;
   phone?: string | null;
   osgbUsername?: string | null;
+  personalVehiclePlate?: string | null;
+  personalVehicleModel?: string | null;
   role?: UserRoleValue;
   isActive?: boolean;
   teamIds?: number[];

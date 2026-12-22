@@ -42,20 +42,27 @@ export async function buildDailyOverviewWorkbook(
   const entries = addSheet(workbook, "Kayıtlar", [
     { header: "Kişi", key: "user", width: 24 },
     { header: "Telefon", key: "phone", width: 16 },
-    { header: "Araç", key: "plate", width: 14 },
+    { header: "Araç", key: "plate", width: 20 },
     { header: "Açıklama", key: "description", width: 70 },
     { header: "Giriş saati", key: "time", width: 12 },
   ]);
 
   for (const person of overview.people) {
-    // Ekranla aynı: kişinin en son atanan aracı
-    const plate = person.vehicles[0]?.plate;
+    // Ekranla aynı: kişinin en son atanan aracı; yoksa şahsi araç / toplu taşıma
+    const own = person.ownTransport;
+    const plate =
+      person.vehicles[0]?.plate ??
+      (own?.mode === "PERSONAL_VEHICLE"
+        ? `Şahsi: ${own.personalPlate ?? ""}`.trim()
+        : own?.mode === "PUBLIC_TRANSPORT"
+          ? "Toplu taşıma"
+          : undefined);
 
     for (const entry of person.entries) {
       const row = entries.addRow({
         user: fullName(person.user),
         phone: formatPhoneDisplay(person.user.phone),
-        plate: plate ?? entry.vehicle.plate,
+        plate: plate ?? entry.vehicle?.plate ?? "",
         description: entry.description,
         time: timeFormatter.format(new Date(entry.createdAt)),
       });

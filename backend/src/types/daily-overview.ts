@@ -1,3 +1,4 @@
+import type { TransportModeValue } from "./daily-entry.js";
 import type { PersonSummary, VehicleSummary } from "./vehicle.js";
 
 export type OverviewPerson = PersonSummary & { phone: string | null };
@@ -8,7 +9,15 @@ export type OverviewEntry = {
   description: string;
   createdAt: string;
   updatedAt: string;
-  vehicle: VehicleSummary;
+  transportMode: TransportModeValue;
+  vehicle: VehicleSummary | null;
+  personalPlate: string | null;
+};
+
+/** Şirket aracı olmayan günde kişinin sahaya nasıl çıktığı */
+export type OverviewOwnTransport = {
+  mode: "PERSONAL_VEHICLE" | "PUBLIC_TRANSPORT";
+  personalPlate: string | null;
 };
 
 /** Bir kişinin o günkü kayıtları */
@@ -16,6 +25,8 @@ export type OverviewPersonDay = {
   user: OverviewPerson;
   /** O gün kullandığı araç(lar) */
   vehicles: VehicleSummary[];
+  /** Şirket aracı yoksa: şahsi araç ya da toplu taşıma (son kaydına göre) */
+  ownTransport: OverviewOwnTransport | null;
   entries: OverviewEntry[];
 };
 
