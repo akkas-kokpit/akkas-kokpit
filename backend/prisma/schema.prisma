@@ -4198,6 +4198,30 @@ model SwitchboardCall {
   @@index([customerId])
 }
 
+/// Gelen aramaların akşam raporu: gün başına bir satır. Excel burada saklanır;
+/// e-postadaki dosya ile Koqpit'ten indirilen dosya aynıdır.
+model SwitchboardDailyReport {
+  id            Int       @id @default(autoincrement())
+  reportDate    DateTime  @unique @db.Date
+  /// Bu ana kadar kaydedilen aramalar raporda; sonrakiler ertesi rapora girer
+  cutoffAt      DateTime
+  callCount     Int
+  callbackCount Int
+  fileName      String
+  file          Bytes
+  /// PENDING → SENT; ya da FAILED (yeniden denenir) / OFF (e-posta kapalı)
+  mailStatus    String    @default("PENDING")
+  mailTo        String?
+  mailAttempts  Int       @default(0)
+  mailTriedAt   DateTime?
+  mailedAt      DateTime?
+  /// Koqpit bildirimi (zil) gidecek kişiler ve sekmeyi açıp görenler
+  recipientIds  Int[]     @default([])
+  seenByIds     Int[]     @default([])
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
 /**
  * ================================================================
  * Proje yönetimi

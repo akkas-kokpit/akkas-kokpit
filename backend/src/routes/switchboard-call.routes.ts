@@ -50,6 +50,16 @@ switchboardCallRouter.get(
     validate(listSwitchboardHistorySchema),
     switchboardCallController.history,
 );
+// Akşam raporları: gönderilen günlük Excel'ler
+switchboardCallRouter.get("/daily-reports", reception, switchboardCallController.dailyReports);
+switchboardCallRouter.get("/daily-reports/unseen", reception, switchboardCallController.unseenDailyReports);
+switchboardCallRouter.post("/daily-reports/seen", reception, switchboardCallController.markDailyReportsSeen);
+switchboardCallRouter.get(
+    "/daily-reports/:id/file",
+    reception,
+    validate(switchboardCallIdSchema),
+    switchboardCallController.dailyReportFile,
+);
 // Daha önce arayanlar: ?q=ad, telefon ya da firma
 switchboardCallRouter.get(
     "/callers",
