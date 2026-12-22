@@ -514,6 +514,44 @@ export const sgkPersonSchema = z.object({
   }),
 });
 
+// Kıdem, İhbar Tazminatı Fişleri (DİA PER1030 / PER1031)
+const severanceDay = (label: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, `${label} geçersiz.`);
+const severanceAmount = (label: string) => z.string().regex(/^\d{1,12}(\.\d{1,2})?$/, `${label} geçersiz.`);
+const severanceCalc = z.object({
+  startDate: severanceDay("İşe başlama tarihi"),
+  endDate: severanceDay("İşten ayrılış tarihi"),
+  monthlyGross: severanceAmount("Aylık brüt ücret"),
+  otherPayments: severanceAmount("Diğer ödemeler").default("0"),
+  cumulativeTaxBase: severanceAmount("Kümülatif G.V. matrahı").default("0"),
+  unpaidLeaveDays: z.coerce.number().int().min(0).max(20000).default(0),
+  extraDays: z.coerce.number().int().min(0).max(20000).default(0),
+  includeNotice: z.boolean(),
+  includeSeverance: z.boolean(),
+});
+export const severancePreviewSchema = z.object({ body: severanceCalc });
+const severanceBody = severanceCalc.extend({
+  userId: id,
+  ledgerDate: severanceDay("Cari fiş tarihi").nullish().transform((v) => v ?? null),
+  accountingDate: severanceDay("Muhasebeleştirme tarihi").nullish().transform((v) => v ?? null),
+  muhsgkPeriod: z.enum(["EXIT", "LEDGER", "ACCOUNTING"]).default("EXIT"),
+  includeInMuhsgk: z.boolean().default(true),
+});
+export const severanceListSchema = z.object({
+  query: z.object({
+    year: z.coerce.number().int().min(2000).max(2100),
+    /** Yoksa tüm firmalar; 0 = firmasız */
+    companyId: z.coerce.number().int().min(0).optional(),
+  }),
+});
+export const severanceDefaultsSchema = z.object({
+  params: z.object({ userId: z.coerce.number().int().positive() }),
+  query: z.object({ endDate: severanceDay("İşten ayrılış tarihi").optional() }),
+});
+export const severanceCreateSchema = z.object({ body: severanceBody });
+export const severanceUpdateSchema = z.object({ params: z.object({ id: z.coerce.number().int().positive() }), body: severanceBody });
+export const severanceIdSchema = z.object({ params: z.object({ id: z.coerce.number().int().positive() }) });
+export const severanceDeleteSchema = z.object({ body: z.object({ ids: z.array(id).min(1).max(500) }) });
+
 // Personel Rapor Sorgulama (DİA PER6000)
 const caseType = z.enum(["HASTALIK", "IS_KAZASI", "MESLEK_HASTALIGI", "ANALIK"]);
 const isoDay = (label: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, `${label} geçersiz.`);

@@ -1093,6 +1093,111 @@ export const fetchGarnishmentPayments = (year: number, month: number) =>
 export const createGarnishmentPaymentList = (body: { year: number; month: number; ids: number[]; paymentDate: string }) =>
   apiFetch<GarnishmentPaymentResult>("/payroll/icra/payments", post(body));
 
+// ---------------------------------------------------------------------------
+// Kıdem, İhbar Tazminatı Fişleri (DİA PER1030 / PER1031; backend: payroll-severance.service.ts)
+// ---------------------------------------------------------------------------
+
+export const MUHSGK_PERIODS = { EXIT: "Çıkış Tarihi", LEDGER: "Cari Fiş Tarihi", ACCOUNTING: "Muhasebeleştirme Tarihi" } as const;
+export type MuhsgkPeriod = keyof typeof MUHSGK_PERIODS;
+
+/** Hesap girdileri (tutarlar "36000.00" biçiminde) */
+export type SeveranceCalcInput = {
+  startDate: string;
+  endDate: string;
+  monthlyGross: string;
+  otherPayments: string;
+  cumulativeTaxBase: string;
+  unpaidLeaveDays: number;
+  extraDays: number;
+  includeNotice: boolean;
+  includeSeverance: boolean;
+};
+export type SeveranceInput = SeveranceCalcInput & {
+  userId: number;
+  ledgerDate: string | null;
+  accountingDate: string | null;
+  muhsgkPeriod: MuhsgkPeriod;
+  includeInMuhsgk: boolean;
+};
+export type SeverancePreview = {
+  summary: string;
+  years: number;
+  months: number;
+  days: number;
+  totalDays: number;
+  severanceEligible: boolean;
+  ceiling: string;
+  dressedWage: string;
+  severanceBase: string;
+  severanceGross: string;
+  severanceStampTax: string;
+  severanceNet: string;
+  noticeWeeks: number;
+  noticeDays: number;
+  noticeGross: string;
+  noticeIncomeTax: string;
+  noticeStampTax: string;
+  noticeNet: string;
+  totalNet: string;
+};
+export type SeveranceDefaults = {
+  person: PayrollPerson;
+  exitCode: string | null;
+  rights: { severance: boolean; notice: boolean } | null;
+  startDate: string | null;
+  endDate: string;
+  monthlyGross: string | null;
+  otherPayments: string;
+  otherPaymentTitles: string[];
+  cumulativeTaxBase: string;
+  unpaidLeaveDays: number;
+};
+export type Severance = Omit<SeveranceInput, "userId"> & {
+  id: number;
+  person: PayrollPerson;
+  workplace?: string | null;
+  years: number;
+  months: number;
+  days: number;
+  totalDays: number;
+  noticeDays: number;
+  severanceBase: string;
+  severanceGross: string;
+  severanceStampTax: string;
+  severanceNet: string;
+  noticeGross: string;
+  noticeIncomeTax: string;
+  noticeStampTax: string;
+  noticeNet: string;
+  totalNet: string;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+export type SeveranceSlip = Severance & {
+  employer: { title: string | null; sicil: string | null; taxNumber: string | null; taxOffice: string | null; address: string | null; branch: string | null };
+  tcNo: string | null;
+  sgkNumber: string | null;
+  department: string | null;
+  severanceInWords: string;
+  noticeInWords: string;
+};
+
+export const fetchSeverances = (year: number, companyId: string) =>
+  apiFetch<{ rows: Severance[]; companies: { id: number; name: string }[] }>(
+    `/payroll/kidem-ihbar?year=${year}${companyId === "all" ? "" : `&companyId=${companyId}`}`,
+  );
+export const fetchSeverance = (id: number) => apiFetch<Severance>(`/payroll/kidem-ihbar/${id}`);
+export const fetchSeveranceDefaults = (userId: number, endDate?: string) =>
+  apiFetch<SeveranceDefaults>(`/payroll/kidem-ihbar/bilgiler/${userId}${endDate ? `?endDate=${endDate}` : ""}`);
+export const previewSeverance = (body: SeveranceCalcInput) => apiFetch<SeverancePreview>("/payroll/kidem-ihbar/hesapla", post(body));
+export const createSeverance = (body: SeveranceInput) => apiFetch<Severance>("/payroll/kidem-ihbar", post(body));
+export const updateSeverance = (id: number, body: SeveranceInput) => apiFetch<Severance>(`/payroll/kidem-ihbar/${id}`, put(body));
+export const deleteSeverances = (ids: number[]) => apiFetch<{ deleted: number }>("/payroll/kidem-ihbar/delete", post({ ids }));
+/** Bordro çıktısı: TC kimlik no çözülür, erişim kayda geçer */
+export const fetchSeveranceSlip = (id: number) => apiFetch<SeveranceSlip>(`/payroll/kidem-ihbar/${id}/bordro`);
+
 export const fetchGarnishments = (status: "active" | "closed" | "all") =>
   apiFetch<{ garnishments: Garnishment[] }>(`/payroll/icra?status=${status}`).then((r) => r.garnishments);
 export const fetchGarnishment = (id: number) => apiFetch<Garnishment>(`/payroll/icra/${id}`);

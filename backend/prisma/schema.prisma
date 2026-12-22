@@ -329,6 +329,9 @@ model User {
   payrollSickReportsClosed   PayrollSickReport[]           @relation("PayrollSickReportClosedBy")
   payrollSickReportsCreated  PayrollSickReport[]           @relation("PayrollSickReportCreatedBy")
   payrollWorkplacesUpdated   PayrollWorkplace[]            @relation("PayrollWorkplaceUpdatedBy")
+  payrollSeverances          PayrollSeverancePayment[]     @relation("PayrollSeveranceUser")
+  payrollSeverancesCreated   PayrollSeverancePayment[]     @relation("PayrollSeveranceCreatedBy")
+  payrollSeverancesUpdated   PayrollSeverancePayment[]     @relation("PayrollSeveranceUpdatedBy")
   // İSG: uzmanın firmaları ve ziyaret takvimi
   isgFirms                   IsgFirm[]                    @relation("IsgFirmExpert")
   isgFirmsCreated            IsgFirm[]                    @relation("IsgFirmCreatedBy")
@@ -5641,4 +5644,53 @@ model IsgCalibration {
 
   @@index([machineId, deletedAt])
   @@index([nextDate])
+}
+
+/// Kıdem, İhbar Tazminatı Fişi (DİA PER1030 listesi, PER1031 Kıdem-İhbar Hesapla).
+/// Girilen değerler ve kaydedildiği andaki hesap sonucu saklanır (sonradan
+/// parametre ya da ücret değişse de fiş değişmez). Bordroya dokunmaz.
+model PayrollSeverancePayment {
+  id                Int       @id @default(autoincrement())
+  userId            Int
+  startDate         DateTime  @db.Date
+  endDate           DateTime  @db.Date
+  monthlyGross      Decimal   @db.Decimal(14, 2)
+  /// Giydirilmiş ücrete eklenen düzenli ödemeler (yemek, yol …)
+  otherPayments     Decimal   @default(0) @db.Decimal(14, 2)
+  /// Çıkış ayına kadarki kümülatif gelir vergisi matrahı (ihbarın dilimi için)
+  cumulativeTaxBase Decimal   @default(0) @db.Decimal(14, 2)
+  unpaidLeaveDays   Int       @default(0)
+  /// Elle eklenen gün (DİA "+ Gün Sayısı")
+  extraDays         Int       @default(0)
+  includeNotice     Boolean
+  includeSeverance  Boolean
+  /// Cari fiş tarihi
+  ledgerDate        DateTime? @db.Date
+  /// Muhasebeleştirme tarihi
+  accountingDate    DateTime? @db.Date
+  /// MUHSGK beyan dönemi: EXIT (çıkış tarihi), LEDGER (cari fiş), ACCOUNTING (muhasebeleştirme)
+  muhsgkPeriod      String    @default("EXIT")
+  includeInMuhsgk   Boolean   @default(true)
+  // Hesap sonucu (kayıt anındaki)
+  totalDays         Int
+  noticeDays        Int
+  severanceBase     Decimal   @db.Decimal(14, 2)
+  severanceGross    Decimal   @db.Decimal(14, 2)
+  severanceStampTax Decimal   @db.Decimal(14, 2)
+  severanceNet      Decimal   @db.Decimal(14, 2)
+  noticeGross       Decimal   @db.Decimal(14, 2)
+  noticeIncomeTax   Decimal   @db.Decimal(14, 2)
+  noticeStampTax    Decimal   @db.Decimal(14, 2)
+  noticeNet         Decimal   @db.Decimal(14, 2)
+  createdById       Int?
+  updatedById       Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user      User  @relation("PayrollSeveranceUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("PayrollSeveranceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("PayrollSeveranceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([endDate])
 }
