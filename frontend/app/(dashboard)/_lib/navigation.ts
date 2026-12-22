@@ -699,6 +699,17 @@ export const navigationItems = [
     group: "payroll",
   },
   {
+    // Kıdem, İhbar Tazminatı Fişleri (DİA PER1030). Kurallar:
+    // backend/src/services/payroll/payroll-severance.service.ts
+    label: "Kıdem-İhbar Listesi",
+    href: "/bordrolama/kidem-ihbar",
+    icon: HandCoins,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
     label: "Personel İcra/Nafaka Takibi",
     href: "/bordrolama/icra-nafaka",
     icon: Gavel,

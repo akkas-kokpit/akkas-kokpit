@@ -157,7 +157,7 @@ export function PayrollHubScreen() {
       href: "/bordrolama/muhasebe",
       status: c ? (c.slips ? "Maaş tahakkuk fişi" : "Önce bordroyu hesaplayın") : undefined,
     },
-    { title: "Kıdem-İhbar Listesi", kind: "kidem" },
+    { title: "Kıdem-İhbar Listesi", kind: "kidem", href: "/bordrolama/kidem-ihbar", status: "Tazminat fişleri" },
     {
       title: "Personel İcra/Nafaka Takibi",
       kind: "icra",
