@@ -1749,6 +1749,9 @@ export async function getSlipDetails(ids: number[], actorId?: number) {
             kind: item.kind,
             title: item.title,
             amount: toFixed2(m(item.amount)),
+            /** Gün/saat ile girilen fişte birim sayısı (tutar ücretten hesaplanır) */
+            quantity: item.quantity ? item.quantity.toString() : null,
+            paymentUnit: item.paymentUnit,
           })),
         garnishments: garnishments
           .filter((item) => key(item.periodId, item.userId) === k)

@@ -133,7 +133,20 @@ const COLUMNS: Column[] = [
   { key: "taxBase", label: "G.V. Matrahı", group: "vergi", money: fromSlip((s) => s.taxBaseAboveMinimum) },
   { key: "cumulative", label: "+ G.V. Matrahı", group: "vergi", title: "Kümülatif gelir vergisi matrahı", money: fromSlip((s) => s.cumulativeTaxBaseAfter) },
   { key: "tax", label: "Gelir Vergisi", group: "vergi", money: fromSlip((s) => sub(s.incomeTaxCalculated, s.minimumWageIncomeTaxExemption)) },
-  { key: "taxExempt", label: "G.V. İstisna", group: "vergi", money: () => null },
+  {
+    key: "taxExempt",
+    label: "G.V. İstisna",
+    group: "vergi",
+    title: "Gelir vergisinden istisna: yemek ve sağlık sigortası istisnası, engellilik indirimi",
+    money: (r) =>
+      r.slip
+        ? String(
+            Math.round(
+              (Number(r.extras.mealExempt) + Number(r.extras.healthInsuranceExempt) + Number(r.slip.disabilityDeduction)) * 100,
+            ) / 100,
+          )
+        : null,
+  },
   { key: "mwTax", label: "Asgari Ücret G.V.", group: "vergi", money: fromSlip((s) => s.minimumWageIncomeTaxExemption) },
   { key: "mwStamp", label: "Asgari Ücret D.V.", group: "vergi", money: fromSlip((s) => s.minimumWageStampExemption) },
   { key: "taxPay", label: "Ödenecek G.V.", group: "vergi", money: fromSlip((s) => s.incomeTaxPayable) },

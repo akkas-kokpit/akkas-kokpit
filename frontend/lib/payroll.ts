@@ -406,7 +406,15 @@ export type SlipDetail = {
     workplaceKey: string;
   };
   timesheet: Timesheet | null;
-  adjustments: { id: number; kind: SlipAdjustmentKind; title: string; amount: string }[];
+  adjustments: {
+    id: number;
+    kind: SlipAdjustmentKind;
+    title: string;
+    amount: string;
+    /** Gün/saat ile girilen fişte birim sayısı */
+    quantity?: string | null;
+    paymentUnit?: string;
+  }[];
   /** İcra/nafaka kesintileri, dosya bazında */
   garnishments?: { type: "ICRA" | "NAFAKA"; fileNo: string; amount: string }[];
 };
