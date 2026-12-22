@@ -848,7 +848,7 @@ navigator.geolocation.getCurrentPosition(
                   ? "Molayı şimdi bitirirseniz. Mola uzadıkça çıkış saati ileri kayar."
                   : today?.activeSessionIsRemote
                     ? `Kalan ${hoursMinutes(remaining)} kesintisiz çalışılırsa.`
-                    : `Kalan ${hoursMinutes(remaining)}; öğle arası ve planlı molalar dahil.`}
+                    : `Kalan çalışma ${hoursMinutes(remaining)} + kalan molalar ${hoursMinutes(Math.max(0, (finishAt - Math.max(estimatedServerNow, counted.from)) / 1000 - remaining))} (öğle arası ve çay molaları, QR girişinde otomatik düşülür).`}
               </p>
             </div>
           )}
