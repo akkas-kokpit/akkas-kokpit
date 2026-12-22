@@ -1100,11 +1100,17 @@ export const createGarnishmentPaymentList = (body: { year: number; month: number
 export const MUHSGK_PERIODS = { EXIT: "Çıkış Tarihi", LEDGER: "Cari Fiş Tarihi", ACCOUNTING: "Muhasebeleştirme Tarihi" } as const;
 export type MuhsgkPeriod = keyof typeof MUHSGK_PERIODS;
 
+export const SEVERANCE_CURRENCIES = ["TL", "USD", "EUR", "GBP"] as const;
+export type SeveranceCurrency = (typeof SEVERANCE_CURRENCIES)[number];
+
 /** Hesap girdileri (tutarlar "36000.00" biçiminde) */
 export type SeveranceCalcInput = {
   startDate: string;
   endDate: string;
+  /** Döviz cinsinden aylık brüt (TL'de yerel) */
   monthlyGross: string;
+  currency: SeveranceCurrency;
+  exchangeRate: string;
   otherPayments: string;
   cumulativeTaxBase: string;
   unpaidLeaveDays: number;
@@ -1121,6 +1127,7 @@ export type SeveranceInput = SeveranceCalcInput & {
 };
 export type SeverancePreview = {
   summary: string;
+  localGross: string;
   entitledSeverance: boolean;
   entitledNoticeDays: number;
   years: number;
@@ -1144,6 +1151,7 @@ export type SeverancePreview = {
 };
 export type SeveranceDefaults = {
   person: PayrollPerson;
+  department: string | null;
   exitCode: string | null;
   rights: { severance: boolean; notice: boolean } | null;
   startDate: string | null;
@@ -1157,6 +1165,8 @@ export type SeveranceDefaults = {
 export type Severance = Omit<SeveranceInput, "userId"> & {
   id: number;
   person: PayrollPerson;
+  department: string | null;
+  localGross: string;
   workplace?: string | null;
   years: number;
   months: number;

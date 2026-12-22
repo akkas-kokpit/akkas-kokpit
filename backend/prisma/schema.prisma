@@ -5654,7 +5654,13 @@ model PayrollSeverancePayment {
   userId            Int
   startDate         DateTime  @db.Date
   endDate           DateTime  @db.Date
+  /// Aylık brüt ücret, TL (yerel): dövizli ücrette döviz tutarı × kur
   monthlyGross      Decimal   @db.Decimal(14, 2)
+  /// Ücretin döviz türü (DİA "Döviz Türü"); TL ise döviz tutarı = yerel
+  currency          String    @default("TL")
+  exchangeRate      Decimal   @default(1) @db.Decimal(14, 4)
+  /// Döviz cinsinden aylık brüt ücret
+  foreignGross      Decimal?  @db.Decimal(14, 2)
   /// Giydirilmiş ücrete eklenen düzenli ödemeler (yemek, yol …)
   otherPayments     Decimal   @default(0) @db.Decimal(14, 2)
   /// Çıkış ayına kadarki kümülatif gelir vergisi matrahı (ihbarın dilimi için)

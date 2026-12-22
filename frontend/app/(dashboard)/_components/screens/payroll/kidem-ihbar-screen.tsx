@@ -37,7 +37,7 @@ const COLUMNS: GridColumn<Severance>[] = [
   { key: "ledger", label: "Cari Fiş Tarih", value: (r) => r.ledgerDate ?? "", render: (r) => trDate(r.ledgerDate) },
   { key: "accounting", label: "Muhasebeleştirme", value: (r) => r.accountingDate ?? "", render: (r) => trDate(r.accountingDate) },
   { key: "muhsgk", label: "MUHSGK Beyan Dönemi", value: (r) => (r.includeInMuhsgk ? MUHSGK_PERIODS[r.muhsgkPeriod] : "Dahil değil") },
-  money("gross", "Maaş", (r) => r.monthlyGross, false),
+  money("gross", "Maaş", (r) => r.localGross, false),
   money("other", "Diğer Ödemeler", (r) => r.otherPayments, false),
   money("total", "Net İhbar+Kıdem", (r) => r.totalNet),
   money("noticeGross", "İhbar Matrahı", (r) => r.noticeGross),

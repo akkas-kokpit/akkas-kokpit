@@ -521,6 +521,8 @@ const severanceCalc = z.object({
   startDate: severanceDay("İşe başlama tarihi"),
   endDate: severanceDay("İşten ayrılış tarihi"),
   monthlyGross: severanceAmount("Aylık brüt ücret"),
+  currency: z.enum(["TL", "USD", "EUR", "GBP"]).default("TL"),
+  exchangeRate: z.string().regex(/^\d{1,8}(\.\d{1,4})?$/, "Döviz kuru geçersiz.").default("1"),
   otherPayments: severanceAmount("Diğer ödemeler").default("0"),
   cumulativeTaxBase: severanceAmount("Kümülatif G.V. matrahı").default("0"),
   unpaidLeaveDays: z.coerce.number().int().min(0).max(20000).default(0),

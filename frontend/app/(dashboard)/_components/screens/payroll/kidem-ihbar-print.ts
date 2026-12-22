@@ -17,9 +17,9 @@ function page(slip: SeveranceSlip, kind: "severance" | "notice") {
   const isSeverance = kind === "severance";
   const title = isSeverance ? "KIDEM TAZMİNATI BORDROSU" : "İHBAR TAZMİNATI BORDROSU";
   const name = `${slip.person.firstName} ${slip.person.lastName}`;
-  const gross = Number(slip.monthlyGross) + Number(slip.otherPayments);
+  const gross = Number(slip.localGross) + Number(slip.otherPayments);
   const left = [
-    line("Aylık Brüt Kazanç", amount(slip.monthlyGross)),
+    line("Aylık Brüt Kazanç", amount(slip.localGross)),
     line("Diğer Ödemeler", amount(slip.otherPayments)),
     line("Aylık Toplam Kazanç", amount(gross.toFixed(2))),
   ];
@@ -53,7 +53,7 @@ function page(slip: SeveranceSlip, kind: "severance" | "notice") {
   <div class="cols">
     <table>${[
       line("Adı Soyadı", esc(name)),
-      line("Görevi", esc(slip.department ?? slip.person.jobTitle)),
+      line("Görevi / Departmanı", esc([slip.person.jobTitle, slip.department].filter(Boolean).join(" · "))),
       line("İşe Giriş Tarihi", tr(slip.startDate)),
       line("İşten Çıkış Tarihi", tr(slip.endDate)),
       line("Çalışma Süresi", esc(service)),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Printer, Save, X, Zap } from "lucide-react";
 
@@ -17,17 +17,19 @@ import {
   parseAmount,
   personName,
   previewSeverance,
+  SEVERANCE_CURRENCIES,
   updateSeverance,
   type MuhsgkPeriod,
   type PayrollPerson,
   type Severance,
   type SeveranceCalcInput,
+  type SeveranceCurrency,
   type SeverancePreview,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
 import { openPrintWindow, printSeveranceSlip } from "./kidem-ihbar-print";
-import { FormRow, Lookup } from "./lookup-field";
+import { Lookup } from "./lookup-field";
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
 
 type Form = {
@@ -35,6 +37,8 @@ type Form = {
   startDate: string;
   endDate: string;
   monthlyGross: string;
+  currency: SeveranceCurrency;
+  exchangeRate: string;
   otherPayments: string;
   cumulativeTaxBase: string;
   unpaidLeaveDays: string;
@@ -47,10 +51,12 @@ type Form = {
   includeInMuhsgk: boolean;
 };
 
-const DAYS = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
+const DAYS = ["Paz", "Pzt", "Sal", "Çar", "Prş", "Cum", "Cmt"];
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
 const weekday = (iso: string) => (iso ? DAYS[new Date(`${iso}T12:00:00`).getDay()] : "");
 const show = (value: string | undefined, on = true) => formatAmount(on && value ? value : "0");
+/** Damga vergisi oranı (binde 7,59), DİA'daki gibi yüzde olarak */
+const STAMP_RATE = "0,7590";
 
 function empty(): Form {
   return {
@@ -58,6 +64,8 @@ function empty(): Form {
     startDate: today(),
     endDate: today(),
     monthlyGross: "0,00",
+    currency: "TL",
+    exchangeRate: "1,00",
     otherPayments: "0,00",
     cumulativeTaxBase: "0,00",
     unpaidLeaveDays: "0",
@@ -77,6 +85,8 @@ function fromRow(row: Severance): Form {
     startDate: row.startDate,
     endDate: row.endDate,
     monthlyGross: formatAmount(row.monthlyGross),
+    currency: row.currency,
+    exchangeRate: formatAmount(Number(row.exchangeRate).toFixed(2)),
     otherPayments: formatAmount(row.otherPayments),
     cumulativeTaxBase: formatAmount(row.cumulativeTaxBase),
     unpaidLeaveDays: String(row.unpaidLeaveDays),
@@ -93,16 +103,19 @@ function fromRow(row: Severance): Form {
 /** Formdan hesap girdisi; tutar ya da gün geçersizse null */
 function calcInput(form: Form): SeveranceCalcInput | null {
   const gross = parseAmount(form.monthlyGross || "0");
+  const rate = form.currency === "TL" ? "1" : parseAmount(form.exchangeRate || "0");
   const other = parseAmount(form.otherPayments || "0");
   const base = parseAmount(form.cumulativeTaxBase || "0");
   const unpaid = Number(form.unpaidLeaveDays || "0");
   const extra = Number(form.extraDays || "0");
-  if (gross === null || other === null || base === null || !form.startDate || !form.endDate) return null;
+  if (gross === null || rate === null || other === null || base === null || !form.startDate || !form.endDate) return null;
   if (!Number.isInteger(unpaid) || !Number.isInteger(extra) || unpaid < 0 || extra < 0) return null;
   return {
     startDate: form.startDate,
     endDate: form.endDate,
     monthlyGross: gross,
+    currency: form.currency,
+    exchangeRate: rate,
     otherPayments: other,
     cumulativeTaxBase: base,
     unpaidLeaveDays: unpaid,
@@ -110,6 +123,16 @@ function calcInput(form: Form): SeveranceCalcInput | null {
     includeNotice: form.includeNotice,
     includeSeverance: form.includeSeverance,
   };
+}
+
+/** DİA form satırı: sağa yaslı etiket + alan */
+function Field({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <div className={cn("flex items-center gap-1", className)}>
+      <span className="shrink-0 whitespace-nowrap text-right text-sm">{label}</span>
+      {children}
+    </div>
+  );
 }
 
 /** Kıdem-İhbar Hesapla (DİA PER1031): Ekle / Değiştir / İncele */
@@ -122,6 +145,7 @@ export function KidemIhbarFisiScreen() {
 
   const [form, setForm] = useState<Form | null>(id ? null : empty());
   const [row, setRow] = useState<Severance | null>(null);
+  const [department, setDepartment] = useState<string | null>(null);
   const [people, setPeople] = useState<PayrollPerson[]>([]);
   const [companyId, setCompanyId] = useState("all");
   const [preview, setPreview] = useState<SeverancePreview | null>(null);
@@ -138,6 +162,7 @@ export function KidemIhbarFisiScreen() {
       fetchSeverance(id)
         .then((data) => {
           setRow(data);
+          setDepartment(data.department);
           setForm(fromRow(data));
         })
         .catch((err) => setError(errorText(err, "Fiş bulunamadı.")));
@@ -183,11 +208,14 @@ export function KidemIhbarFisiScreen() {
   async function loadDefaults(userId: number, useEndDate: boolean) {
     try {
       const d = await fetchSeveranceDefaults(userId, useEndDate ? form?.endDate : undefined);
+      setDepartment(d.department);
       set({
         userId,
         startDate: d.startDate ?? form?.startDate ?? today(),
         endDate: d.endDate,
         monthlyGross: formatAmount(d.monthlyGross ?? "0"),
+        currency: "TL",
+        exchangeRate: "1,00",
         otherPayments: formatAmount(d.otherPayments),
         cumulativeTaxBase: formatAmount(d.cumulativeTaxBase),
         unpaidLeaveDays: String(d.unpaidLeaveDays),
@@ -195,8 +223,8 @@ export function KidemIhbarFisiScreen() {
       });
       setHint(
         [
-          d.exitCode ? `SGK çıkış kodu ${d.exitCode}${d.rights ? "; kıdem/ihbar hakkı buna göre işaretlendi" : ""}.` : "Personel Kartı'nda çıkış kodu yok; kıdem ve ihbar hakkını siz işaretleyin.",
-          !d.person.leaveDate ? "Kişinin işten ayrılış tarihi girilmemiş." : null,
+          d.exitCode ? `SGK çıkış kodu ${d.exitCode}${d.rights ? "; kıdem/ihbar buna göre işaretlendi" : ""}.` : "Personel Kartı'nda çıkış kodu yok; kıdem ve ihbarı siz işaretleyin.",
+          !d.person.leaveDate ? "İşten ayrılış tarihi girilmemiş." : null,
           !d.monthlyGross ? "Ücret kartı yok; aylık brüt ücreti girin." : null,
           d.otherPaymentTitles.length ? `Diğer ödemeler: ${d.otherPaymentTitles.join(", ")}.` : null,
         ]
@@ -213,7 +241,7 @@ export function KidemIhbarFisiScreen() {
     if (!form || readOnly) return;
     if (!form.userId) return setError("Sicil no ile personel seçin.");
     const calc = calcInput(form);
-    if (!calc) return setError("Tutar ve günleri kontrol edin (ör. 36.000,00).");
+    if (!calc) return setError("Tutar, kur ve günleri kontrol edin (ör. 36.000,00).");
     const win = print ? openPrintWindow() : null;
     setBusy(true);
     setError(null);
@@ -244,12 +272,13 @@ export function KidemIhbarFisiScreen() {
     void save(false);
   }
 
-  const amountField = (key: "monthlyGross" | "otherPayments" | "cumulativeTaxBase", label: string) => (
+  const amountField = (key: "monthlyGross" | "otherPayments" | "cumulativeTaxBase" | "exchangeRate", label: string, disabled = false) => (
     <Input
-      className="h-8 w-36 text-right tabular-nums"
+      className="h-8 min-w-0 flex-1 text-right tabular-nums"
       inputMode="decimal"
       aria-label={label}
       value={form[key]}
+      disabled={disabled}
       onChange={(e) => set({ [key]: e.target.value } as Partial<Form>)}
       onBlur={() => {
         const parsed = parseAmount(form[key] || "0");
@@ -259,17 +288,31 @@ export function KidemIhbarFisiScreen() {
   );
   const dayField = (key: "unpaidLeaveDays" | "extraDays", label: string) => (
     <Input
-      className="h-8 w-24 text-right tabular-nums"
+      className="h-8 min-w-0 flex-1 text-right tabular-nums"
       inputMode="numeric"
       aria-label={label}
       value={form[key]}
       onChange={(e) => set({ [key]: e.target.value.replace(/\D/g, "") } as Partial<Form>)}
     />
   );
-  const readonlyAmount = (value: string, label: string, strong = false) => (
-    <Input className={cn("h-8 w-44 bg-muted/50 text-right tabular-nums", strong && "font-semibold")} readOnly tabIndex={-1} value={value} aria-label={label} />
+  const dateField = (key: "startDate" | "endDate", label: string) => (
+    <div className="flex items-center gap-1">
+      <Input type="date" className="h-8 w-40" value={form[key]} onChange={(e) => set({ [key]: e.target.value } as Partial<Form>)} aria-label={label} required />
+      <span className="w-7 text-xs text-muted-foreground">{weekday(form[key])}</span>
+    </div>
   );
-  const label = "md:w-40";
+  const out = (value: string, label: string, strong = false) => (
+    <Input className={cn("h-8 min-w-0 flex-1 bg-muted/50 text-right tabular-nums", strong && "font-semibold")} readOnly tabIndex={-1} value={value} aria-label={label} />
+  );
+  const percent = (label: string) => (
+    <>
+      <span className="text-sm">%</span>
+      <Input className="h-8 w-20 bg-muted/50 text-right tabular-nums" readOnly tabIndex={-1} value={STAMP_RATE} aria-label={`${label} oranı`} />
+    </>
+  );
+  /** DİA'daki gibi: etiket sütunu sabit, alanlar sağda */
+  const L = "w-40";
+  const row2 = "grid grid-cols-[10rem_1fr] items-center gap-1";
 
   return (
     <form onSubmit={submit} className="flex min-h-full flex-1 flex-col gap-2">
@@ -277,118 +320,180 @@ export function KidemIhbarFisiScreen() {
         back={{ href: "/bordrolama/kidem-ihbar", label: "Kıdem, İhbar Tazminatı Fişleri" }}
         title="Kıdem-İhbar Hesapla"
         description={readOnly ? "İnceleme: fiş değiştirilemez." : "Sicil no seçince bilgiler kartlardan gelir; değerler değiştirilebilir. Hesap Bordro Hesaplama ile aynı."}
-        actions={
-          <label className="flex items-center gap-2 text-sm">
-            <span className="font-medium">Firma</span>
-            <select className={cn(selectClass, "h-8 w-48")} value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={readOnly}>
-              <option value="all">GENEL</option>
-              <option value="0">Firmasız</option>
-              {companies.map(([cid, name]) => (
-                <option key={cid} value={cid}>{name}</option>
-              ))}
-            </select>
-          </label>
-        }
       />
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-2">
-        <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-4 pt-1 pb-3" disabled={readOnly}>
-          <legend className="px-1 text-sm">Personel Kart Bilgileri</legend>
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-2">
+        <Field label="Firma">
+          <select className={cn(selectClass, "h-8 w-72")} value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={readOnly}>
+            <option value="all">GENEL</option>
+            <option value="0">Firmasız</option>
+            {companies.map(([cid, name]) => (
+              <option key={cid} value={cid}>{name}</option>
+            ))}
+          </select>
+        </Field>
 
-          <FormRow label="Sicil No" labelClass={label}>
-            <Lookup
-              label="Personel"
-              code={person?.sicilNo ?? ""}
-              name={person ? personName(person) : ""}
-              items={choices.map((p) => ({ key: p.id, code: p.sicilNo, name: personName(p), hint: p.leaveDate ? `çıkış ${p.leaveDate.split("-").reverse().join(".")}` : (p.company ?? "") }))}
-              onPick={(key) => void loadDefaults(Number(key), false)}
-              disabled={readOnly}
-            />
-            <span className="ml-2 text-sm">Görevi</span>
-            <Input className="h-8 w-56 bg-muted/50" readOnly tabIndex={-1} value={person?.jobTitle ?? ""} aria-label="Görevi" />
-          </FormRow>
-          <FormRow label="İşe Başlama Tarihi" labelClass={label}>
-            <Input type="date" className="h-8 w-40" value={form.startDate} onChange={(e) => set({ startDate: e.target.value })} aria-label="İşe Başlama Tarihi" required />
-            <span className="w-8 text-xs text-muted-foreground">{weekday(form.startDate)}</span>
-            <span className="ml-auto text-sm">İşten Ayrılış Tarihi</span>
-            <Input type="date" className="h-8 w-40" value={form.endDate} onChange={(e) => set({ endDate: e.target.value })} aria-label="İşten Ayrılış Tarihi" required />
-            <span className="w-8 text-xs text-muted-foreground">{weekday(form.endDate)}</span>
-          </FormRow>
-          <FormRow label="Çalışma Süresi" labelClass={label}>
-            <div className={cn("min-h-8 flex-1 rounded-md border border-border bg-muted/50 px-2 py-1 text-sm font-semibold", previewError && "text-destructive")}>
+        <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-3 pt-1 pb-3" disabled={readOnly}>
+          <legend className="rounded-t-md border border-b-0 border-border bg-card px-3 py-1 text-sm">Personel Kart Bilgileri</legend>
+
+          <div className={row2}>
+            <span className={cn(L, "text-right text-sm")}>Sicil No</span>
+            {/* DİA'daki gibi yalnız kod + büyüteç; ad aşağıdaki satırda */}
+            <div className="w-72 [&_input[readonly]]:hidden">
+              <Lookup
+                label="Personel"
+                code={person?.sicilNo ?? ""}
+                name=""
+                items={choices.map((p) => ({ key: p.id, code: p.sicilNo, name: personName(p), hint: p.leaveDate ? `çıkış ${p.leaveDate.split("-").reverse().join(".")}` : (p.company ?? "") }))}
+                onPick={(key) => void loadDefaults(Number(key), false)}
+                disabled={readOnly}
+              />
+            </div>
+          </div>
+          <div className={row2}>
+            <span className="text-right text-sm">Adı Soyadı</span>
+            <Input className="h-8 bg-muted/50" readOnly tabIndex={-1} value={person ? personName(person) : ""} aria-label="Adı Soyadı" />
+          </div>
+          <div className={row2}>
+            <span className="text-right text-sm">Görevi / Departmanı</span>
+            <div className="flex gap-1">
+              <Input className="h-8 w-96 bg-muted/50" readOnly tabIndex={-1} value={person?.jobTitle ?? ""} aria-label="Görevi" />
+              <Input className="h-8 w-44 bg-muted/50" readOnly tabIndex={-1} value={department ?? ""} aria-label="Departmanı" />
+            </div>
+          </div>
+          <div className={row2}>
+            <span className="text-right text-sm">İşe Başlama Tarihi</span>
+            <div className="flex flex-wrap items-center gap-1">
+              {dateField("startDate", "İşe Başlama Tarihi")}
+              <span className="ml-auto text-sm">İşten Ayrılış Tarihi</span>
+              {dateField("endDate", "İşten Ayrılış Tarihi")}
+              <span className="flex-1" />
+            </div>
+          </div>
+          <div className={row2}>
+            <span className="text-right text-sm">Çalışma Süresi</span>
+            <div className={cn("min-h-8 rounded-md border border-border bg-muted/50 px-2 py-1 text-sm font-semibold", previewError && "text-destructive")}>
               {previewError ?? preview?.summary ?? ""}
             </div>
-          </FormRow>
-          <FormRow label="Aylık Brüt Ücret" labelClass={label}>
+          </div>
+          <div className="grid grid-cols-[10rem_1fr_auto_1fr_auto_1fr_auto_1fr] items-center gap-1">
+            <span className="text-right text-sm">Aylık Brüt Ücret</span>
             {amountField("monthlyGross", "Aylık Brüt Ücret")}
-            <span className="ml-2 text-sm">Diğer Ödemeler</span>
+            <span className="text-right text-sm">Diğer Ödemeler</span>
             {amountField("otherPayments", "Diğer Ödemeler")}
-            <span className="ml-2 text-sm">Kümülatif G.V. Matrahı</span>
+            <span className="text-right text-sm">Kümülatif G.V. Matrahı</span>
             {amountField("cumulativeTaxBase", "Kümülatif G.V. Matrahı")}
-          </FormRow>
-          <FormRow label="Ücretsiz İzin Gün" labelClass={label}>
+            <span className="text-right text-sm">Ücretsiz İzin Gün</span>
             {dayField("unpaidLeaveDays", "Ücretsiz İzin Gün")}
-            <span className="ml-2 text-sm">+ Gün Sayısı</span>
+
+            <span className="text-right text-sm">Aylık Brüt Ücret (Yerel)</span>
+            {out(show(preview?.localGross), "Aylık Brüt Ücret (Yerel)")}
+            <span className="text-right text-sm">Döviz Türü</span>
+            <select
+              className={cn(selectClass, "h-8 min-w-0")}
+              value={form.currency}
+              onChange={(e) => {
+                const currency = e.target.value as SeveranceCurrency;
+                set({ currency, ...(currency === "TL" ? { exchangeRate: "1,00" } : {}) });
+              }}
+              aria-label="Döviz Türü"
+            >
+              {SEVERANCE_CURRENCIES.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+            <span className="text-right text-sm">Döviz Kuru</span>
+            {amountField("exchangeRate", "Döviz Kuru", form.currency === "TL")}
+            <span className="text-right text-sm">+ Gün Sayısı</span>
             {dayField("extraDays", "Gün Sayısı")}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm">Cari Fiş Tarihi ve Muhasebeleştirme Tarihi</span>
+            {hint && !readOnly && <span className="ml-3 text-xs text-muted-foreground">{hint}</span>}
             <Button type="button" size="sm" className="ml-auto" disabled={!form.userId || readOnly} onClick={() => form.userId && void loadDefaults(form.userId, true)}>
               <Zap aria-hidden />
               Bilgileri Al
             </Button>
-          </FormRow>
-          {hint && !readOnly && <p className="text-xs text-muted-foreground md:pl-40">{hint}</p>}
-
-          <FormRow label="Cari Fiş Tarihi" labelClass={label}>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <Input type="date" className="h-8 w-40" value={form.ledgerDate} onChange={(e) => set({ ledgerDate: e.target.value })} aria-label="Cari Fiş Tarihi" />
-              <span className="ml-1">Muhasebeleştirme</span>
-              <Input type="date" className="h-8 w-40" value={form.accountingDate} onChange={(e) => set({ accountingDate: e.target.value })} aria-label="Muhasebeleştirme Tarihi" />
-              <span className="ml-1">MUHSGK Beyan Dönemi</span>
-              <select className={cn(selectClass, "h-8 w-48")} value={form.muhsgkPeriod} onChange={(e) => set({ muhsgkPeriod: e.target.value as MuhsgkPeriod })} aria-label="MUHSGK Beyan Dönemi">
-                {(Object.keys(MUHSGK_PERIODS) as MuhsgkPeriod[]).map((key) => (
-                  <option key={key} value={key}>{MUHSGK_PERIODS[key]}</option>
-                ))}
-              </select>
-              <label className="ml-1 flex items-center gap-2">
-                <input type="checkbox" className="size-4 accent-teal-600" checked={form.includeInMuhsgk} onChange={(e) => set({ includeInMuhsgk: e.target.checked })} />
-                MUHSGK Dahil
-              </label>
-            </div>
-          </FormRow>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-border px-2 py-1.5 text-sm">
+            <span>Cari Fiş Tarihi :</span>
+            <Input type="date" className="h-8 w-40" value={form.ledgerDate} onChange={(e) => set({ ledgerDate: e.target.value })} aria-label="Cari Fiş Tarihi" />
+            <span className="ml-1">Muhasebeleştirme Tarihi :</span>
+            <Input type="date" className="h-8 w-40" value={form.accountingDate} onChange={(e) => set({ accountingDate: e.target.value })} aria-label="Muhasebeleştirme Tarihi" />
+            <span className="ml-1">MUHSGK Beyan Dönemi :</span>
+            <select className={cn(selectClass, "h-8 w-48")} value={form.muhsgkPeriod} onChange={(e) => set({ muhsgkPeriod: e.target.value as MuhsgkPeriod })} aria-label="MUHSGK Beyan Dönemi">
+              {(Object.keys(MUHSGK_PERIODS) as MuhsgkPeriod[]).map((key) => (
+                <option key={key} value={key}>{MUHSGK_PERIODS[key]}</option>
+              ))}
+            </select>
+            <label className="ml-1 flex items-center gap-2">
+              <input type="checkbox" className="size-4 accent-teal-600" checked={form.includeInMuhsgk} onChange={(e) => set({ includeInMuhsgk: e.target.checked })} />
+              MUHSGK Dahil Edilsin
+            </label>
+          </div>
         </fieldset>
 
         <div className="grid gap-2 md:grid-cols-2">
-          <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-4 pt-1 pb-3" disabled={readOnly}>
+          <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-3 pt-1 pb-3" disabled={readOnly}>
             <legend className="flex items-center gap-2 px-1 text-sm">
               <input type="checkbox" className="size-4 accent-teal-600" checked={form.includeNotice} onChange={(e) => set({ includeNotice: e.target.checked })} aria-label="İhbar tazminatı" />
               İhbar tazminatı
               {preview && <span className="text-xs text-muted-foreground">({preview.entitledNoticeDays} gün)</span>}
             </legend>
-            <FormRow label="İhbar tazminatı" labelClass="md:w-32">{readonlyAmount(show(preview?.noticeGross, form.includeNotice), "İhbar tazminatı")}</FormRow>
-            <FormRow label="Gelir Vergisi" labelClass="md:w-32">{readonlyAmount(show(preview?.noticeIncomeTax, form.includeNotice), "İhbar gelir vergisi")}</FormRow>
-            <FormRow label="Damga Vergisi" labelClass="md:w-32">
-              {readonlyAmount(show(preview?.noticeStampTax, form.includeNotice), "İhbar damga vergisi")}
-              <span className="text-xs text-muted-foreground">% 0,7590</span>
-            </FormRow>
-            <FormRow label="Net Ödenen" labelClass="md:w-32">{readonlyAmount(show(preview?.noticeNet, form.includeNotice), "İhbar net ödenen", true)}</FormRow>
+            <div className="grid grid-cols-[9rem_1fr_auto_auto] items-center gap-1">
+              <span className="text-right text-sm">İhbar tazminatı</span>
+              {out(show(preview?.noticeGross, form.includeNotice), "İhbar tazminatı tutarı")}
+              <span />
+              <span />
+              <span className="text-right text-sm">Gelir Vergisi</span>
+              {out(show(preview?.noticeIncomeTax, form.includeNotice), "İhbar gelir vergisi")}
+              <span />
+              <span />
+              <span className="text-right text-sm">Asgari Ücret GV İst.</span>
+              {out(show("0"), "İhbar asgari ücret GV istisnası")}
+              <span />
+              <span />
+              <span className="text-right text-sm">Damga Vergisi</span>
+              {out(show(preview?.noticeStampTax, form.includeNotice), "İhbar damga vergisi")}
+              {percent("İhbar damga vergisi")}
+              <span className="text-right text-sm">Asgari Ücret DV İst.</span>
+              {out(show("0"), "İhbar asgari ücret DV istisnası")}
+              <span />
+              <span />
+              <span className="text-right text-sm font-semibold">Net Ödenen</span>
+              {out(show(preview?.noticeNet, form.includeNotice), "İhbar net ödenen", true)}
+              <span />
+              <span />
+            </div>
           </fieldset>
 
-          <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-4 pt-1 pb-3" disabled={readOnly}>
+          <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-3 pt-1 pb-3" disabled={readOnly}>
             <legend className="flex items-center gap-2 px-1 text-sm">
               <input type="checkbox" className="size-4 accent-teal-600" checked={form.includeSeverance} onChange={(e) => set({ includeSeverance: e.target.checked })} aria-label="Kıdem tazminatı" />
               Kıdem tazminatı
               {preview && !preview.entitledSeverance && <span className="text-xs text-destructive">(1 yıl dolmadı)</span>}
             </legend>
-            <FormRow label="Hesaplanacak Ücret" labelClass="md:w-32">
-              {readonlyAmount(show(preview?.severanceBase, form.includeSeverance), "Kıdem hesaplanacak ücret")}
-              {preview && form.includeSeverance && Number(preview.dressedWage) > Number(preview.ceiling) && (
-                <span className="text-xs text-muted-foreground">tavan {formatAmount(preview.ceiling)}</span>
-              )}
-            </FormRow>
-            <FormRow label="Kıdem tazminatı" labelClass="md:w-32">{readonlyAmount(show(preview?.severanceGross, form.includeSeverance), "Kıdem tazminatı")}</FormRow>
-            <FormRow label="Damga Vergisi" labelClass="md:w-32">
-              {readonlyAmount(show(preview?.severanceStampTax, form.includeSeverance), "Kıdem damga vergisi")}
-              <span className="text-xs text-muted-foreground">% 0,7590</span>
-            </FormRow>
-            <FormRow label="Net Ödenen" labelClass="md:w-32">{readonlyAmount(show(preview?.severanceNet, form.includeSeverance), "Kıdem net ödenen", true)}</FormRow>
+            <div className="grid grid-cols-[9rem_1fr_auto_auto] items-center gap-1">
+              <span className="text-right text-sm">Hesaplanacak Ücret</span>
+              {out(show(preview?.severanceBase, form.includeSeverance), "Kıdem hesaplanacak ücret")}
+              <span className="col-span-2 text-xs text-muted-foreground">
+                {preview && form.includeSeverance && Number(preview.dressedWage) > Number(preview.ceiling) ? `tavan ${formatAmount(preview.ceiling)}` : ""}
+              </span>
+              <span className="text-right text-sm">Kıdem tazminatı</span>
+              {out(show(preview?.severanceGross, form.includeSeverance), "Kıdem tazminatı tutarı")}
+              <span />
+              <span />
+              <span className="text-right text-sm">Damga Vergisi</span>
+              {out(show(preview?.severanceStampTax, form.includeSeverance), "Kıdem damga vergisi")}
+              {percent("Kıdem damga vergisi")}
+              <span className="text-right text-sm">Asgari Ücret DV İst.</span>
+              {out(show("0"), "Kıdem asgari ücret DV istisnası")}
+              <span />
+              <span />
+              <span className="text-right text-sm font-semibold">Net Ödenen</span>
+              {out(show(preview?.severanceNet, form.includeSeverance), "Kıdem net ödenen", true)}
+              <span />
+              <span />
+            </div>
           </fieldset>
         </div>
 
