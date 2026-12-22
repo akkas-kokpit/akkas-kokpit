@@ -38,6 +38,12 @@ export type PayrollYearParams = {
   /** İşveren payları (teşviksiz) */
   employerSgkRate: string;
   employerUnemploymentRate: string;
+  /**
+   * Emekli çalışan (SGDP, belge türü 02): işçi payı ve işveren payı
+   * (SGDP + kısa vadeli sigorta kolları). İşsizlik primi ve Hazine indirimi yok.
+   */
+  sgdpEmployeeRate: string;
+  sgdpEmployerRate: string;
   /** 5510 s. K. md. 81/ı Hazine indirimi: imalat dışı / imalat (NACE C) puanı */
   treasuryDiscountRate: string;
   treasuryDiscountRateManufacturing: string;
@@ -63,6 +69,9 @@ export const PAYROLL_PARAMS: Record<number, PayrollYearParams> = {
     employeeUnemploymentRate: "0.01",
     employerSgkRate: "0.2175",
     employerUnemploymentRate: "0.02",
+    // SGDP: işçi %7,5; işveren %22,5 + kısa vadeli sigorta kolları %2,25
+    sgdpEmployeeRate: "0.075",
+    sgdpEmployerRate: "0.2475",
     treasuryDiscountRate: "0.02",
     treasuryDiscountRateManufacturing: "0.05",
     stampTaxRate: "0.00759",

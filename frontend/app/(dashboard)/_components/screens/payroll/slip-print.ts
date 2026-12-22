@@ -16,9 +16,19 @@ export function lines(detail: SlipDetail) {
   // bordrodaki ek kazanç toplamından listelenenler çıkınca kalan
   const rest =
     Number(slip.grossAdjustments) - sum(grossEarnings.map((item) => item.amount)) + sum(grossDeductions.map((item) => item.amount));
-  const restLabel = grossUps.length
-    ? `${grossUps.map((item) => item.title).join(", ")} (net ${formatAmount(sum(grossUps.map((item) => item.amount)).toFixed(2))}, brüt karşılığı)`
-    : "Diğer ek kazanç / kesinti";
+  // Gün/saat ile girilen, tutarı ücretten hesaplanan fişler (ör. "Hafta tatili 2 gün")
+  const unitBased = adjustments.filter(
+    (item) => (item.kind === "GROSS_EARNING" || item.kind === "GROSS_DEDUCTION") && isZero(item.amount) && Number(item.quantity) > 0,
+  );
+  const unitText = (item: (typeof adjustments)[number]) =>
+    `${item.title} (${Number(item.quantity).toLocaleString("tr-TR")} ${item.paymentUnit === "SAAT" ? "saat" : "gün"})`;
+  const restParts = [
+    ...(grossUps.length
+      ? [`${grossUps.map((item) => item.title).join(", ")} (net ${formatAmount(sum(grossUps.map((item) => item.amount)).toFixed(2))}, brüt karşılığı)`]
+      : []),
+    ...unitBased.map(unitText),
+  ];
+  const restLabel = restParts.length ? restParts.join(" + ") : "Diğer ek kazanç / kesinti";
 
   const earnings: Line[] = [
     { label: `Esas ücret (${slip.premiumDays} gün)`, value: slip.baseSalary },
@@ -36,7 +46,7 @@ export function lines(detail: SlipDetail) {
   earnings.push({ label: "Brüt kazanç", value: slip.grossEarnings, strong: true });
 
   const deductions: Line[] = [
-    { label: "SGK işçi payı (%14)", value: slip.employeeSgk },
+    { label: slip.sgdp ? "SGDP işçi payı (%7,5, emekli)" : "SGK işçi payı (%14)", value: slip.employeeSgk },
     { label: "İşsizlik işçi payı (%1)", value: slip.employeeUnemployment },
     { label: "Gelir vergisi", value: slip.incomeTaxPayable },
     { label: "Damga vergisi", value: slip.stampTaxPayable },

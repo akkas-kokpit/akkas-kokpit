@@ -494,7 +494,7 @@ export function PuantajKartiScreen() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <Field label="Sicil No"><ReadOnly value={t.person.sicilNo} /></Field>
             <Field label="Adı Soyadı" className="lg:col-span-2"><ReadOnly value={personName(t.person)} /></Field>
-            <Field label="Sigorta Grubu"><ReadOnly value="Sigortalı" /></Field>
+            <Field label="Sigorta Grubu"><ReadOnly value={card.insuranceGroup ?? "Sigortalı"} /></Field>
             <Field label="İşe Başlama Tarihi">
               <ReadOnly value={t.person.startDate ? new Date(t.person.startDate).toLocaleDateString("tr-TR") : ""} />
             </Field>

@@ -178,6 +178,8 @@ export type PeriodSummary = {
     activeGarnishments: number;
     /** Ayla kesişen, onaylanmamış istirahat raporları */
     pendingReports: number;
+    /** Bankadan dönen, yeniden ödenmeyi bekleyen maaşlar */
+    returnedPayments?: number;
   };
   totals: { gross: string; payable: string; employerCost: string };
 };
@@ -305,6 +307,12 @@ export type Slip = {
   premiumDays: number;
   /** Banka maaş ödeme listesine aktarıldıysa dosya numarası */
   bankExportId?: number | null;
+  /** Emekli çalışan: SGK yerine SGDP kesildi (işçi %7,5, işveren %24,75) */
+  sgdp?: boolean;
+  /** Bankadan gelen sonuç: PAID ödendi, RETURNED döndü */
+  paymentStatus?: "PAID" | "RETURNED" | null;
+  /** Muhasebe fişine alındıysa */
+  accountingExportedAt?: string | null;
   paymentMethod: PaymentMethod;
   overtime2Pay: string;
   nightWorkPay: string;
@@ -398,7 +406,15 @@ export type SlipDetail = {
     workplaceKey: string;
   };
   timesheet: Timesheet | null;
-  adjustments: { id: number; kind: SlipAdjustmentKind; title: string; amount: string }[];
+  adjustments: {
+    id: number;
+    kind: SlipAdjustmentKind;
+    title: string;
+    amount: string;
+    /** Gün/saat ile girilen fişte birim sayısı */
+    quantity?: string | null;
+    paymentUnit?: string;
+  }[];
   /** İcra/nafaka kesintileri, dosya bazında */
   garnishments?: { type: "ICRA" | "NAFAKA"; fileNo: string; amount: string }[];
 };
@@ -436,6 +452,8 @@ export const generateTimesheets = (year: number, month: number, overwrite: boole
 
 export type TimesheetCard = {
   timesheet: Timesheet;
+  /** Personel Kartı'ndaki sigorta grubu, ör. "Emekli (SGDP)" */
+  insuranceGroup?: string;
   monthDays: number;
   dailyHours: number;
   monthlyHours: number;
@@ -780,6 +798,8 @@ export type BankScreen = {
     label: string;
     slipCount: number;
     exportedCount: number;
+    returnedCount: number;
+    returnedTotal: string;
     total: string;
     payer: BankPayer;
   }[];
@@ -816,7 +836,85 @@ export const createBankExport = (body: {
   company: "all" | "none" | number;
   paymentDate: string;
   description: string;
+  /** Yalnız bankadan dönenler */
+  onlyReturned?: boolean;
 }) => apiFetch<BankExportResult>("/payroll/bank/export", post(body));
+
+export type BankPaymentStatus = "NOT_LISTED" | "SENT" | "PAID" | "RETURNED";
+
+export type BankPaymentRow = {
+  slipId: number;
+  sicilNo: string;
+  name: string;
+  company: string | null;
+  amount: string;
+  listedAt: string | null;
+  paymentDate: string | null;
+  status: BankPaymentStatus;
+  note: string | null;
+  statusAt: string | null;
+  statusBy: string | null;
+};
+
+export const fetchBankPayments = (year: number, month: number) =>
+  apiFetch<{ rows: BankPaymentRow[] }>(`/payroll/bank/payments?${q(year, month)}`).then((r) => r.rows);
+export const setBankPaymentStatus = (body: { year: number; month: number; slipIds: number[]; status: "SENT" | "PAID" | "RETURNED"; note: string | null }) =>
+  apiFetch<{ rows: BankPaymentRow[] }>("/payroll/bank/payments/status", post(body)).then((r) => r.rows);
+
+/* ------------------------------------------------------------------------ */
+/* Muhasebe fişi                                                              */
+/* ------------------------------------------------------------------------ */
+
+export type AccountingAccount = {
+  key: string;
+  label: string;
+  code: string;
+  name: string;
+  defaultCode: string;
+  defaultName: string;
+  isDefault: boolean;
+};
+
+export type AccountingVoucher = {
+  year: number;
+  month: number;
+  status: PeriodStatus;
+  /** Daha önce muhasebe fişine alınmış bordro sayısı */
+  exportedBefore: number;
+  slipCount: number;
+  vouchers: {
+    company: string | null;
+    date: string;
+    description: string;
+    personCount: number;
+    lines: { key: string; code: string; name: string; description: string; debit: string; credit: string }[];
+    totalDebit: string;
+    totalCredit: string;
+    people: {
+      sicilNo: string;
+      name: string;
+      gross: string;
+      employeeSgk: string;
+      employeeUnemployment: string;
+      incomeTax: string;
+      stampTax: string;
+      bes: string;
+      garnishment: string;
+      otherDeductions: string;
+      payable: string;
+      employerSgk: string;
+      employerUnemployment: string;
+      treasury: string;
+    }[];
+  }[];
+};
+
+export const fetchAccountingAccounts = () =>
+  apiFetch<{ accounts: AccountingAccount[] }>("/payroll/accounting/accounts").then((r) => r.accounts);
+export const saveAccountingAccounts = (accounts: { key: string; code: string; name: string }[]) =>
+  apiFetch<{ accounts: AccountingAccount[] }>("/payroll/accounting/accounts", put({ accounts })).then((r) => r.accounts);
+export const buildAccountingVoucher = (year: number, month: number, markExported: boolean) =>
+  apiFetch<AccountingVoucher>("/payroll/accounting/voucher", post({ year, month, markExported }));
 
 /* ------------------------------------------------------------------------ */
 /* Ek Ödeme ve Kesinti Fişleri (DİA PER1300)                                  */

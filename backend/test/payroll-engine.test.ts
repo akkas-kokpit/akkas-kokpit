@@ -168,3 +168,27 @@ test("Kıdem: tavan ve bir yıldan kısa hizmet", () => {
   assert.equal(tl(short.severanceGross), "0.00");
   assert.equal(short.noticeWeeks, 4);
 });
+
+test("Emekli çalışan (SGDP) · 50.000 brüt", () => {
+  // SGDP: işçi %7,5, işveren %22,5 + kısa vadeli %2,25; işsizlik ve Hazine indirimi yok
+  const r = calculateMonthlyPayroll({ ...january("50000.00", false), treasuryDiscount: "standard", sgdp: true });
+  assert.equal(tl(r.employeeSgk), "3750.00");
+  assert.equal(tl(r.employeeUnemployment), "0.00");
+  assert.equal(tl(r.incomeTaxBase), "46250.00");
+  assert.equal(tl(r.minimumWageIncomeTaxExemption), "4211.33");
+  assert.equal(tl(r.stampTaxPayable), "128.80");
+  assert.equal(tl(r.employerSgk), "12375.00");
+  assert.equal(tl(r.employerUnemployment), "0.00");
+  assert.equal(tl(r.treasuryDiscount), "0.00");
+  assert.equal(tl(r.employerCost), "62375.00");
+  // Net, yuvarlanmamış vergilerden bulunur: yuvarlanmış kalemlerle en fazla 1 kuruş fark
+  const diff = r.netPay - (r.grossEarnings - r.employeeSgk - r.incomeTaxPayable - r.stampTaxPayable);
+  assert.ok(diff <= money("0.01") && diff >= -money("0.01"));
+
+  // Aynı brüt, normal sigortalı: %14 + %1 kesilir, Hazine indirimi düşer
+  const normal = calculateMonthlyPayroll({ ...january("50000.00", false), treasuryDiscount: "standard" });
+  assert.equal(tl(normal.employeeSgk), "7000.00");
+  assert.equal(tl(normal.employeeUnemployment), "500.00");
+  assert.equal(tl(normal.treasuryDiscount), "1000.00");
+  assert.ok(r.netPay > normal.netPay);
+});
