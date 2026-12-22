@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, CircleAlert, FileText, Image as ImageIcon, Paperclip, Pencil, Trash2, X } from "lucide-react";
+import { ArrowLeft, CircleAlert, FileText, Image as ImageIcon, Inbox, Paperclip, Pencil, Trash2, X } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Toaster, useToasts } from "@/components/toaster";
@@ -256,6 +256,16 @@ export function WorkTaskDetailScreen() {
             <TaskStatusBadge status={task.status} />
             <PriorityIcon priority={task.priority} showLabel />
             <DueChip task={task} />
+            {task.request && (
+              <Link
+                href={`/talepler/${task.request.id}`}
+                title="Bu görev bir yazılım talebinden geliyor"
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-xs font-medium hover:border-primary/40"
+              >
+                <Inbox className="size-3.5 text-muted-foreground" aria-hidden />
+                Yazılım talebi · <span className="font-mono">{task.request.number}</span>
+              </Link>
+            )}
           </div>
           {editingTitle ? (
             <form
@@ -435,7 +445,7 @@ export function WorkTaskDetailScreen() {
                   ))}
                 </ul>
               )}
-              {task.attachments.length < TASK_ATTACHMENT_MAX && (
+              {canWork && task.attachments.length < TASK_ATTACHMENT_MAX && (
                 <>
                   <Button variant="ghost" size="sm" className="h-8 w-fit" disabled={busy} onClick={() => fileInputRef.current?.click()}>
                     <Paperclip aria-hidden />
@@ -517,6 +527,7 @@ export function WorkTaskDetailScreen() {
               )}
             </ol>
 
+            {canWork ? (
             <div className="mx-5 mb-5 flex flex-col overflow-hidden rounded-xl border border-input">
               <label htmlFor="work-task-comment" className="sr-only">
                 Yorum
@@ -547,6 +558,11 @@ export function WorkTaskDetailScreen() {
                 </Button>
               </div>
             </div>
+            ) : (
+              <p className="mx-5 mb-5 rounded-lg bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+                Bu görevi yalnızca görüntüleyebilirsiniz.
+              </p>
+            )}
           </section>
         </div>
 
@@ -570,8 +586,19 @@ export function WorkTaskDetailScreen() {
             ) : (
               <TaskStatusBadge status={task.status} className="w-fit" />
             )}
-            {canWork && !canEdit && task.status !== "DONE" && (
-              <span className="text-xs text-muted-foreground">Bitirince “Tamamlandı” seçin; görevi atayan kişiye bildirilir.</span>
+            {task.request ? (
+              <span className="text-xs text-muted-foreground">
+                Talepten geliyor: kişisi talep ekranından değişir. Buradaki durum talebi değiştirmez; talebi Yazılım
+                Talepleri ekranından ayrıca çözün ya da reddedin.
+              </span>
+            ) : (
+              canWork &&
+              !canEdit &&
+              task.status !== "DONE" && (
+                <span className="text-xs text-muted-foreground">
+                  Bitirince “Tamamlandı” seçin; görevi atayan kişiye bildirilir.
+                </span>
+              )
             )}
           </label>
 

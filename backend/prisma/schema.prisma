@@ -296,30 +296,36 @@ model User {
   developmentGoalsCreated     DevelopmentGoal[]     @relation("DevelopmentGoalCreatedBy")
 
   // Bordro: ücret kartı, puantajlar, ek ödeme/kesintiler, bordro satırları
-  payrollWageCard            PayrollWageCard?             @relation("PayrollWageCardUser")
-  payrollWageCardsUpdated    PayrollWageCard[]            @relation("PayrollWageCardUpdatedBy")
-  payrollPeriodsClosed       PayrollPeriod[]              @relation("PayrollPeriodClosedBy")
-  payrollTimesheets          PayrollTimesheet[]           @relation("PayrollTimesheetUser")
-  payrollTimesheetsApproved  PayrollTimesheet[]           @relation("PayrollTimesheetApprovedBy")
-  payrollTimesheetsCreated   PayrollTimesheet[]           @relation("PayrollTimesheetCreatedBy")
-  payrollTimesheetsUpdated   PayrollTimesheet[]           @relation("PayrollTimesheetUpdatedBy")
-  payrollAdjustments         PayrollAdjustment[]          @relation("PayrollAdjustmentUser")
-  payrollAdjustmentsCreated  PayrollAdjustment[]          @relation("PayrollAdjustmentCreatedBy")
-  payrollSlips               PayrollSlip[]                @relation("PayrollSlipUser")
-  payrollPersonnelCard       PayrollPersonnelCard?        @relation("PayrollPersonnelCardUser")
-  payrollPersonnelCardsEdit  PayrollPersonnelCard[]       @relation("PayrollPersonnelCardUpdatedBy")
-  payrollRecurring           PayrollRecurringAdjustment[] @relation("PayrollRecurringUser")
-  payrollRecurringCreated    PayrollRecurringAdjustment[] @relation("PayrollRecurringCreatedBy")
-  payrollBankExports         PayrollBankExport[]          @relation("PayrollBankExportCreatedBy")
-  payrollAdjustmentsUpdated  PayrollAdjustment[]          @relation("PayrollAdjustmentUpdatedBy")
-  payrollGarnishments        PayrollGarnishment[]         @relation("PayrollGarnishmentUser")
-  payrollGarnishmentsCreated PayrollGarnishment[]         @relation("PayrollGarnishmentCreatedBy")
-  payrollGarnishmentsUpdated PayrollGarnishment[]         @relation("PayrollGarnishmentUpdatedBy")
-  payrollSgkDocuments        PayrollSgkDocument[]         @relation("PayrollSgkDocumentCreatedBy")
-  payrollSickReports         PayrollSickReport[]          @relation("PayrollSickReportUser")
-  payrollSickReportsApproved PayrollSickReport[]          @relation("PayrollSickReportApprovedBy")
-  payrollSickReportsClosed   PayrollSickReport[]          @relation("PayrollSickReportClosedBy")
-  payrollSickReportsCreated  PayrollSickReport[]          @relation("PayrollSickReportCreatedBy")
+  payrollWageCard           PayrollWageCard?    @relation("PayrollWageCardUser")
+  payrollWageCardsUpdated   PayrollWageCard[]   @relation("PayrollWageCardUpdatedBy")
+  payrollPeriodsClosed      PayrollPeriod[]     @relation("PayrollPeriodClosedBy")
+  payrollTimesheets         PayrollTimesheet[]  @relation("PayrollTimesheetUser")
+  payrollTimesheetsApproved PayrollTimesheet[]  @relation("PayrollTimesheetApprovedBy")
+  payrollTimesheetsCreated  PayrollTimesheet[]  @relation("PayrollTimesheetCreatedBy")
+  payrollTimesheetsUpdated  PayrollTimesheet[]  @relation("PayrollTimesheetUpdatedBy")
+  payrollAdjustments        PayrollAdjustment[] @relation("PayrollAdjustmentUser")
+  payrollAdjustmentsCreated PayrollAdjustment[] @relation("PayrollAdjustmentCreatedBy")
+  payrollSlips              PayrollSlip[]       @relation("PayrollSlipUser")
+  payrollPersonnelCard      PayrollPersonnelCard?        @relation("PayrollPersonnelCardUser")
+  payrollPersonnelCardsEdit PayrollPersonnelCard[]       @relation("PayrollPersonnelCardUpdatedBy")
+  payrollRecurring          PayrollRecurringAdjustment[] @relation("PayrollRecurringUser")
+  payrollRecurringCreated   PayrollRecurringAdjustment[] @relation("PayrollRecurringCreatedBy")
+  payrollBankExports        PayrollBankExport[]          @relation("PayrollBankExportCreatedBy")
+  payrollAdjustmentsUpdated PayrollAdjustment[]          @relation("PayrollAdjustmentUpdatedBy")
+  payrollGarnishments        PayrollGarnishment[]          @relation("PayrollGarnishmentUser")
+  payrollGarnishmentsCreated PayrollGarnishment[]          @relation("PayrollGarnishmentCreatedBy")
+  payrollGarnishmentsUpdated PayrollGarnishment[]          @relation("PayrollGarnishmentUpdatedBy")
+  payrollSgkDocuments        PayrollSgkDocument[]          @relation("PayrollSgkDocumentCreatedBy")
+  payrollSgkWorkplacesUpdated PayrollSgkWorkplace[]        @relation("PayrollSgkWorkplaceUpdatedBy")
+  payrollSgkDocumentsStatus  PayrollSgkDocument[]          @relation("PayrollSgkDocumentStatusBy")
+  payrollSickReportFiles     PayrollSickReportFile[]       @relation("PayrollSickReportFileUploadedBy")
+  payrollSgkPerson           PayrollSgkPerson?             @relation("PayrollSgkPersonUser")
+  payrollSgkPeopleUpdated    PayrollSgkPerson[]            @relation("PayrollSgkPersonUpdatedBy")
+  payrollSickReports         PayrollSickReport[]           @relation("PayrollSickReportUser")
+  payrollSickReportsApproved PayrollSickReport[]           @relation("PayrollSickReportApprovedBy")
+  payrollSickReportsClosed   PayrollSickReport[]           @relation("PayrollSickReportClosedBy")
+  payrollSickReportsCreated  PayrollSickReport[]           @relation("PayrollSickReportCreatedBy")
+  payrollWorkplacesUpdated   PayrollWorkplace[]            @relation("PayrollWorkplaceUpdatedBy")
   // İSG: uzmanın firmaları ve ziyaret takvimi
   isgFirms                   IsgFirm[]                    @relation("IsgFirmExpert")
   isgFirmsCreated            IsgFirm[]                    @relation("IsgFirmCreatedBy")
@@ -1146,7 +1152,11 @@ model GroupCompany {
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 
-  profiles PersonnelProfile[]
+  profiles         PersonnelProfile[]
+  /// Bordroda yazan işveren bilgileri (Nazlı, bordro PDF)
+  payrollWorkplace PayrollWorkplace?
+  /// Bu firmanın SGK işyerleri, şube başına (E-Bildirge)
+  sgkWorkplaces    PayrollSgkWorkplace[]
 }
 
 /// Unvan TR + EN birlikte (Excel'deki "Unvan" ve "Title")
@@ -2128,6 +2138,8 @@ model Request {
   followers   RequestFollower[]
   events      RequestEvent[]
   reads       RequestRead[]
+  /// Talep işleme alınınca karşılayan kişiye açılan görev (Görev Yönetimi)
+  workTask    WorkTask?
 
   @@index([status])
   @@index([requesterId])
@@ -4758,6 +4770,8 @@ model PayrollPeriod {
   calculatedAt DateTime?
   closedAt     DateTime?
   closedById   Int?
+  /// Maaş ödeme tarihi (bordroda ve ücret pusulasında yazar)
+  paymentDate  DateTime?           @db.Date
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
 
@@ -5129,14 +5143,81 @@ model PayrollSgkDocument {
   /// SGK belge türü (01, 02, 07…; liste: src/constants/sgk-codes.ts)
   belgeTuru    String
   kanunNo      String
+  /// Belgenin verildiği SGK işyeri (eski belgelerde boş: yalnız şube adı var)
+  workplaceId  Int?
   rows         Json
   totals       Json
+  /// SAVED (dosyaya kaydedildi), SUBMITTED (SGK'ya verildi), ACCRUED (tahakkuk etti / onaylandı)
+  status       String    @default("SAVED")
+  /// SGK'ya (e-Bildirge ya da MUHSGK ile) verildiği gün
+  submittedAt  DateTime? @db.Date
+  /// Tahakkuk / onay günü
+  accrualDate  DateTime? @db.Date
+  statusNote   String?
+  statusById   Int?
+  statusAt     DateTime?
   createdById  Int?
   createdAt    DateTime @default(now())
 
-  createdBy User? @relation("PayrollSgkDocumentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy User?                @relation("PayrollSgkDocumentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  statusBy  User?                @relation("PayrollSgkDocumentStatusBy", fields: [statusById], references: [id], onDelete: SetNull)
+  workplace PayrollSgkWorkplace? @relation(fields: [workplaceId], references: [id], onDelete: SetNull)
 
   @@index([year, month])
+}
+
+/// SGK işyeri (DİA'da şube kartındaki SGK bilgileri). Aylık prim ve hizmet
+/// belgesi işyeri sicil numarasına göre verilir: 26 hane = 21 (sicil) + 2 (kontrol) + 3 (aracı).
+model PayrollSgkWorkplace {
+  id          Int      @id @default(autoincrement())
+  companyId   Int?
+  /// Şube adı (ör. MERKEZ)
+  name        String
+  /// İşyeri sicil numarasının ilk 21 hanesi
+  sicilNo     String
+  kontrolNo   String
+  /// Alt işveren (taşeron) yoksa 000
+  araciNo     String   @default("000")
+  unvan       String
+  /// SGK belgesine yazılan adres (en fazla 50 karakter)
+  adres       String
+  vergiNo     String?
+  /// SGK Vizite işyeri kodu (4 hane). Şifre saklanmaz: bağlanırken sorulur.
+  viziteIsyeriKodu String?
+  isActive    Boolean  @default(true)
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   GroupCompany?         @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  sickReports PayrollSickReport[]
+  updatedBy User?                 @relation("PayrollSgkWorkplaceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  people    PayrollSgkPerson[]
+  documents PayrollSgkDocument[]
+
+  @@unique([companyId, name])
+}
+
+/// E-Bildirge'nin kişi bilgileri (E-Bildirge ekranındaki "Personel SGK Bilgileri"):
+/// Personel Kartı'ndan ayrı tutulur. Boş alan, varsayılan kuralla doldurulur.
+model PayrollSgkPerson {
+  userId         Int      @id
+  /// SGK işyeri; boşsa firmasının (firması boşsa GENEL'in) tek aktif işyeri
+  workplaceId    Int?
+  /// Belge türü (13, 22, 29…); boşsa sigorta grubundan (01, 02, 07)
+  belgeTuru      String?
+  /// Kanun no (06111, 17103…); boşsa ücret kartındaki hazine indiriminden (05510 / 00000)
+  kanunNo        String?
+  /// İŞKUR meslek kodu (ör. 7233.07)
+  professionCode String?
+  updatedById    Int?
+  updatedAt      DateTime @updatedAt
+
+  user      User                 @relation("PayrollSgkPersonUser", fields: [userId], references: [id], onDelete: Cascade)
+  workplace PayrollSgkWorkplace? @relation(fields: [workplaceId], references: [id], onDelete: SetNull)
+  updatedBy User?                @relation("PayrollSgkPersonUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([workplaceId])
 }
 
 /// Personel Rapor Sorgulama (DİA PER6000): SGK istirahat raporları.
@@ -5165,11 +5246,22 @@ model PayrollSickReport {
   closedById   Int?
   closedAt     DateTime?
   /// "İzin Oluştur" ile açılan izin
-  leaveId      Int?      @unique
-  createdById  Int?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  leaveId         Int?      @unique
+  /// SGK Vizite'deki rapor kimliği (MEDULARAPORID); SGK'dan çekilen raporlarda dolu
+  medulaRaporId   String?   @unique
+  /// Raporun geldiği SGK işyeri (SGK'dan çekilenlerde)
+  sgkWorkplaceId  Int?
+  /// SGK'dan en son ne zaman okundu
+  sgkSyncedAt     DateTime?
+  /// SGK'ya gönderilen son işlemin sonucu (onay, okundu/kapat): sonucKod ve açıklama
+  sgkResult       String?
+  sgkResultAt     DateTime?
+  createdById     Int?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
+  files      PayrollSickReportFile[]
+  sgkWorkplace PayrollSgkWorkplace? @relation(fields: [sgkWorkplaceId], references: [id], onDelete: SetNull)
   user       User  @relation("PayrollSickReportUser", fields: [userId], references: [id], onDelete: Cascade)
   approvedBy User? @relation("PayrollSickReportApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
   closedBy   User? @relation("PayrollSickReportClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
@@ -5177,6 +5269,61 @@ model PayrollSickReport {
 
   @@index([userId])
   @@index([status, startDate])
+}
+
+/// Rapor belgesi (PDF / fotoğraf). Sağlık bilgisi: dosyalar özlük evrakı klasöründe,
+/// yalnız bordro yetkisiyle verilir; yükleme, açılış ve silme PayrollSickReportFileLog'a yazılır.
+model PayrollSickReportFile {
+  id           Int      @id @default(autoincrement())
+  reportId     Int
+  fileName     String
+  storedName   String   @unique
+  mimeType     String
+  size         Int
+  uploadedById Int?
+  createdAt    DateTime @default(now())
+
+  report     PayrollSickReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  uploadedBy User?             @relation("PayrollSickReportFileUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([reportId])
+}
+
+/// Rapor belgesi erişim kaydı (yükleme, açılış, silme). Belge silinse de kayıt kalır (ilişki yok).
+model PayrollSickReportFileLog {
+  id           Int      @id @default(autoincrement())
+  fileId       Int
+  reportId     Int?
+  /// Raporun sahibi
+  targetUserId Int
+  viewerId     Int
+  /// UPLOAD, VIEW, DELETE
+  action       String
+  fileName     String?
+  createdAt    DateTime @default(now())
+
+  @@index([targetUserId])
+  @@index([fileId])
+}
+
+/// Bordroda yazan işveren / işyeri bilgileri. Grup şirketi başına bir kayıt;
+/// companyId boş olan kayıt, firması girilmemiş personel için kullanılır.
+model PayrollWorkplace {
+  id             Int      @id @default(autoincrement())
+  companyId      Int?     @unique
+  /// İşverenin ticari unvanı
+  tradeName      String?
+  /// SGK işyeri sicil numarası (26 hane)
+  sgkWorkplaceNo String?
+  taxOffice      String?
+  taxNumber      String?
+  address        String?
+  updatedById    Int?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  company   GroupCompany? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  updatedBy User?         @relation("PayrollWorkplaceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 }
 
 /// İşveren iletişim bilgileri (rapor sorgulamada SGK'ya bildirilen)
@@ -5214,6 +5361,8 @@ model WorkTask {
   closedAt         DateTime?
   /// İlişkili proje (isteğe bağlı; yalnızca kartta ve raporda adı görünür)
   projectId        Int?
+  /// Yazılım talebinden oluştuysa talep: kişi, durum, başlık ve son tarih talepten gelir
+  requestId        Int?         @unique
   lastActivityAt   DateTime     @default(now())
   /// Son hareketi yapan kişi (kendi hareketi rozette sayılmaz)
   lastActivityById Int?
@@ -5223,6 +5372,7 @@ model WorkTask {
   assignee    User                 @relation("WorkTaskAssignee", fields: [assigneeId], references: [id])
   createdBy   User                 @relation("WorkTaskCreatedBy", fields: [createdById], references: [id])
   project     Project?             @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  request     Request?             @relation(fields: [requestId], references: [id], onDelete: SetNull)
   comments    WorkTaskComment[]
   attachments WorkTaskAttachment[]
   events      WorkTaskEvent[]
