@@ -55,9 +55,11 @@ import {
   SHIPMENTS_CHANGED_EVENT,
 } from "@/lib/shipments";
 import {
+  CALL_REPORTS_HREF,
   CALLS_CHANGED_EVENT,
   fetchMyPendingCallCount,
   fetchPendingCallCount,
+  fetchUnseenCallReports,
 } from "@/lib/calls";
 import {
   fetchVehicleAlerts,
@@ -143,6 +145,13 @@ async function loadShipmentArrivals(): Promise<number> {
 /** Gelen aramalar (resepsiyon): geri dönüş bekleyen aramalar */
 async function loadPendingCalls(): Promise<number> {
   return fetchPendingCallCount().catch(() => 0);
+}
+
+/** Akşam raporu: raporun alıcısı sekmeyi açana kadar (alıcı değilse 0) */
+async function loadCallReports(): Promise<number> {
+  return fetchUnseenCallReports()
+    .then((list) => list.length)
+    .catch(() => 0);
 }
 
 /** Aramalarım: bana düşen, geri dönülmemiş aramalar */
@@ -349,6 +358,13 @@ const BADGES: Record<string, BadgeDef> = {
     events: [CALLS_CHANGED_EVENT],
     className: "bg-amber-500",
     label: "geri dönüş bekleyen arama",
+  },
+  // Anahtardaki "?sekme=raporlar" menüde rozet çıkmasın diye; yalnız zil ve Bildirimler
+  [CALL_REPORTS_HREF]: {
+    load: loadCallReports,
+    events: [CALLS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "yeni gelen arama raporu",
   },
   "/aramalarim": {
     load: loadMyPendingCalls,

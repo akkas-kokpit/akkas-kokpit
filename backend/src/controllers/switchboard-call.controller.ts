@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 
 import type { Permission } from "../constants/permissions.js";
 import { AppError } from "../errors/app-error.js";
+import { getDailyReportFile, listDailyReports, markDailyReportsSeen } from "../services/switchboard-daily-report.js";
 import type { SwitchboardCallService } from "../services/switchboard-call.service.js";
 import type {
     SaveSwitchboardCallInput,
@@ -88,6 +89,32 @@ export class SwitchboardCallController {
             employeeId: positiveInt(req.query.employeeId),
         });
         res.status(HTTP_STATUS.OK).json({ calls });
+    });
+
+    dailyReports = handle(async (_req, res) => {
+        res.status(HTTP_STATUS.OK).json({ reports: await listDailyReports() });
+    });
+
+    /** Zil: bana bildirilen, henüz görmediğim akşam raporları */
+    unseenDailyReports = handle(async (req, res) => {
+        res.status(HTTP_STATUS.OK).json({ reports: await listDailyReports(actorIdOf(req)) });
+    });
+
+    markDailyReportsSeen = handle(async (req, res) => {
+        res.status(HTTP_STATUS.OK).json({ count: await markDailyReportsSeen(actorIdOf(req)) });
+    });
+
+    dailyReportFile = handle(async (req, res) => {
+        const report = await getDailyReportFile(idOf(req));
+        if (!report) {
+            throw new AppError("Rapor bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "REPORT_NOT_FOUND",
+            });
+        }
+        res.type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        res.attachment(report.fileName);
+        res.send(Buffer.from(report.file));
     });
 
     pendingCount = handle(async (_req, res) => {

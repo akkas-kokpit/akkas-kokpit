@@ -1,4 +1,5 @@
-import { apiFetch } from "@/lib/api";
+import { API_URL, apiFetch } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth-storage";
 
 /** Kayıt, düzenleme ya da geri dönüş olunca yayılır (menü rozetleri ve listeler yenilenir) */
 export const CALLS_CHANGED_EVENT = "calls:changed";
@@ -182,6 +183,50 @@ export type KnownCompany = { name: string; callCount: number; lastCalledAt: stri
 export async function fetchKnownCompanies(q: string): Promise<KnownCompany[]> {
     const result = await apiFetch<{ companies: KnownCompany[] }>(`/calls/companies?${new URLSearchParams({ q })}`);
     return result.companies;
+}
+
+/* ---------- Akşam raporları ---------- */
+
+export type CallDailyReport = {
+    id: number;
+    /** YYYY-MM-DD */
+    date: string;
+    callCount: number;
+    callbackCount: number;
+    fileName: string;
+    mailStatus: "PENDING" | "SENT" | "FAILED" | "OFF";
+    mailedAt: string | null;
+    createdAt: string;
+};
+
+/** Gönderilen akşam raporları (yeniden eskiye) */
+export async function fetchCallDailyReports(): Promise<CallDailyReport[]> {
+    const result = await apiFetch<{ reports: CallDailyReport[] }>("/calls/daily-reports");
+    return result.reports;
+}
+
+/** Akşam raporları sekmesinin adresi (zil, bildirim ve e-postadaki bağlantı) */
+export const CALL_REPORTS_HREF = "/iletisim-merkezi?sekme=raporlar";
+
+/** Zil: bana bildirilen, henüz görmediğim akşam raporları */
+export async function fetchUnseenCallReports(): Promise<CallDailyReport[]> {
+    const result = await apiFetch<{ reports: CallDailyReport[] }>("/calls/daily-reports/unseen");
+    return result.reports;
+}
+
+/** Sekme açıldı: bildirim zilden kalkar */
+export async function markCallReportsSeen(): Promise<void> {
+    const result = await apiFetch<{ count: number }>("/calls/daily-reports/seen", { method: "POST" });
+    if (result.count > 0) notifyChanged();
+}
+
+/** Akşam e-postayla giden Excel'in aynısı */
+export async function fetchCallDailyReportFile(id: number): Promise<Blob> {
+    const response = await fetch(`${API_URL}/calls/daily-reports/${id}/file`, {
+        headers: { Authorization: `Bearer ${getAccessToken() ?? ""}` },
+    });
+    if (!response.ok) throw new Error("Rapor indirilemedi.");
+    return response.blob();
 }
 
 /* ---------- Çalışan: Aramalarım ---------- */
