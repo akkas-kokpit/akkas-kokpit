@@ -36,7 +36,7 @@ export function lines(detail: SlipDetail) {
   earnings.push({ label: "Brüt kazanç", value: slip.grossEarnings, strong: true });
 
   const deductions: Line[] = [
-    { label: "SGK işçi payı (%14)", value: slip.employeeSgk },
+    { label: slip.sgdp ? "SGDP işçi payı (%7,5, emekli)" : "SGK işçi payı (%14)", value: slip.employeeSgk },
     { label: "İşsizlik işçi payı (%1)", value: slip.employeeUnemployment },
     { label: "Gelir vergisi", value: slip.incomeTaxPayable },
     { label: "Damga vergisi", value: slip.stampTaxPayable },

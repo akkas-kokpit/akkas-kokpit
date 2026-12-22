@@ -9,6 +9,8 @@
  * - Asgari ücret GV istisnası: asgari ücretin aynı aydaki kümülatif vergisi × gün/30
  * - Ödenecek GV ve DV, istisna yuvarlanmadan düşülerek bulunur; net en sonda kuruşa yuvarlanır
  * - BES: SGK matrahının %3'ü, tam liraya aşağı yuvarlanır
+ * - Emekli çalışan (SGDP): işçi %7,5, işveren %24,75 (SGDP %22,5 + kısa vadeli
+ *   %2,25); işsizlik primi ve Hazine indirimi yok. Asgari ücret istisnası aynı.
  * - Kıdem: kıdeme esas ücret × toplam gün / 365 (giriş ve çıkış günü dahil)
  */
 
@@ -66,6 +68,8 @@ export type MonthlyPayrollInput = {
   disabilityDegree?: 0 | 1 | 2 | 3;
   /** 5510 Hazine indirimi: "none" | "standard" (2 puan) | "manufacturing" (5 puan) */
   treasuryDiscount?: "none" | "standard" | "manufacturing";
+  /** Emekli çalışan: SGDP (sosyal güvenlik destek primi) kesilir */
+  sgdp?: boolean;
 };
 
 export type MonthlyPayrollResult = {
@@ -108,8 +112,9 @@ function computeMonth(input: MonthlyPayrollInput) {
   const ceiling = ratio(money(p.sgkDailyCeiling), days, 1);
   const sgkBase = gross <= ZERO ? ZERO : max(min(gross, ceiling), floor);
 
-  const employeeSgk = round2(mul(sgkBase, money(p.employeeSgkRate)));
-  const employeeUnemployment = round2(mul(sgkBase, money(p.employeeUnemploymentRate)));
+  const sgdp = input.sgdp === true;
+  const employeeSgk = round2(mul(sgkBase, money(sgdp ? p.sgdpEmployeeRate : p.employeeSgkRate)));
+  const employeeUnemployment = sgdp ? ZERO : round2(mul(sgkBase, money(p.employeeUnemploymentRate)));
 
   const disabilityDeduction =
     input.disabilityDegree ? money(p.disabilityDeduction[input.disabilityDegree]) : ZERO;
@@ -140,10 +145,12 @@ function computeMonth(input: MonthlyPayrollInput) {
   const besDeduction = input.besEnrolled ? floorLira(mul(sgkBase, money(p.besRate))) : ZERO;
 
   // İşveren
-  const employerSgk = round2(mul(sgkBase, money(p.employerSgkRate)));
-  const employerUnemployment = round2(mul(sgkBase, money(p.employerUnemploymentRate)));
-  const discountRate =
-    input.treasuryDiscount === "manufacturing"
+  const employerSgk = round2(mul(sgkBase, money(sgdp ? p.sgdpEmployerRate : p.employerSgkRate)));
+  const employerUnemployment = sgdp ? ZERO : round2(mul(sgkBase, money(p.employerUnemploymentRate)));
+  // SGDP'li çalışanda Hazine indirimi uygulanmaz
+  const discountRate = sgdp
+    ? ZERO
+    : input.treasuryDiscount === "manufacturing"
       ? money(p.treasuryDiscountRateManufacturing)
       : input.treasuryDiscount === "none"
         ? ZERO

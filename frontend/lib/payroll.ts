@@ -305,6 +305,8 @@ export type Slip = {
   premiumDays: number;
   /** Banka maaş ödeme listesine aktarıldıysa dosya numarası */
   bankExportId?: number | null;
+  /** Emekli çalışan: SGK yerine SGDP kesildi (işçi %7,5, işveren %24,75) */
+  sgdp?: boolean;
   paymentMethod: PaymentMethod;
   overtime2Pay: string;
   nightWorkPay: string;
@@ -436,6 +438,8 @@ export const generateTimesheets = (year: number, month: number, overwrite: boole
 
 export type TimesheetCard = {
   timesheet: Timesheet;
+  /** Personel Kartı'ndaki sigorta grubu, ör. "Emekli (SGDP)" */
+  insuranceGroup?: string;
   monthDays: number;
   dailyHours: number;
   monthlyHours: number;

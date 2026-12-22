@@ -11,6 +11,7 @@ import { AppError } from "../../errors/app-error.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { HTTP_STATUS } from "../../utils/http-status.js";
 import { money, toFixed2 } from "./money.js";
+import { recalculateUsers } from "./payroll.service.js";
 
 function notFound(message: string, code: string): never {
   throw new AppError(message, { statusCode: HTTP_STATUS.NOT_FOUND, code });
@@ -313,11 +314,24 @@ export async function savePersonnelCard(userId: number, input: PersonnelCardInpu
     experience: input.experience,
     updatedById: actorId,
   };
+  const previous = await prisma.payrollPersonnelCard.findUnique({ where: { userId }, select: { insuranceGroup: true } });
   await prisma.payrollPersonnelCard.upsert({
     where: { userId },
     create: { userId, ...data },
     update: data,
   });
+  // Sigorta grubu değişti (ör. Emekli/SGDP): açık aylardaki bordrolar yeniden hesaplanır
+  if ((previous?.insuranceGroup ?? "SIGORTALI") !== input.insuranceGroup) {
+    const open = await prisma.payrollSlip.findMany({
+      where: { userId, period: { status: { not: "CLOSED" } } },
+      select: { period: { select: { year: true, month: true } } },
+    });
+    const firstMonth = new Map<number, number>();
+    for (const { period } of open) firstMonth.set(period.year, Math.min(firstMonth.get(period.year) ?? 12, period.month));
+    for (const [year, month] of [...firstMonth.entries()].sort(([a], [b]) => a - b)) {
+      await recalculateUsers(year, month, [userId]);
+    }
+  }
   return getPersonnelCard(userId);
 }
 
