@@ -2,28 +2,37 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ExternalLink, Save, X } from "lucide-react";
+import { Building2, ExternalLink, FileCode, Save, Trash2, Users, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
+  deleteSgkDocument,
   exportSgk,
   fetchSgkScreen,
   formatAmount,
   MONTH_NAMES,
   previewSgk,
   SGK_BELGE_TIPLERI,
+  SGK_DOCUMENT_STATUSES,
   SGK_SORTS,
   type SgkBelgeTipi,
+  type SgkPreview,
   type SgkOption,
   type SgkGroup,
   type SgkInput,
   type SgkScreen,
+  type SgkWorkplaceHeader,
+  workplaceLabel,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
+import { buildEbildirgeXml, ebildirgeXmlBlockers } from "./ebildirge-xml";
 import { FormRow } from "./lookup-field";
 import { PickList } from "./pick-list";
 import { errorText, Notice, PayrollActionBar, PayrollHeader, usePayrollPeriod } from "./payroll-shared";
+import { SgkDocumentStatusPanel } from "./sgk-document-status-panel";
+import { SgkPeoplePanel } from "./sgk-people-panel";
+import { SgkWorkplacesPanel } from "./sgk-workplaces-panel";
 
 const EBILDIRGE_URL = "https://ebildirge.sgk.gov.tr/EBildirgeV2";
 
@@ -40,7 +49,7 @@ function download(name: string, blob: Blob) {
 }
 
 /** Aylık prim ve hizmet belgesi listesi: her belge (belge türü + kanun) ayrı sayfa */
-async function downloadExcel(fileName: string, input: SgkInput, groups: SgkGroup[], kanunlar: SgkOption[]) {
+async function downloadExcel(fileName: string, input: SgkInput, workplace: SgkWorkplaceHeader, groups: SgkGroup[], kanunlar: SgkOption[]) {
   const kanunName = (code: string) => kanunlar.find((k) => k.code === code)?.name ?? code;
   const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
@@ -48,6 +57,8 @@ async function downloadExcel(fileName: string, input: SgkInput, groups: SgkGroup
   for (const group of groups) {
     const sheet = workbook.addWorksheet(`Belge ${group.belgeTuru}-${group.kanunNo}`);
     sheet.addRow([`Aylık Prim ve Hizmet Belgesi · ${period} · ${SGK_BELGE_TIPLERI[input.belgeTipi]} · Belge türü ${group.belgeTuru} · Kanun ${kanunName(group.kanunNo)}`]);
+    sheet.addRow([`İşyeri sicil no: ${workplace.sicilNo} · Kontrol no: ${workplace.kontrolNo} · Aracı no: ${workplace.araciNo}`]);
+    sheet.addRow([`Ünvan: ${workplace.unvan} · Adres: ${workplace.adres}${workplace.vergiNo ? ` · Vergi no: ${workplace.vergiNo}` : ""}`]);
     sheet.addRow([]);
     const header = sheet.addRow([
       "Sıra", "SGK Sicil No (TC)", "Adı", "Soyadı", "İlk Soyadı", "Ücret (PEK)", "İkramiye", "Gün", "UÇG",
@@ -55,9 +66,12 @@ async function downloadExcel(fileName: string, input: SgkInput, groups: SgkGroup
       "Sigortalı Payı", "İşveren Payı", "Hazine İndirimi",
     ]);
     header.font = { bold: true };
+    // Uzun başlıklar kesilmesin: iki satıra kayar
+    header.height = 45;
+    header.alignment = { wrapText: true, vertical: "middle" };
     group.lines.forEach((line, index) => {
       sheet.addRow([
-        index + 1, line.tcNo ?? "", line.firstName, line.lastName, "", Number(line.pek), Number(line.bonus), line.days, line.remoteDays || "",
+        index + 1, line.tcNo ?? "", line.firstName, line.lastName, line.firstSurname ?? "", Number(line.pek), Number(line.bonus), line.days, line.remoteDays || "",
         line.missingDays || "", line.missingReason ?? "", line.entryDay ?? "", line.exitDay ?? "", line.exitReason ?? "", line.profession ?? "",
         Number(line.employeeSgk), Number(line.employerSgk), Number(line.treasuryDiscount),
       ]);
@@ -72,9 +86,29 @@ async function downloadExcel(fileName: string, input: SgkInput, groups: SgkGroup
     sheet.getColumn(2).numFmt = "@";
     for (const col of [6, 7, 16, 17, 18]) sheet.getColumn(col).numFmt = "#,##0.00";
     sheet.getColumn(3).numFmt = "#,##0.00";
+    const widths = [6, 14, 16, 24, 14, 13, 11, 6, 6, 8, 10, 10, 10, 10, 11, 13, 13, 13];
     sheet.columns.forEach((column, index) => {
-      column.width = [6, 16, 16, 16, 12, 14, 12, 6, 6, 9, 10, 10, 10, 10, 12, 14, 14, 14][index] ?? 12;
+      // En uzun değere göre (başlık hariç: o iki satıra kayar), en az önceden belirlenen genişlik
+      let longest = 0;
+      column.eachCell?.({ includeEmpty: false }, (cell, row) => {
+        if (row < 6) return;
+        const value = cell.value;
+        const text = typeof value === "number" ? value.toLocaleString("tr-TR", { minimumFractionDigits: 2 }) : String(value ?? "");
+        longest = Math.max(longest, text.length);
+      });
+      column.width = Math.min(40, Math.max(widths[index] ?? 12, longest + 2));
     });
+    // Gün ve kod sütunları ortalı (yan yana sayılar karışmasın)
+    for (const col of [1, 8, 9, 10, 11, 12, 13, 14, 15]) sheet.getColumn(col).alignment = { horizontal: "center" };
+    header.alignment = { wrapText: true, vertical: "middle" };
+    // Üstteki üç bilgi satırı tablo boyunca birleşik ve sola yaslı (Sıra sütunu ortalı olduğu için A'da kesiliyordu)
+    for (const row of [1, 2, 3]) {
+      sheet.mergeCells(row, 1, row, 18);
+      sheet.getCell(row, 1).alignment = { horizontal: "left", vertical: "middle" };
+    }
+    sheet.getRow(1).font = { bold: true };
+    // Yazdırırken tek sayfa genişliğinde, yatay
+    sheet.pageSetup = { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
   }
   const buffer = await workbook.xlsx.writeBuffer();
   download(fileName, new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
@@ -86,7 +120,8 @@ export function EBildirgeScreen() {
   const { year, month, setPeriod } = usePayrollPeriod();
   const [screen, setScreen] = useState<SgkScreen | null>(null);
   const [params, setParams] = useState({
-    branch: "",
+    companyId: "",
+    workplaceId: "",
     belgeTipi: "ASIL" as SgkBelgeTipi,
     sigortaGrubu: "ALL",
     belgeTuru: "01",
@@ -95,11 +130,30 @@ export function EBildirgeScreen() {
     sort: "sicil" as SgkInput["sort"],
   });
   const [groups, setGroups] = useState<SgkGroup[] | null>(null);
+  const [unassigned, setUnassigned] = useState<string[]>([]);
+  const [issues, setIssues] = useState<SgkPreview["issues"]>({ missingReason: [], profession: [], exitReason: [] });
+  const [statusDoc, setStatusDoc] = useState<SgkScreen["documents"][number] | null>(null);
+  const [workplacesOpen, setWorkplacesOpen] = useState(false);
+  /** Personel SGK Bilgileri paneli; "missing" ile eksiği olanlar süzülü açılır */
+  const [peopleOpen, setPeopleOpen] = useState<"all" | "missing" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const input: SgkInput = useMemo(() => ({ year, month, ...params, branch: params.branch || null }), [year, month, params]);
+  const input: SgkInput = useMemo(
+    () => ({
+      year,
+      month,
+      workplaceId: params.workplaceId ? Number(params.workplaceId) : null,
+      belgeTipi: params.belgeTipi,
+      sigortaGrubu: params.sigortaGrubu,
+      belgeTuru: params.belgeTuru,
+      kanunNo: params.kanunNo,
+      useCard: params.useCard,
+      sort: params.sort,
+    }),
+    [year, month, params],
+  );
 
   const loadScreen = useCallback(async () => {
     try {
@@ -120,6 +174,8 @@ export function EBildirgeScreen() {
       .then((result) => {
         if (cancelled) return;
         setGroups(result.groups);
+        setUnassigned(result.unassigned);
+        setIssues(result.issues);
         setError(null);
       })
       .catch((err) => {
@@ -144,9 +200,26 @@ export function EBildirgeScreen() {
   }, [year]);
 
   const lineCount = (groups ?? []).reduce((total, group) => total + group.lines.length, 0);
+  const activeWorkplaces = (screen?.workplaces ?? []).filter((w) => w.isActive);
+  /** Firma seçeneği: işyeri tanımlı firmalar ("" = GENEL, firmasız işyerleri) */
+  const companyOptions = useMemo(() => {
+    const ids = [...new Set(activeWorkplaces.map((w) => w.companyId))];
+    return ids
+      .map((id) => ({ value: id === null ? "0" : String(id), label: activeWorkplaces.find((w) => w.companyId === id)?.company ?? "GENEL" }))
+      .sort((a, b) => a.label.localeCompare(b.label, "tr"));
+  }, [activeWorkplaces]);
+  const workplaceOptions = activeWorkplaces.filter(
+    (w) => !params.companyId || (params.companyId === "0" ? w.companyId === null : w.companyId === Number(params.companyId)),
+  );
+  const selectedWorkplace = activeWorkplaces.find((w) => String(w.id) === params.workplaceId) ?? null;
 
-  async function save() {
-    const already = (screen?.documents ?? []).filter((doc) => doc.documentType === params.belgeTipi && (doc.branch ?? "") === params.branch);
+  const xmlBlockers = useMemo(
+    () => ebildirgeXmlBlockers(params.belgeTipi, selectedWorkplace, groups ?? []),
+    [params.belgeTipi, selectedWorkplace, groups],
+  );
+
+  async function save(format: "xlsx" | "xml") {
+    const already = (screen?.documents ?? []).filter((doc) => doc.documentType === params.belgeTipi && String(doc.workplaceId ?? "") === params.workplaceId);
     if (
       already.length &&
       !window.confirm(`${MONTH_NAMES[month - 1]} ${year} için ${already.length} ${SGK_BELGE_TIPLERI[params.belgeTipi].toLocaleLowerCase("tr")} belge zaten kaydedilmiş. Yine de yeni belge kaydedilsin mi?`)
@@ -158,10 +231,16 @@ export function EBildirgeScreen() {
     setMessage(null);
     try {
       const result = await exportSgk(input);
-      await downloadExcel(result.fileName, input, result.groups, screen?.kanunlar ?? []);
+      const fileName = `${result.fileName}.${format}`;
+      if (format === "xml") {
+        const xml = buildEbildirgeXml(input.year, input.month, input.belgeTipi, result.workplace, result.groups);
+        download(fileName, new Blob([xml], { type: "application/xml;charset=utf-8" }));
+      } else {
+        await downloadExcel(fileName, input, result.workplace, result.groups, screen?.kanunlar ?? []);
+      }
       setMessage({
         tone: result.missingTc.length ? "info" : "success",
-        text: `${result.fileName} indirildi (${result.groups.length} belge). Dosyada TC kimlik numaraları açık; işiniz bitince bilgisayardan silin.${
+        text: `${fileName} indirildi (${result.groups.length} belge). Dosyada TC kimlik numaraları açık; işiniz bitince bilgisayardan silin.${
           result.missingTc.length ? ` TC kimlik no girilmemiş: ${result.missingTc.join(", ")} (Kişi Kartı'ndan girin).` : ""
         }`,
       });
@@ -189,16 +268,33 @@ export function EBildirgeScreen() {
         <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-2">
             <FormRow label="Firma" labelClass={label}>
-              <PickList ariaLabel="Firma" className={field} value="GENEL" options={[{ value: "GENEL", label: "GENEL" }]} onChange={() => {}} disabled />
+              <PickList
+                ariaLabel="Firma"
+                className={field}
+                value={params.companyId}
+                options={[{ value: "", label: "Tüm firmalar" }, ...companyOptions]}
+                onChange={(companyId) => set({ companyId, workplaceId: "" })}
+              />
             </FormRow>
             <FormRow label="Şube" labelClass={label}>
               <PickList
                 ariaLabel="Şube"
                 className={field}
-                value={params.branch}
-                options={[{ value: "", label: "Tüm şubeler" }, ...(screen?.branches ?? []).map((name) => ({ value: name, label: name }))]}
-                onChange={(branch) => set({ branch })}
+                value={params.workplaceId}
+                options={[
+                  { value: "", label: "Tüm şubeler (yalnız önizleme)" },
+                  ...workplaceOptions.map((w) => ({ value: String(w.id), label: params.companyId ? w.name : workplaceLabel(w) })),
+                ]}
+                onChange={(workplaceId) => set({ workplaceId })}
               />
+              <button type="button" className="inline-flex items-center gap-1 text-xs text-teal-700 underline-offset-2 hover:underline sm:text-sm dark:text-teal-300" onClick={() => setWorkplacesOpen(true)}>
+                <Building2 className="size-4" aria-hidden />
+                İşyerleri
+              </button>
+              <button type="button" className="inline-flex items-center gap-1 text-xs text-teal-700 underline-offset-2 hover:underline sm:text-sm dark:text-teal-300" onClick={() => setPeopleOpen("all")}>
+                <Users className="size-4" aria-hidden />
+                Kişiler
+              </button>
             </FormRow>
             <FormRow label="Dönem" labelClass={label}>
               <PickList
@@ -267,7 +363,13 @@ export function EBildirgeScreen() {
             </FormRow>
             {params.useCard && (
               <p className="text-xs text-muted-foreground md:pl-28">
-                Belge türü personel kartındaki sigorta grubundan, kanun no ücret kartındaki hazine indiriminden alınır.
+                Belge türü ve kanun no kişinin SGK bilgilerinden (Kişiler) alınır. Orada seçilmemişse belge türü sigorta grubundan, kanun no
+                ücret kartındaki hazine indiriminden gelir.
+              </p>
+            )}
+            {params.useCard && (groups ?? []).some((group) => !CALCULATED_KANUN.has(group.kanunNo)) && (
+              <p className="text-xs text-amber-700 md:pl-28 dark:text-amber-300">
+                Kişilerde 5510 dışında kanun seçilmiş: Kokpit o teşviklerin indirimini hesaplamaz, tutarları e-Bildirge&apos;de kontrol edin.
               </p>
             )}
             {!params.useCard && !CALCULATED_KANUN.has(params.kanunNo) && (
@@ -282,6 +384,40 @@ export function EBildirgeScreen() {
 
       {error && <Notice tone="error">{error}</Notice>}
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
+      {screen && activeWorkplaces.length === 0 && (
+        <Notice tone="info">
+          SGK işyeri tanımlı değil. Belge işyeri sicil numarasına göre verilir: önce{" "}
+          <button type="button" className="font-semibold underline" onClick={() => setWorkplacesOpen(true)}>İşyerleri</button>
+          &apos;nden sicil no (21 + 2 + 3 hane), ünvan ve adresi girin.
+        </Notice>
+      )}
+      {selectedWorkplace && (
+        <p className="text-xs text-muted-foreground">
+          İşyeri sicil no <span className="font-mono tabular-nums text-foreground">{selectedWorkplace.fullSicil}</span> · {selectedWorkplace.unvan} · {selectedWorkplace.adres}
+        </p>
+      )}
+      {issues.missingReason.length > 0 && (
+        <Notice tone="error">
+          Eksik günü olup eksik gün nedeni seçilmemiş: {issues.missingReason.join(", ")}. Puantaj kartından nedeni seçip bordroyu yeniden
+          hesaplayın; seçilene kadar belge kaydedilmez.
+        </Notice>
+      )}
+      {issues.profession.length > 0 && (
+        <Notice tone="info">
+          Meslek kodu girilmemiş: {issues.profession.join(", ")}.{" "}
+          <button type="button" className="font-semibold underline" onClick={() => setPeopleOpen("missing")}>Kişiler</button>&apos;den girin.
+        </Notice>
+      )}
+      {issues.exitReason.length > 0 && (
+        <Notice tone="info">İşten çıkış nedeni girilmemiş: {issues.exitReason.join(", ")}. Çıkış nedeni Personel Kartı&apos;nda tutulur.</Notice>
+      )}
+      {unassigned.length > 0 && (
+        <Notice tone="info">
+          SGK işyeri bulunamayan {unassigned.length} kişi hiçbir belgeye girmiyor: {unassigned.join(", ")}.{" "}
+          <button type="button" className="font-semibold underline" onClick={() => setPeopleOpen("missing")}>Kişiler</button>&apos;den işyerini seçin
+          (firmanın tek işyeri varsa kendiliğinden o kullanılır).
+        </Notice>
+      )}
       {screen && screen.slipCount === 0 && (
         <Notice tone="info">{MONTH_NAMES[month - 1]} {year} için hesaplanmış bordro yok. Önce Personel Puantaj Listesi&apos;nden bordroyu hesaplayın.</Notice>
       )}
@@ -303,6 +439,7 @@ export function EBildirgeScreen() {
                 <tr className="border-b border-border bg-muted/40 text-left text-xs text-muted-foreground">
                   <th className="px-3 py-1.5 font-medium">Sicil No</th>
                   <th className="px-3 py-1.5 font-medium">Adı Soyadı</th>
+                  <th className="px-3 py-1.5 font-medium">İlk Soyadı</th>
                   <th className="px-3 py-1.5 text-right font-medium">Gün</th>
                   <th className="px-3 py-1.5 text-right font-medium">Ücret (PEK)</th>
                   <th className="px-3 py-1.5 text-right font-medium">İkramiye</th>
@@ -319,17 +456,20 @@ export function EBildirgeScreen() {
               </thead>
               <tbody>
                 {group.lines.length === 0 ? (
-                  <tr><td colSpan={14} className="px-3 py-6 text-center text-muted-foreground">Bu belgeye girecek sigortalı yok.</td></tr>
+                  <tr><td colSpan={15} className="px-3 py-6 text-center text-muted-foreground">Bu belgeye girecek sigortalı yok.</td></tr>
                 ) : (
                   group.lines.map((line) => (
                     <tr key={line.userId} className="border-b border-border/50">
                       <td className="px-3 py-1.5 tabular-nums">{line.sicilNo}</td>
                       <td className="px-3 py-1.5">{line.firstName} {line.lastName}</td>
+                      <td className="px-3 py-1.5">{line.firstSurname ?? ""}</td>
                       <td className="px-3 py-1.5 text-right tabular-nums">{line.days}</td>
                       <td className="px-3 py-1.5 text-right tabular-nums">{formatAmount(line.pek)}</td>
                       <td className="px-3 py-1.5 text-right tabular-nums">{Number(line.bonus) ? formatAmount(line.bonus) : ""}</td>
                       <td className="px-3 py-1.5 text-right tabular-nums">{line.missingDays || ""}</td>
-                      <td className="px-3 py-1.5">{line.missingReason ?? ""}</td>
+                      <td className="px-3 py-1.5">
+                        {line.missingReason ?? (line.missingDays > 0 ? <span className="font-medium text-rose-600 dark:text-rose-400">seçilmemiş</span> : "")}
+                      </td>
                       <td className="px-3 py-1.5 text-right tabular-nums">{line.remoteDays || ""}</td>
                       <td className="px-3 py-1.5 text-right tabular-nums">{line.entryDay ?? ""}</td>
                       <td className="px-3 py-1.5 text-right tabular-nums">{line.exitDay ?? ""}</td>
@@ -344,7 +484,7 @@ export function EBildirgeScreen() {
               {group.lines.length > 0 && (
                 <tfoot>
                   <tr className="bg-muted/40 font-semibold">
-                    <td className="px-3 py-1.5" colSpan={2}>Toplam · {group.totals.people} kişi</td>
+                    <td className="px-3 py-1.5" colSpan={3}>Toplam · {group.totals.people} kişi</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{group.totals.days}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{formatAmount(group.totals.pek)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{formatAmount(group.totals.bonus)}</td>
@@ -375,6 +515,8 @@ export function EBildirgeScreen() {
                 <th className="py-1 text-right font-medium">Kişi</th>
                 <th className="py-1 text-right font-medium">Ödenecek Prim</th>
                 <th className="py-1 pl-3 font-medium">Kaydeden</th>
+                <th className="py-1 pl-3 font-medium">Durum</th>
+                <th className="py-1" />
               </tr>
             </thead>
             <tbody>
@@ -384,10 +526,49 @@ export function EBildirgeScreen() {
                   <td className="py-1">{SGK_BELGE_TIPLERI[doc.documentType]}</td>
                   <td className="py-1">{doc.belgeTuru}</td>
                   <td className="py-1">{doc.kanunNo}</td>
-                  <td className="py-1">{doc.branch ?? "Tümü"}</td>
+                  <td className="py-1">{doc.workplace ?? "Tümü"}</td>
                   <td className="py-1 text-right tabular-nums">{doc.totals.people}</td>
                   <td className="py-1 text-right tabular-nums">{formatAmount(doc.totals.payable)}</td>
                   <td className="py-1 pl-3">{doc.createdBy ?? ""}</td>
+                  <td className="py-1 pl-3">
+                    <button
+                      type="button"
+                      className={cn(
+                        "rounded-md px-1.5 py-0.5 text-xs underline-offset-2 hover:underline",
+                        doc.status === "SAVED" && "bg-amber-500/10 text-amber-800 dark:text-amber-200",
+                        doc.status === "SUBMITTED" && "bg-sky-500/10 text-sky-800 dark:text-sky-200",
+                        doc.status === "ACCRUED" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                      )}
+                      title="Durumu değiştir"
+                      onClick={() => setStatusDoc(doc)}
+                    >
+                      {SGK_DOCUMENT_STATUSES[doc.status]}
+                      {doc.status === "SUBMITTED" && doc.submittedAt && ` · ${doc.submittedAt.split("-").reverse().join(".")}`}
+                      {doc.status === "ACCRUED" && doc.accrualDate && ` · ${doc.accrualDate.split("-").reverse().join(".")}`}
+                    </button>
+                  </td>
+                  <td className="py-1 text-right">
+                    {doc.status === "SAVED" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label="Belgeyi sil"
+                        title="Yanlışlıkla kaydedilen belgeyi sil (SGK'ya verilmemiş)"
+                        onClick={async () => {
+                          if (!window.confirm("Bu belge kaydı silinsin mi? SGK'ya verilmediyse silin; verildiyse durumunu güncelleyin.")) return;
+                          try {
+                            await deleteSgkDocument(doc.id);
+                            await loadScreen();
+                            setParams((p) => ({ ...p }));
+                          } catch (err) {
+                            setError(errorText(err));
+                          }
+                        }}
+                      >
+                        <Trash2 aria-hidden />
+                      </Button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -396,9 +577,32 @@ export function EBildirgeScreen() {
       )}
 
       <PayrollActionBar>
-        <Button onClick={() => void save()} disabled={busy || lineCount === 0}>
+        <Button
+          onClick={() => void save("xlsx")}
+          disabled={busy || lineCount === 0 || !params.workplaceId || issues.missingReason.length > 0}
+          title={
+            !params.workplaceId
+              ? "Belge işyerine göre verilir: kaydetmek için şube seçin."
+              : issues.missingReason.length > 0
+                ? "Eksik gün nedeni seçilmemiş kişiler var."
+                : undefined
+          }
+        >
           <Save aria-hidden />
           Dosyaya Kaydet
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => void save("xml")}
+          disabled={busy || lineCount === 0 || !params.workplaceId || issues.missingReason.length > 0 || xmlBlockers.length > 0}
+          title={
+            xmlBlockers.length > 0
+              ? `XML'e yazılamıyor (DİA örneğinde bu alanlar yok), Excel'i kullanın.\n${xmlBlockers.join("\n")}`
+              : "DİA'nın e-Bildirge XML biçimi"
+          }
+        >
+          <FileCode aria-hidden />
+          XML Kaydet
         </Button>
         <Button
           variant="outline"
@@ -416,6 +620,30 @@ export function EBildirgeScreen() {
           Vazgeç
         </Button>
       </PayrollActionBar>
+
+      {statusDoc && (
+        <SgkDocumentStatusPanel
+          document={statusDoc}
+          onClose={() => setStatusDoc(null)}
+          onSaved={() => {
+            setStatusDoc(null);
+            void loadScreen();
+          }}
+        />
+      )}
+      {peopleOpen && (
+        <SgkPeoplePanel
+          workplaces={screen?.workplaces ?? []}
+          initialFilter={peopleOpen}
+          onClose={() => setPeopleOpen(null)}
+          onChanged={() => setParams((p) => ({ ...p }))}
+        />
+      )}
+      {workplacesOpen && <SgkWorkplacesPanel onClose={() => setWorkplacesOpen(false)} onChanged={() => {
+        void loadScreen();
+        // Önizleme de yenilensin (işyeri bulunamayanlar listesi)
+        setParams((p) => ({ ...p }));
+      }} />}
     </div>
   );
 }

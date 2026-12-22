@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarPlus, CheckCheck, ExternalLink, MailOpen, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { CalendarPlus, CheckCheck, ExternalLink, FileText, MailOpen, Paperclip, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 
-import { SidePanel } from "@/components/side-panel";
+import { PayrollSidePanel as SidePanel } from "./payroll-side-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -12,8 +12,10 @@ import {
   closeReports,
   createLeaveFromReport,
   createReport,
+  deleteReportFile,
   deleteReports,
   fetchEmployerContact,
+  fetchReportFileBlob,
   fetchReports,
   fetchWageCards,
   personName,
@@ -21,11 +23,15 @@ import {
   REPORT_STATUS_LABELS,
   saveEmployerContact,
   updateReport,
+  uploadReportFile,
   type EmployerContact,
   type PayrollPerson,
   type ReportCaseType,
+  type ReportReminders,
   type ReportSearch,
+  type TimesheetRefresh,
   type SickReport,
+  type SickReportFile,
   type SickReportInput,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
@@ -36,6 +42,40 @@ import { Lookup } from "./lookup-field";
 import { errorText, FormField, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
 
 const VIZITE_URL = "https://uyg.sgk.gov.tr/vizite/welcome.do";
+
+/** Son gün sütunu: SGK'ya bildirim için son gün ve durumu */
+function DeadlineCell({ report }: { report: SickReport }) {
+  if (!report.approvalRequired) return <span className="text-muted-foreground">Gerekmez</span>;
+  const date = trDate(report.deadline);
+  if (report.status !== "PENDING") return <span>{date}</span>;
+  const state = report.deadlineState;
+  return (
+    <span className="whitespace-nowrap">
+      {date}{" "}
+      {state === "OVERDUE" && <b className="text-rose-600 dark:text-rose-400">· geçti</b>}
+      {state === "SOON" && <b className="text-amber-700 dark:text-amber-300">· {report.daysLeft} gün</b>}
+      {state === "WAITING" && <span className="text-muted-foreground">· rapor sürüyor</span>}
+    </span>
+  );
+}
+
+const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+
+/** İzin Oluştur sonrası: puantajı yeniden hazırlanması gereken aylar (bu ekran puantaja dokunmaz) */
+function refreshText(results: TimesheetRefresh[]) {
+  const parts = results
+    .filter((r) => r.result !== "none")
+    .map((r) => {
+      const month = `${MONTHS[r.month - 1]} ${r.year}`;
+      if (r.result === "stale") return `${month} puantajını Personel Puantaj Listesi'nden yeniden hazırlayın`;
+      if (r.result === "closed") return `${month} dönemi kapalı; rapor günleri için dönemi açıp puantajı yeniden hazırlayın`;
+      if (r.result === "approved") return `${month} puantajı onaylı; onayı kaldırıp yeniden hazırlayın`;
+      return `${month} puantajı elle değiştirilmiş; rapor günlerini puantaj kartında düzeltin`;
+    });
+  return parts.length
+    ? `Rapor günlerinin prim gününden düşmesi için: ${parts.join(". ")}.`
+    : "Bu aylar için henüz puantaj yok; puantaj hazırlanınca rapor günleri prim gününden düşer.";
+}
 
 function today() {
   const now = new Date();
@@ -54,6 +94,7 @@ const COLUMNS: GridColumn<SickReport>[] = [
   { key: "end", label: "Bitiş", value: (r) => r.endDate, render: (r) => trDate(r.endDate) },
   { key: "return", label: "İşbaşı", value: (r) => r.returnDate, render: (r) => trDate(r.returnDate) },
   { key: "days", label: "Gün", align: "right", numeric: "int", value: (r) => r.days, total: "sum" },
+  { key: "deadline", label: "Bildirim Son Gün", value: (r) => r.deadline ?? "", render: (r) => <DeadlineCell report={r} /> },
   { key: "facility", label: "Tesis", value: (r) => r.facility ?? "" },
   { key: "treatment", label: "Ayakta/Yatarak", value: (r) => (r.treatment === "YATARAK" ? "Yatarak" : "Ayakta") },
   {
@@ -62,6 +103,7 @@ const COLUMNS: GridColumn<SickReport>[] = [
     value: (r) => (r.didNotWork === null ? "" : r.didNotWork ? "Çalışmadı" : "Çalıştı"),
   },
   { key: "leave", label: "İzin", value: (r) => (r.leaveId ? "Oluşturuldu" : "") },
+  { key: "files", label: "Belge", align: "right", numeric: "int", value: (r) => r.files.length, render: (r) => (r.files.length ? r.files.length : "") },
   { key: "approvedBy", label: "Onaylayan", value: (r) => r.approvedBy ?? "" },
   { key: "approvedAt", label: "Onay Tarihi", value: (r) => r.approvedAt, render: (r) => (r.approvedAt ? new Date(r.approvedAt).toLocaleDateString("tr-TR") : "") },
   { key: "note", label: "Açıklama", value: (r) => r.note ?? "", hidden: true },
@@ -78,6 +120,7 @@ export function RaporSorgulamaScreen() {
   const [trackingNo, setTrackingNo] = useState("");
   const [caseType, setCaseType] = useState<ReportSearch["caseType"]>("HASTALIK");
   const [rows, setRows] = useState<SickReport[] | null>(null);
+  const [reminders, setReminders] = useState<ReportReminders>({ soon: [], overdue: [] });
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -89,7 +132,9 @@ export function RaporSorgulamaScreen() {
 
   const search = useCallback(async () => {
     try {
-      setRows(await fetchReports({ status, mode, date: mode === "DATE" ? date : undefined, trackingNo: mode === "TRACKING" ? trackingNo : undefined, caseType, branch: branch || undefined }));
+      const result = await fetchReports({ status, mode, date: mode === "DATE" ? date : undefined, trackingNo: mode === "TRACKING" ? trackingNo : undefined, caseType, branch: branch || undefined });
+      setRows(result.reports);
+      setReminders(result.reminders);
       setSelected(new Set());
       setError(null);
     } catch (err) {
@@ -111,6 +156,7 @@ export function RaporSorgulamaScreen() {
   const branches = useMemo(() => [...new Set(people.map((p) => p.branch ?? "MERKEZ"))].sort((a, b) => a.localeCompare(b, "tr")), [people]);
   const chosen = (rows ?? []).filter((row) => selected.has(row.id));
   const single = chosen.length === 1 ? chosen[0] : null;
+  const running = chosen.filter((row) => !row.canApprove);
 
   async function run(action: () => Promise<string>) {
     setBusy(true);
@@ -209,6 +255,16 @@ export function RaporSorgulamaScreen() {
         </p>
       </form>
 
+      {reminders.overdue.length > 0 && (
+        <Notice tone="error">
+          SGK bildirim süresi geçmiş {reminders.overdue.length} rapor: {reminders.overdue.join(", ")}. Geç bildirimde de idari para cezası uygulanır; SGK Vizite&apos;de hemen onaylayın.
+        </Notice>
+      )}
+      {reminders.soon.length > 0 && (
+        <Notice tone="info">
+          Bildirim son günü 7 gün içinde olan {reminders.soon.length} rapor: {reminders.soon.join(", ")}.
+        </Notice>
+      )}
       {error && <Notice tone="error">{error}</Notice>}
       {message && <Notice tone="success">{message}</Notice>}
 
@@ -254,8 +310,8 @@ export function RaporSorgulamaScreen() {
           onClick={() =>
             single &&
             void run(async () => {
-              await createLeaveFromReport(single.id);
-              return `${personName(single.person)} için ${trDate(single.startDate)} – ${trDate(single.endDate)} İstirahat izni oluşturuldu. Puantajı yeniden hazırlayınca rapor günleri prim gününden düşer.`;
+              const result = await createLeaveFromReport(single.id);
+              return `${personName(single.person)} için ${trDate(single.startDate)} – ${trDate(single.endDate)} İstirahat izni oluşturuldu. ${refreshText(result.timesheets)}`;
             })
           }
         >
@@ -272,7 +328,8 @@ export function RaporSorgulamaScreen() {
         </Button>
         <Button
           variant="destructive"
-          disabled={chosen.length === 0 || busy || chosen.some((row) => row.status !== "PENDING")}
+          disabled={chosen.length === 0 || busy || chosen.some((row) => row.status !== "PENDING") || running.length > 0}
+          title={running.length > 0 ? "Bildirim rapor bittikten sonra verilir: seçilenlerden biri hâlâ sürüyor." : undefined}
           onClick={() => setApproving(true)}
         >
           <CheckCheck aria-hidden />
@@ -295,6 +352,7 @@ export function RaporSorgulamaScreen() {
             setMessage(text);
             void search();
           }}
+          onFilesChanged={() => void search()}
         />
       )}
       {approving && (
@@ -320,11 +378,13 @@ function ReportPanel({
   people,
   onClose,
   onSaved,
+  onFilesChanged,
 }: {
   report: SickReport | null;
   people: PayrollPerson[];
   onClose: () => void;
   onSaved: (message: string) => void;
+  onFilesChanged: () => void;
 }) {
   const readOnly = !!report && report.status !== "PENDING";
   const [form, setForm] = useState<SickReportInput>(() =>
@@ -421,7 +481,12 @@ function ReportPanel({
             </FormField>
           </div>
         </fieldset>
-        {readOnly && <Notice tone="info">Onaylanmış ya da kapatılmış rapor değiştirilemez.</Notice>}
+        {report ? (
+          <ReportFiles reportId={report.id} initial={report.files} onChanged={onFilesChanged} />
+        ) : (
+          <p className="text-xs text-muted-foreground">Rapor belgesini (PDF ya da fotoğraf) rapor kaydedildikten sonra ekleyebilirsiniz.</p>
+        )}
+        {readOnly && <Notice tone="info">Onaylanmış ya da kapatılmış rapor değiştirilemez; belge eklenebilir.</Notice>}
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex gap-2">
           {!readOnly && <Button type="submit" disabled={busy}>Kaydet</Button>}
@@ -429,6 +494,95 @@ function ReportPanel({
         </div>
       </form>
     </SidePanel>
+  );
+}
+
+/** Rapor belgeleri: sağlık bilgisi, her açılış kişinin hassas bilgi kaydına yazılır */
+function ReportFiles({ reportId, initial, onChanged }: { reportId: number; initial: SickReportFile[]; onChanged: () => void }) {
+  const [files, setFiles] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function upload(list: FileList | null) {
+    if (!list?.length) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const added: SickReportFile[] = [];
+      for (const file of Array.from(list)) added.push(await uploadReportFile(reportId, file));
+      setFiles((current) => [...current, ...added]);
+      onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function open(file: SickReportFile) {
+    // Sekmeyi tıklamayla aç (açılır pencere engellenmesin), dosya gelince içine yükle
+    const tab = window.open("", "_blank");
+    try {
+      const url = URL.createObjectURL(await fetchReportFileBlob(reportId, file.id));
+      if (tab) tab.location.href = url;
+      else window.location.assign(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      tab?.close();
+      setError(errorText(err));
+    }
+  }
+
+  async function remove(file: SickReportFile) {
+    if (!window.confirm(`"${file.fileName}" silinsin mi?`)) return;
+    try {
+      await deleteReportFile(reportId, file.id);
+      setFiles((current) => current.filter((item) => item.id !== file.id));
+      onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Rapor belgesi</h3>
+        <label className={cn("inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-input px-2.5 py-1 text-sm hover:bg-muted", busy && "pointer-events-none opacity-60")}>
+          <Paperclip className="size-4" aria-hidden />
+          {busy ? "Yükleniyor…" : "Belge Ekle"}
+          <input
+            type="file"
+            className="sr-only"
+            multiple
+            accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx"
+            onChange={(e) => {
+              void upload(e.target.files);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </div>
+      {files.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Belge eklenmemiş. PDF, Word ya da fotoğraf; en fazla 10 MB.</p>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {files.map((file) => (
+            <li key={file.id} className="flex items-center gap-2 text-sm">
+              <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <button type="button" className="min-w-0 flex-1 truncate text-left underline-offset-2 hover:underline" onClick={() => void open(file)}>
+                {file.fileName}
+              </button>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{Math.max(1, Math.round(file.size / 1024))} KB</span>
+              <Button type="button" size="sm" variant="ghost" aria-label="Belgeyi sil" onClick={() => void remove(file)}>
+                <Trash2 aria-hidden />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+    </section>
   );
 }
 
