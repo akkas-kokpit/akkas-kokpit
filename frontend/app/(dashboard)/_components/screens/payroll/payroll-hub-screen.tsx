@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Building2, HandCoins, Lock, LockOpen, ReceiptText, RefreshCw, Wallet } from "lucide-react";
+import { Building2, FileDown, HandCoins, Lock, LockOpen, ReceiptText, RefreshCw, Wallet } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
 import {
   fetchPeriodSummary,
+  fetchSlipDetails,
+  fetchSlips,
   formatAmount,
   generateTimesheets,
   MONTH_NAMES,
@@ -84,6 +86,21 @@ export function PayrollHubScreen() {
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Ayın bordroları PDF olarak: ücret pusulaları ya da bordro listesi */
+  function downloadMonth(kind: "slips" | "register") {
+    void act(kind, async () => {
+      const { slips } = await fetchSlips(year, month);
+      if (slips.length === 0) return { tone: "info", text: "Bu ay için hesaplanmış bordro yok. Önce bordroyu hesaplayın." };
+      const [details, pdfs] = await Promise.all([fetchSlipDetails(slips.map((slip) => slip.id)), import("./payroll-pdf")]);
+      if (kind === "slips") await pdfs.downloadPayslipsPdf(details);
+      else await pdfs.downloadPayrollRegisterPdf(details);
+      return {
+        tone: "success",
+        text: kind === "slips" ? `${details.length} kişinin ücret pusulası indirildi.` : `${MONTH_NAMES[month - 1]} ${year} bordro listesi indirildi.`,
+      };
+    });
   }
 
   const closed = summary?.period.status === "CLOSED";
@@ -254,6 +271,15 @@ export function PayrollHubScreen() {
                   Dönemi kapat
                 </Button>
               )}
+              <span className="mx-1 h-6 w-px bg-border" />
+              <Button variant="outline" disabled={!c?.slips || busy !== null} onClick={() => downloadMonth("register")}>
+                <FileDown aria-hidden />
+                Bordro listesi (PDF)
+              </Button>
+              <Button variant="outline" disabled={!c?.slips || busy !== null} onClick={() => downloadMonth("slips")}>
+                <FileDown aria-hidden />
+                Ücret pusulaları (PDF)
+              </Button>
           </PayrollActionBar>
         </>
       )}

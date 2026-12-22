@@ -503,3 +503,7 @@ export const employerContactSchema = z.object({
     address: text(300),
   }),
 });
+
+export const slipDetailsSchema = z.object({
+  body: z.object({ ids: z.array(id).min(1, "Bordro seçin.").max(1000) }),
+});

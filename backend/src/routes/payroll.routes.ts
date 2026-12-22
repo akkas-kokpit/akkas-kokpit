@@ -6,6 +6,7 @@ import { authenticate, requirePasswordChanged, requirePermission } from "../midd
 import { validate } from "../middlewares/validate.js";
 import {
   adjustmentCreateSchema,
+  slipDetailsSchema,
   employerContactSchema,
   reportApproveSchema,
   reportCreateSchema,
@@ -114,6 +115,7 @@ import {
   generateTimesheets,
   getPeriodSummary,
   getSlip,
+  getSlipDetails,
   listAdjustments,
   listSlips,
   listTimesheets,
@@ -342,6 +344,10 @@ payrollRouter.get("/slips", manage, validate(periodQuerySchema), handle((req) =>
   const { year, month } = period(req);
   return listSlips(year, month);
 }));
+
+payrollRouter.post("/slips/details", manage, validate(slipDetailsSchema), handle((req) =>
+  getSlipDetails((req.body as { ids: number[] }).ids),
+));
 
 payrollRouter.get("/slips/:id", manage, validate(idParamSchema), handle((req) => getSlip(Number(req.params.id))));
 

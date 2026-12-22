@@ -1626,30 +1626,54 @@ export async function listSlips(year: number, month: number) {
 }
 
 export async function getSlip(id: number) {
-  const row = await prisma.payrollSlip.findUnique({
-    where: { id },
+  const [detail] = await getSlipDetails([id]);
+  if (!detail) notFound("Bordro bulunamadı.", "PAYROLL_SLIP_NOT_FOUND");
+  return detail;
+}
+
+/**
+ * Ücret pusulası için bordro ayrıntıları (bir ya da birçok kişi).
+ * Bordroya aktarılmayan fişler pusulaya girmez; icra/nafaka kesintileri dosya
+ * bazında gelir.
+ */
+export async function getSlipDetails(ids: number[]) {
+  const rows = await prisma.payrollSlip.findMany({
+    where: { id: { in: ids } },
     include: { user: { select: personSelect }, period: true },
   });
-  if (!row) notFound("Bordro bulunamadı.", "PAYROLL_SLIP_NOT_FOUND");
-  const [sheet, adjustments] = await Promise.all([
-    prisma.payrollTimesheet.findUnique({
-      where: { periodId_userId: { periodId: row.periodId, userId: row.userId } },
-      include: timesheetInclude,
-    }),
-    prisma.payrollAdjustment.findMany({
-      where: { periodId: row.periodId, userId: row.userId },
-      orderBy: { createdAt: "asc" },
+  if (rows.length === 0) return [];
+  const pairs = rows.map((row) => ({ periodId: row.periodId, userId: row.userId }));
+  const [sheets, adjustments, garnishments] = await Promise.all([
+    prisma.payrollTimesheet.findMany({ where: { OR: pairs }, include: timesheetInclude }),
+    prisma.payrollAdjustment.findMany({ where: { OR: pairs, includeInPayroll: true }, orderBy: { createdAt: "asc" } }),
+    prisma.payrollGarnishmentDeduction.findMany({
+      where: { OR: pairs },
+      include: { garnishment: { select: { type: true, fileNo: true } } },
+      orderBy: { id: "asc" },
     }),
   ]);
-  return {
-    slip: serializeSlip(row),
-    period: { year: row.period.year, month: row.period.month, status: row.period.status },
-    timesheet: sheet ? serializeTimesheet(sheet) : null,
-    adjustments: adjustments.map((item) => ({
-      id: item.id,
-      kind: item.kind,
-      title: item.title,
-      amount: toFixed2(m(item.amount)),
-    })),
-  };
+  const key = (periodId: number, userId: number) => `${periodId}:${userId}`;
+  const order = new Map(ids.map((id, index) => [id, index]));
+  return rows
+    .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+    .map((row) => {
+      const k = key(row.periodId, row.userId);
+      const sheet = sheets.find((item) => key(item.periodId, item.userId) === k);
+      return {
+        slip: serializeSlip(row),
+        period: { year: row.period.year, month: row.period.month, status: row.period.status },
+        timesheet: sheet ? serializeTimesheet(sheet) : null,
+        adjustments: adjustments
+          .filter((item) => key(item.periodId, item.userId) === k)
+          .map((item) => ({
+            id: item.id,
+            kind: item.kind,
+            title: item.title,
+            amount: toFixed2(m(item.amount)),
+          })),
+        garnishments: garnishments
+          .filter((item) => key(item.periodId, item.userId) === k)
+          .map((item) => ({ type: item.garnishment.type, fileNo: item.garnishment.fileNo, amount: toFixed2(m(item.amount)) })),
+      };
+    });
 }

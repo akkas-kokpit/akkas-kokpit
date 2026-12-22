@@ -357,11 +357,16 @@ export type SlipTotals = Pick<
   | "employerCost"
 >;
 
+/** Bordroya yansıyan bütün kalem türleri (Ek Ödeme ve Kesinti Fişleri dahil) */
+export type SlipAdjustmentKind = AdjustmentKind | "NET_GROSSUP_EARNING" | "GROSS_DEDUCTION";
+
 export type SlipDetail = {
   slip: Slip;
   period: { year: number; month: number; status: PeriodStatus };
   timesheet: Timesheet | null;
-  adjustments: { id: number; kind: AdjustmentKind; title: string; amount: string }[];
+  adjustments: { id: number; kind: SlipAdjustmentKind; title: string; amount: string }[];
+  /** İcra/nafaka kesintileri, dosya bazında */
+  garnishments?: { type: "ICRA" | "NAFAKA"; fileNo: string; amount: string }[];
 };
 
 const q = (year: number, month: number) => `year=${year}&month=${month}`;
@@ -506,6 +511,8 @@ export const fetchSlips = (year: number, month: number) =>
   }>(`/payroll/slips?${q(year, month)}`);
 
 export const fetchSlip = (id: number) => apiFetch<SlipDetail>(`/payroll/slips/${id}`);
+/** Birçok kişinin ücret pusulası ayrıntısı (en çok 1000) */
+export const fetchSlipDetails = (ids: number[]) => apiFetch<SlipDetail[]>("/payroll/slips/details", post({ ids }));
 
 export function personName(person: Pick<PayrollPerson, "firstName" | "lastName">) {
   return `${person.firstName} ${person.lastName}`;
