@@ -2,21 +2,26 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Building2, HandCoins, Lock, LockOpen, ReceiptText, RefreshCw, Wallet } from "lucide-react";
+import { Building2, Factory, FileDown, HandCoins, Lock, LockOpen, ReceiptText, RefreshCw, Wallet } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
 import {
   fetchPeriodSummary,
+  fetchSlipDetails,
+  fetchSlips,
   formatAmount,
   generateTimesheets,
   MONTH_NAMES,
   runPayroll,
+  setPaymentDate,
   setPeriodClosed,
   type PeriodSummary,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
+import { bordroGaps, WorkplacePanel } from "./workplace-panel";
+import { Input } from "@/components/ui/input";
 import { PayrollTileIcon, type PayrollTileKind } from "./payroll-tile-icon";
 import { errorText, Notice, PayrollActionBar, PayrollHeader, PeriodPicker, PeriodStatusBadge, usePayrollPeriod } from "./payroll-shared";
 
@@ -56,6 +61,7 @@ export function PayrollHubScreen() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [workplaceOpen, setWorkplaceOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -84,6 +90,20 @@ export function PayrollHubScreen() {
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Ayın bordroları PDF olarak: ücret pusulaları ya da bordro listesi */
+  function downloadMonth(kind: "slips" | "register") {
+    void act(kind, async () => {
+      const { slips } = await fetchSlips(year, month);
+      if (slips.length === 0) return { tone: "info", text: "Bu ay için hesaplanmış bordro yok. Önce bordroyu hesaplayın." };
+      const [details, pdfs] = await Promise.all([fetchSlipDetails(slips.map((slip) => slip.id)), import("./payroll-pdf")]);
+      if (kind === "slips") await pdfs.downloadPayslipsPdf(details);
+      else await pdfs.downloadPayrollRegisterPdf(details);
+      const done = kind === "slips" ? `${details.length} kişinin ücret pusulası indirildi.` : `${MONTH_NAMES[month - 1]} ${year} bordrosu indirildi.`;
+      const gaps = bordroGaps(details);
+      return gaps ? { tone: "info", text: `${done} Eksik bilgi: ${gaps}` } : { tone: "success", text: done };
+    });
   }
 
   const closed = summary?.period.status === "CLOSED";
@@ -171,6 +191,26 @@ export function PayrollHubScreen() {
                 Son hesap: {new Date(summary.period.calculatedAt).toLocaleString("tr-TR")}
               </span>
             )}
+            <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+              Maaş ödeme tarihi
+              <Input
+                type="date"
+                className="h-8 w-40"
+                value={summary.period.paymentDate ?? ""}
+                disabled={busy !== null}
+                onChange={(e) => {
+                  const value = e.target.value || null;
+                  void act("payment", async () => {
+                    await setPaymentDate(year, month, value);
+                    return { tone: "success", text: value ? "Maaş ödeme tarihi kaydedildi." : "Maaş ödeme tarihi silindi." };
+                  });
+                }}
+              />
+            </label>
+            <Button variant="outline" size="sm" onClick={() => setWorkplaceOpen(true)}>
+              <Factory aria-hidden />
+              İşyeri bilgileri
+            </Button>
           </div>
 
           <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-3">
@@ -254,9 +294,19 @@ export function PayrollHubScreen() {
                   Dönemi kapat
                 </Button>
               )}
+              <span className="mx-1 h-6 w-px bg-border" />
+              <Button variant="outline" disabled={!c?.slips || busy !== null} onClick={() => downloadMonth("register")}>
+                <FileDown aria-hidden />
+                Ücret bordrosu (PDF)
+              </Button>
+              <Button variant="outline" disabled={!c?.slips || busy !== null} onClick={() => downloadMonth("slips")}>
+                <FileDown aria-hidden />
+                Ücret pusulaları (PDF)
+              </Button>
           </PayrollActionBar>
         </>
       )}
+      {workplaceOpen && <WorkplacePanel onClose={() => setWorkplaceOpen(false)} />}
     </div>
   );
 }
