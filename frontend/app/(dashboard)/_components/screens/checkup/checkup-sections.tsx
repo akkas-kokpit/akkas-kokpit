@@ -32,7 +32,7 @@ import {
   type FieldErrors,
   type SectionProps,
 } from "./checkup-defaults";
-import { FormSection, TextField, YesNoToggle } from "./checkup-fields";
+import { FormSection, inputClass, TextField, YesNoToggle } from "./checkup-fields";
 import {
   DOCUMENT_QUESTIONS,
   EMPLOYMENT_QUESTIONS,
@@ -224,7 +224,15 @@ function hasAnyContact(contacts: ContactPerson[]): boolean {
   );
 }
 
-export function CompanySection({ values, set, fieldErrors }: SectionProps) {
+export function CompanySection({
+  values,
+  set,
+  fieldErrors,
+  manualCompanyName = false,
+}: SectionProps & {
+  /** true: firma adı elle yazılır, firma listesinden öneri gelmez (Müşteri Arayüzü) */
+  manualCompanyName?: boolean;
+}) {
   // Önceki firma seçiminden doldurulan değerler: elle değiştirilmediyse
   // başka firma seçilince yenisiyle değiştirilir
   const autoFilled = useRef<{ contacts?: string; employeeCount?: number }>({});
@@ -300,20 +308,32 @@ export function CompanySection({ values, set, fieldErrors }: SectionProps) {
           <label htmlFor="companyName" className="text-sm font-medium">
             Firma adı / ünvanı <span className="text-destructive">*</span>
           </label>
-
-          <CustomerNameInput
-            id="companyName"
-            value={values.companyName ?? ""}
-            onChange={(next) => {
-              set("companyName", next);
-              // Elle değiştirilen ad artık seçilen firmaya bağlı değil
-              set("customerId", null);
-            }}
-            onSelectCustomer={handleSelectCustomer}
-            onFirmDetails={handleFirmDetails}
-            placeholder="Firma adını yazın veya listeden seçin"
-            aria-invalid={Boolean(fieldErrors.companyName)}
-          />
+                    {manualCompanyName ? (
+            <input
+              id="companyName"
+              type="text"
+              value={values.companyName ?? ""}
+              onChange={(event) => set("companyName", event.target.value)}
+              placeholder="Firma adını / ünvanını yazın"
+              autoComplete="off"
+              aria-invalid={Boolean(fieldErrors.companyName)}
+              className={cn(inputClass, "h-9")}
+            />
+          ) : (
+            <CustomerNameInput
+              id="companyName"
+              value={values.companyName ?? ""}
+              onChange={(next) => {
+                set("companyName", next);
+                // Elle değiştirilen ad artık seçilen firmaya bağlı değil
+                set("customerId", null);
+              }}
+              onSelectCustomer={handleSelectCustomer}
+              onFirmDetails={handleFirmDetails}
+              placeholder="Firma adını yazın veya listeden seçin"
+              aria-invalid={Boolean(fieldErrors.companyName)}
+            />
+          )}
 
           {fieldErrors.companyName && (
             <p className="text-xs text-destructive">

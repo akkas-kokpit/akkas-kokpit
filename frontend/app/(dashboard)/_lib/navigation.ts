@@ -29,6 +29,7 @@ import {
   PhoneIncoming,
   PhoneCall,
   Users,
+  UserRound,
   UsersRound,
   Laptop,
   MessageSquareText,
@@ -623,7 +624,19 @@ export const navigationItems = [
     permissionGroup: "Teşvik Check-Up",
     group: "checkup",
   },
-
+  {  
+    // Müşterinin önünde doldurulan form: liste ve "Yeni firma" adımı yok,
+    // doğrudan boş Check-Up formu açılır. Firma adı elle yazılır, kayıtlı
+    // firmalar önerilmez. Check-Up Formu ile aynı izin ("checkup:manage");
+    // ayrı yetki gerekmez. Sayfa: (dashboard)/musteri-arayuzu/page.tsx
+    label: "Özel Müşteri Arayüzü",
+    href: "/musteri-arayuzu",
+    icon: UserRound,
+    permission: "checkup:manage",
+    permissionLabel: "Check-Up formlarını doldur",
+    permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
+  },
   /* ---------- Tahsilat Yönetimi ---------- */
   {
     // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
