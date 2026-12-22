@@ -949,6 +949,52 @@ export type GarnishmentInput = {
   ratio: string;
 };
 
+/** Ayın icra/nafaka kesintisi: dosyanın hesabına gönderilecek ödeme */
+export type GarnishmentPayment = {
+  id: number;
+  garnishmentId: number;
+  type: GarnishmentType;
+  fileNo: string;
+  /** İcra müdürlüğü ya da nafaka alacaklısı */
+  receiver: string;
+  office: string | null;
+  creditor: string | null;
+  /** Borçlu personel */
+  debtor: string;
+  sicilNo: string;
+  iban: string | null;
+  bankName: string | null;
+  accountNo: string | null;
+  ibanProblem: string | null;
+  amount: string;
+  description: string;
+  /** Daha önce ödeme listesine alındıysa */
+  listedAt: string | null;
+  listedBy: string | null;
+};
+
+export type GarnishmentPaymentScreen = {
+  period: { year: number; month: number; status: PeriodStatus };
+  paymentDate: string | null;
+  payer: BankPayer | null;
+  rows: GarnishmentPayment[];
+};
+
+export type GarnishmentPaymentResult = {
+  fileName: string;
+  paymentDate: string;
+  payer: BankPayer;
+  rows: GarnishmentPayment[];
+  excluded: GarnishmentPayment[];
+  count: number;
+  total: string;
+};
+
+export const fetchGarnishmentPayments = (year: number, month: number) =>
+  apiFetch<GarnishmentPaymentScreen>(`/payroll/icra/payments?${q(year, month)}`);
+export const createGarnishmentPaymentList = (body: { year: number; month: number; ids: number[]; paymentDate: string }) =>
+  apiFetch<GarnishmentPaymentResult>("/payroll/icra/payments", post(body));
+
 export const fetchGarnishments = (status: "active" | "closed" | "all") =>
   apiFetch<{ garnishments: Garnishment[] }>(`/payroll/icra?status=${status}`).then((r) => r.garnishments);
 export const fetchGarnishment = (id: number) => apiFetch<Garnishment>(`/payroll/icra/${id}`);

@@ -132,6 +132,16 @@ function scopeLabel(key: BankCompanyKey, slips: PeriodSlip[]) {
   return slips.map(companyOf).find((item) => item?.id === key)?.name ?? "Firma";
 }
 
+/** Dönemin "tüm personel" ödeyen hesabı (icra/nafaka listesi başlığı için) */
+export async function payerForPeriod(periodId: number) {
+  return payerFor("all", await periodSlips(periodId));
+}
+
+/** Banka açıklaması için: Türkçe karakter yok, büyük harf */
+export function bankText(text: string) {
+  return asciiUpper(text);
+}
+
 /** Ekran: dönemin bordro özeti, firmalar, ödeme tarihi, önceki listeler */
 export async function getBankScreen(year: number, month: number) {
   const period = await prisma.payrollPeriod.findUnique({ where: { year_month: { year, month } } });

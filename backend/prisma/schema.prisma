@@ -308,6 +308,7 @@ model User {
   payrollGarnishments        PayrollGarnishment[]          @relation("PayrollGarnishmentUser")
   payrollGarnishmentsCreated PayrollGarnishment[]          @relation("PayrollGarnishmentCreatedBy")
   payrollGarnishmentsUpdated PayrollGarnishment[]          @relation("PayrollGarnishmentUpdatedBy")
+  payrollGarnishmentsListed  PayrollGarnishmentDeduction[] @relation("PayrollGarnishmentDeductionListedBy")
   payrollSgkDocuments        PayrollSgkDocument[]          @relation("PayrollSgkDocumentCreatedBy")
   payrollSgkWorkplacesUpdated PayrollSgkWorkplace[]        @relation("PayrollSgkWorkplaceUpdatedBy")
   payrollSgkDocumentsStatus  PayrollSgkDocument[]          @relation("PayrollSgkDocumentStatusBy")
@@ -5112,9 +5113,13 @@ model PayrollGarnishmentDeduction {
   userId        Int
   amount        Decimal  @db.Decimal(14, 2)
   createdAt     DateTime @default(now())
+  /// İcra/nafaka ödeme listesine alındığı an (bankaya gönderildi); iki kez ödenmesin
+  listedAt      DateTime?
+  listedById    Int?
 
   garnishment PayrollGarnishment @relation(fields: [garnishmentId], references: [id], onDelete: Cascade)
   period      PayrollPeriod      @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  listedBy    User?              @relation("PayrollGarnishmentDeductionListedBy", fields: [listedById], references: [id], onDelete: SetNull)
 
   @@unique([garnishmentId, periodId])
   @@index([periodId, userId])
