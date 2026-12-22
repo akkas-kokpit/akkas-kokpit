@@ -41,7 +41,9 @@ import { shipmentRouter } from "./routes/shipment.routes.js";
 import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 import { pushRouter } from "./routes/push.routes.js";
+import { payrollRouter } from "./routes/payroll.routes.js";
 import { isgRouter } from "./routes/isg.routes.js";
+import { isgTrackingRouter } from "./routes/isg-tracking.routes.js";
 
 export const app = express();
 
@@ -90,6 +92,9 @@ app.use("/api/sales-visits", salesVisitRouter);
 // İSG: uzman firmaları ve ziyaret takvimi
 app.use("/api/isg", isgRouter);
 
+// İSG Takip (personel eğitimleri, makineler, bakım ve kalibrasyon)
+app.use("/api/isg-tracking", isgTrackingRouter);
+
 // Teklifler
 app.use("/api/offers", offerRouter);
 
@@ -133,6 +138,9 @@ app.use("/api/trainings", trainingRouter);
 // Duyurular
 app.use("/api/announcements", announcementRouter);
 app.use("/api/chat", chatRouter);
+
+// Bordro hesaplama
+app.use("/api/payroll", payrollRouter);
 
 // Hata yönetimi her zaman en sonda
 app.use(errorHandler);

@@ -73,8 +73,8 @@ export function InboxView({
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
-  const [sound, setSound] = useState(true);
-  useEffect(() => setSound(soundEnabled()), []);
+  // Veri yüklendikten sonra (yalnız tarayıcıda) çizilir; tercih doğrudan okunur
+  const [sound, setSound] = useState(() => (typeof window === "undefined" ? true : soundEnabled()));
 
   const load = useCallback(() => {
     fetchReceivableInbox()
@@ -117,7 +117,7 @@ export function InboxView({
   };
 
   return (
-    <div className="grid h-[calc(100dvh-210px)] min-h-[480px] grid-cols-1 overflow-hidden rounded-xl border border-border bg-card md:grid-cols-[minmax(280px,360px)_1fr]">
+    <div className="grid h-[calc(100dvh-190px)] min-h-[520px] grid-cols-1 overflow-hidden rounded-xl border border-border bg-card md:grid-cols-[minmax(280px,360px)_1fr]">
       {/* Sol: sohbet listesi */}
       <aside className={cn("flex min-h-0 flex-col border-r border-border", selected && "hidden md:flex")}>
         <div className="flex flex-col gap-2 border-b border-border bg-muted/30 p-2.5">
@@ -243,6 +243,7 @@ export function InboxView({
         {selectedRow ? (
           <FirmPanel
             key={selectedRow.firmRef}
+            compact
             row={selectedRow}
             canManage={canManage}
             canSend={canSend}

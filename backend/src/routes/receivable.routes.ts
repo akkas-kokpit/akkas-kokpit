@@ -825,7 +825,8 @@ receivableRouter.post("/firm/reply", requirePermission("receivables:send"), asyn
     const text = typeof req.body?.text === "string" ? req.body.text : "";
     const firmRef = firmRefParam(req.body?.firmRef);
     await checkFirm(req, firmRef);
-    await sendManualReply(prisma, firmRef, text, req.user!.id);
+    const replyTo = typeof req.body?.replyTo === "string" ? req.body.replyTo.slice(0, 200) : null;
+    await sendManualReply(prisma, firmRef, text, req.user!.id, replyTo);
     await auditReceivable(
       req,
       AuditAction.CREATE,
@@ -865,6 +866,7 @@ receivableRouter.post("/firm/reply-media", requirePermission("receivables:send")
       { path: file.path, storedName: file.filename, originalName, size: file.size },
       caption,
       req.user!.id,
+      typeof req.body?.replyTo === "string" ? req.body.replyTo.slice(0, 200) : null,
     );
     await auditReceivable(
       req,
