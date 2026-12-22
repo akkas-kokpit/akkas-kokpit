@@ -4,8 +4,22 @@ const isZero = (value: string) => Number(value) === 0;
 
 export type Line = { label: string; value: string; minus?: boolean; strong?: boolean };
 
+const sum = (values: string[]) => values.reduce((total, value) => total + Number(value), 0);
+
 export function lines(detail: SlipDetail) {
   const { slip, adjustments } = detail;
+  const garnishments = detail.garnishments ?? [];
+  const grossEarnings = adjustments.filter((item) => item.kind === "GROSS_EARNING" && !isZero(item.amount));
+  const grossDeductions = adjustments.filter((item) => item.kind === "GROSS_DEDUCTION" && !isZero(item.amount));
+  const grossUps = adjustments.filter((item) => item.kind === "NET_GROSSUP_EARNING");
+  // Net girilen ek kazançların brüt karşılığı ve tutarı ücretten hesaplanan (gün/saat) fişler:
+  // bordrodaki ek kazanç toplamından listelenenler çıkınca kalan
+  const rest =
+    Number(slip.grossAdjustments) - sum(grossEarnings.map((item) => item.amount)) + sum(grossDeductions.map((item) => item.amount));
+  const restLabel = grossUps.length
+    ? `${grossUps.map((item) => item.title).join(", ")} (net ${formatAmount(sum(grossUps.map((item) => item.amount)).toFixed(2))}, brüt karşılığı)`
+    : "Diğer ek kazanç / kesinti";
+
   const earnings: Line[] = [
     { label: `Esas ücret (${slip.premiumDays} gün)`, value: slip.baseSalary },
     { label: "Fazla mesai 1 (%50)", value: slip.overtimePay },
@@ -14,9 +28,9 @@ export function lines(detail: SlipDetail) {
     { label: "İşverenin ödediği rapor", value: slip.employerSickPay },
     { label: "Hafta sonu mesaisi", value: slip.weekendPay },
     { label: "Resmi tatil mesaisi", value: slip.holidayPay },
-    ...adjustments
-      .filter((item) => item.kind === "GROSS_EARNING")
-      .map((item) => ({ label: item.title, value: item.amount })),
+    ...grossEarnings.map((item) => ({ label: item.title, value: item.amount })),
+    ...(Math.abs(rest) >= 0.005 ? [{ label: restLabel, value: Math.abs(rest).toFixed(2), minus: rest < 0 }] : []),
+    ...grossDeductions.map((item) => ({ label: `${item.title} (brütten)`, value: item.amount, minus: true })),
     { label: "Geç kalma kesintisi", value: slip.lateDeduction, minus: true },
   ].filter((line) => !isZero(line.value));
   earnings.push({ label: "Brüt kazanç", value: slip.grossEarnings, strong: true });
@@ -30,6 +44,10 @@ export function lines(detail: SlipDetail) {
     ...adjustments
       .filter((item) => item.kind === "NET_DEDUCTION")
       .map((item) => ({ label: item.title, value: item.amount })),
+    ...garnishments.map((item) => ({
+      label: `${item.type === "NAFAKA" ? "Nafaka" : "İcra"} (dosya ${item.fileNo})`,
+      value: item.amount,
+    })),
   ].filter((line) => !isZero(line.value));
 
   const netAdditions: Line[] = adjustments

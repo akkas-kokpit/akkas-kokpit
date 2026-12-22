@@ -313,6 +313,7 @@ model User {
   payrollSickReportsApproved PayrollSickReport[]           @relation("PayrollSickReportApprovedBy")
   payrollSickReportsClosed   PayrollSickReport[]           @relation("PayrollSickReportClosedBy")
   payrollSickReportsCreated  PayrollSickReport[]           @relation("PayrollSickReportCreatedBy")
+  payrollWorkplacesUpdated   PayrollWorkplace[]            @relation("PayrollWorkplaceUpdatedBy")
   // İSG: uzmanın firmaları ve ziyaret takvimi
   isgFirms          IsgFirm[]          @relation("IsgFirmExpert")
   isgFirmsCreated   IsgFirm[]          @relation("IsgFirmCreatedBy")
@@ -1135,7 +1136,8 @@ model GroupCompany {
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 
-  profiles PersonnelProfile[]
+  profiles         PersonnelProfile[]
+  payrollWorkplace PayrollWorkplace?
 }
 
 /// Unvan TR + EN birlikte (Excel'deki "Unvan" ve "Title")
@@ -4741,6 +4743,8 @@ model PayrollPeriod {
   calculatedAt DateTime?
   closedAt     DateTime?
   closedById   Int?
+  /// Maaş ödeme tarihi (bordroda ve ücret pusulasında yazar)
+  paymentDate  DateTime?           @db.Date
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
 
@@ -5160,6 +5164,26 @@ model PayrollSickReport {
 
   @@index([userId])
   @@index([status, startDate])
+}
+
+/// Bordroda yazan işveren / işyeri bilgileri. Grup şirketi başına bir kayıt;
+/// companyId boş olan kayıt, firması girilmemiş personel için kullanılır.
+model PayrollWorkplace {
+  id             Int      @id @default(autoincrement())
+  companyId      Int?     @unique
+  /// İşverenin ticari unvanı
+  tradeName      String?
+  /// SGK işyeri sicil numarası (26 hane)
+  sgkWorkplaceNo String?
+  taxOffice      String?
+  taxNumber      String?
+  address        String?
+  updatedById    Int?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  company   GroupCompany? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  updatedBy User?         @relation("PayrollWorkplaceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 }
 
 /// İşveren iletişim bilgileri (rapor sorgulamada SGK'ya bildirilen)
