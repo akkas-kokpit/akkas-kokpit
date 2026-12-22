@@ -125,7 +125,7 @@ export function SgkPeoplePanel({
   const activeWorkplaces = workplaces.filter((w) => w.isActive);
 
   return (
-    <SidePanel label="Personel SGK bilgileri" onClose={onClose} size="xl">
+    <SidePanel label="Personel SGK bilgileri" onClose={onClose}>
       <div className="flex flex-col gap-3 p-5">
         <div>
           <h2 className="text-lg font-semibold">Personel SGK bilgileri</h2>

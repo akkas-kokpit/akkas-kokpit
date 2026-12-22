@@ -71,7 +71,7 @@ export function SgkWorkplacesPanel({ onClose, onChanged }: { onClose: () => void
   }
 
   return (
-    <SidePanel label="SGK işyerleri" onClose={onClose} size="lg">
+    <SidePanel label="SGK işyerleri" onClose={onClose}>
       <div className="flex flex-col gap-4 p-5">
         <div>
           <h2 className="text-lg font-semibold">SGK işyerleri</h2>

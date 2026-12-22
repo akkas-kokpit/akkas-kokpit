@@ -448,7 +448,7 @@ function ReportPanel({
   }
 
   return (
-    <SidePanel label="İstirahat raporu" onClose={onClose} size="lg">
+    <SidePanel label="İstirahat raporu" onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4 p-5">
         <div>
           <h2 className="text-lg font-semibold">{report ? "İstirahat raporu" : "Rapor ekle"}</h2>
