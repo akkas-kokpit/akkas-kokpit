@@ -10,6 +10,9 @@ type SmallPerson = { id: number; firstName: string; lastName: string };
 export type WorkTaskProject = { id: number; key: string; name: string };
 
 /** Görev listesindeki satır */
+/** Görevin geldiği yazılım talebi: "TLP-2026-0147" */
+export type WorkTaskRequestLink = { id: number; number: string };
+
 export type WorkTaskListItem = {
   id: number;
   /** "G-12" */
@@ -20,6 +23,8 @@ export type WorkTaskListItem = {
   assignee: WorkTaskPerson;
   createdBy: WorkTaskPerson;
   project: WorkTaskProject | null;
+  /** Yazılım talebinden oluştuysa talep; kişi ve kapanış talepten yönetilir */
+  request: WorkTaskRequestLink | null;
   /** "2026-12-15" */
   dueDate: string | null;
   /** Açık ve son tarihi geçti */
@@ -108,6 +113,7 @@ export type WorkTaskBoardTask = {
   assigneeId: number;
   createdBy: SmallPerson;
   project: WorkTaskProject | null;
+  request: WorkTaskRequestLink | null;
   dueDate: string | null;
   isOverdue: boolean;
   createdAt: string;

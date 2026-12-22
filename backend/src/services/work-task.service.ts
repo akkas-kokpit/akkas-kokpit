@@ -13,10 +13,12 @@ import type {
   WorkTaskDetail,
   WorkTaskListItem,
   WorkTaskOptionsResponse,
+  WorkTaskRequestLink,
   WorkTasksResponse,
 } from "../types/work-task.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { fromDateOnly, todayInIstanbul, toDateOnly } from "../utils/istanbul-date.js";
+import { requestNumber } from "../utils/request-sla.js";
 import {
   cleanFileName,
   isInlineViewable,
@@ -36,8 +38,27 @@ import type { WorkTaskNotifier } from "./work-task-notifications.js";
 /** Bir göreve eklenebilecek en fazla dosya */
 export const WORK_TASK_ATTACHMENT_MAX = 10;
 
+/** Talep yöneticisi: talepleri herkese yönlendirir */
+const REQUESTS_MANAGE: Permission = "requests:manage";
+
+/** Talebi başka kişiye yönlendirir (Yazılım Talepleri servisi) */
+export type RequestReassigner = (
+  viewer: WorkTaskViewer,
+  requestId: number,
+  assigneeId: number,
+) => Promise<unknown>;
+
 /** "Bütün görevleri yönet": herkese görev atar, bütün görevleri ve raporları görür */
 export const WORK_TASKS_MANAGE_ALL: Permission = "tasks:manage-all";
+
+/** Görev Raporları sayfası: panoda kendi işleri */
+export const TASK_REPORTS_OWN: Permission = "task-reports:view";
+
+/**
+ * Görev Raporları: ekibinin işleri. Yönetici yönettiği ekipleri görür ve aktarır;
+ * yönetici olmayan üyesi olduğu ekipleri salt okunur görür.
+ */
+export const TASK_REPORTS_TEAM: Permission = "task-reports:team";
 
 /** İsteği yapan kişi: id ve izinleri (oturumdan), IP adresi (denetim kaydı için) */
 export type WorkTaskViewer = { id: number; permissions: readonly Permission[]; ip?: string | null };
@@ -90,11 +111,44 @@ export class WorkTaskService {
   constructor(
     private readonly repository: WorkTaskRepository,
     private readonly notifier: WorkTaskNotifier,
+    /**
+     * Talepten gelen görev başka kişiye aktarılınca talebi o kişiye yönlendirir
+     * (talebin kuralları, e-postası ve geçmişiyle; görev talepten eşlenir).
+     */
+    private readonly reassignRequest?: RequestReassigner,
   ) {}
 
   /* ================================================================
    * Kapsam
    * ================================================================ */
+
+  /**
+   * Görme kapsamı (Görev Raporları ve salt okunur görev):
+   * - "Bütün görevleri yönet": herkes
+   * - "ekibinin işleri": yönettiği ve üyesi olduğu ekipler
+   * - "kendi işleri" (sayfa izni): kendisi
+   * Görev atama ve düzenleme kapsamı (scopeOf) yalnızca yönettiği ekiplerdir.
+   */
+  async viewScopeOf(viewer: WorkTaskViewer): Promise<WorkTaskScope> {
+    const scope = await this.scopeOf(viewer);
+    if (scope.kind === "all") return scope;
+
+    const seesTeams = viewer.permissions.includes(TASK_REPORTS_TEAM);
+    const memberTeams = seesTeams ? await this.repository.findMemberTeams(viewer.id) : [];
+    const teams = seesTeams ? [...scope.teams] : [];
+    for (const team of memberTeams) {
+      if (!teams.some((item) => item.id === team.id)) {
+        teams.push({ id: team.id, name: team.name, memberIds: team.members.map((member) => member.userId) });
+      }
+    }
+    teams.sort((a, b) => a.name.localeCompare(b.name, "tr"));
+
+    const memberIds = new Set(teams.flatMap((team) => team.memberIds));
+    // Yalnız "kendi işleri": kendi sütunu (ekip görende eskisi gibi yalnız ekipler)
+    if (!seesTeams && viewer.permissions.includes(TASK_REPORTS_OWN)) memberIds.add(viewer.id);
+
+    return { kind: "managed", memberIds, teams };
+  }
 
   canManageAll(viewer: WorkTaskViewer): boolean {
     return viewer.permissions.includes(WORK_TASKS_MANAGE_ALL);
@@ -132,17 +186,40 @@ export class WorkTaskService {
     return task.createdById === viewer.id || this.covers(scope, task.assigneeId);
   }
 
+  /**
+   * Talepten gelen görevi aktarabilir mi: talebi yönlendirebilen kişi
+   * (talep yöneticisi ya da talebin şu anki sahibi).
+   */
+  canReassignRequest(viewer: WorkTaskViewer, currentAssigneeId: number): boolean {
+    return (
+      this.reassignRequest !== undefined &&
+      (viewer.permissions.includes(REQUESTS_MANAGE) || currentAssigneeId === viewer.id)
+    );
+  }
+
   /** Kişiye görev atanabilir/aktarılabilir mi (izleyenin kapsamında mı) */
   canAssignTo(scope: WorkTaskScope, userId: number): boolean {
     return this.covers(scope, userId);
   }
 
-  private rightsFor(viewer: WorkTaskViewer, scope: WorkTaskScope, task: WorkTaskAccessRow): Rights {
+  private rightsFor(
+    viewer: WorkTaskViewer,
+    scope: WorkTaskScope,
+    task: WorkTaskAccessRow,
+    viewScope?: WorkTaskScope,
+  ): Rights {
     const isAssignee = task.assigneeId === viewer.id;
     const canEdit = this.canEditTask(viewer, scope, task);
-    const canView = isAssignee || canEdit;
+    const canWork = isAssignee || canEdit;
+    // Görev raporu izniyle aynı ekipteki görevleri salt okunur görür
+    const canView =
+      canWork ||
+      (viewScope !== undefined &&
+        viewer.permissions.includes("task-reports:view") &&
+        this.covers(viewScope, task.assigneeId));
 
-    return { canView, canEdit, canWork: canView && (isAssignee || canEdit) };
+    // Talepten gelen görevin bilgileri ve kişisi talepten yönetilir; durumu çalışılabilir
+    return { canView, canEdit: canEdit && task.requestId === null, canWork };
   }
 
   /* ================================================================
@@ -204,8 +281,7 @@ export class WorkTaskService {
   }
 
   async getTask(viewer: WorkTaskViewer, taskId: number, markSeen = false): Promise<WorkTaskDetail> {
-    const { task, scope } = await this.access(viewer, taskId);
-    const rights = this.rightsFor(viewer, scope, task);
+    const { rights } = await this.access(viewer, taskId);
 
     if (markSeen) await this.repository.markSeen(taskId, viewer.id);
 
@@ -285,6 +361,7 @@ export class WorkTaskService {
     const { task, scope } = await this.access(viewer, taskId);
     const rights = this.rightsFor(viewer, scope, task);
 
+    if (task.requestId !== null) return this.moveRequestTask(viewer, scope, task, input);
     if (!rights.canEdit) {
       throw this.forbidden("Görevin bilgilerini yalnızca görevi atayan taraf değiştirebilir.");
     }
@@ -359,6 +436,8 @@ export class WorkTaskService {
 
     if (!rights.canWork) throw this.forbidden("Bu görevin durumunu değiştiremezsiniz.");
     if (status === task.status) return this.getTask(viewer, taskId);
+    // Talepten gelen görevde de bütün durumlar seçilir; talebin durumu değişmez
+    // (talep, Yazılım Talepleri ekranından ayrıca çözülür ya da reddedilir)
 
     await this.repository.update(
       taskId,
@@ -382,6 +461,7 @@ export class WorkTaskService {
 
   async remove(viewer: WorkTaskViewer, taskId: number): Promise<void> {
     const { task, scope } = await this.access(viewer, taskId);
+    if (task.requestId !== null) throw this.fromRequest();
     if (!this.rightsFor(viewer, scope, task).canEdit) {
       throw this.forbidden("Görevi yalnızca görevi atayan taraf silebilir.");
     }
@@ -400,7 +480,8 @@ export class WorkTaskService {
   /* ---------------- Yorumlar ---------------- */
 
   async addComment(viewer: WorkTaskViewer, taskId: number, body: string): Promise<WorkTaskDetail> {
-    const { task } = await this.access(viewer, taskId);
+    const { task, rights } = await this.access(viewer, taskId);
+    this.ensureWork(rights);
     await this.repository.addComment(taskId, viewer.id, body);
     // Yorumun metni kayda yazılmaz; görevin kendisinde durur
     await this.audit(viewer, "CREATE", taskId, `${workTaskCode(taskId)} · ${task.title} görevine yorum yazıldı.`, "Yorumlar");
@@ -432,7 +513,8 @@ export class WorkTaskService {
     let audit: { title: string; fileName: string };
 
     try {
-      const { task } = await this.access(viewer, taskId);
+      const { task, rights } = await this.access(viewer, taskId);
+      this.ensureWork(rights);
 
       if ((await this.repository.countAttachments(taskId)) >= WORK_TASK_ATTACHMENT_MAX) {
         throw this.invalid(`Bir göreve en fazla ${WORK_TASK_ATTACHMENT_MAX} dosya eklenebilir.`);
@@ -539,9 +621,18 @@ export class WorkTaskService {
     if (!task) throw this.taskNotFound();
 
     const scope = await this.scopeOf(viewer);
-    if (!this.rightsFor(viewer, scope, task).canView) throw this.taskNotFound();
+    let rights = this.rightsFor(viewer, scope, task);
+    if (!rights.canView && viewer.permissions.includes("task-reports:view")) {
+      rights = this.rightsFor(viewer, scope, task, await this.viewScopeOf(viewer));
+    }
+    if (!rights.canView) throw this.taskNotFound();
 
-    return { task, scope };
+    return { task, scope, rights };
+  }
+
+  /** Yorum ve dosya: atanan kişi ve atayan taraf (salt okunur görenler değil) */
+  private ensureWork(rights: Rights): void {
+    if (!rights.canWork) throw this.forbidden("Bu görevi yalnızca görüntüleme yetkiniz var.");
   }
 
   /**
@@ -598,6 +689,7 @@ export class WorkTaskService {
       assignee: toPerson(row.assignee),
       createdBy: toPerson(row.createdBy),
       project: row.project,
+      request: requestLink(row.request),
       dueDate,
       isOverdue: open && dueDate !== null && dueDate < today,
       commentCount: row._count.comments,
@@ -611,6 +703,44 @@ export class WorkTaskService {
         open &&
         isUnseen(viewer.id, row.lastActivityAt, row.lastActivityById, row.views[0]?.seenAt),
     };
+  }
+
+  /**
+   * Talepten gelen görev: yalnızca kişi değişir (panoda sürükleme) ve talep o
+   * kişiye yönlendirilir; görev talepten eşlenir. Diğer bilgiler talepten değişir.
+   */
+  private async moveRequestTask(
+    viewer: WorkTaskViewer,
+    scope: WorkTaskScope,
+    task: WorkTaskAccessRow,
+    input: UpdateInput,
+  ): Promise<WorkTaskDetail> {
+    const { assigneeId, ...others } = input;
+    if (assigneeId === undefined || Object.values(others).some((value) => value !== undefined)) {
+      throw this.fromRequest();
+    }
+    if (assigneeId === task.assigneeId) return this.getTask(viewer, task.id);
+    if (!this.canEditTask(viewer, scope, task)) {
+      throw this.forbidden("Görevi yalnızca görevi atayan taraf aktarabilir.");
+    }
+    if (!this.reassignRequest || !this.canReassignRequest(viewer, task.assigneeId)) {
+      throw this.forbidden("Bu görev bir yazılım talebinden geliyor; talebi yönlendirme yetkiniz yok.");
+    }
+    if (!OPEN_WORK_TASK_STATUSES.includes(task.status)) {
+      throw this.invalid("Kapanmış görev başkasına aktarılamaz.");
+    }
+    await this.ensureAssignable(scope, assigneeId);
+
+    // Talep servisi kendi kurallarını uygular, e-postasını gönderir ve görevi eşler
+    await this.reassignRequest(viewer, task.requestId!, assigneeId);
+
+    return this.getTask(viewer, task.id);
+  }
+
+  private fromRequest(): AppError {
+    return this.invalid(
+      "Bu görev bir yazılım talebinden geliyor. Kişisi ve bilgileri talep ekranından değişir.",
+    );
   }
 
   private taskNotFound(): AppError {
@@ -658,8 +788,10 @@ function auditDate(value: string | null | undefined): string {
 }
 
 /** Hareket geçmişi olayının denetim kaydındaki karşılığı */
-function describeEvent(event: WorkTaskEventInput): string {
+export function describeEvent(event: WorkTaskEventInput): string {
   switch (event.type) {
+    case "STATUS_CHANGED":
+      return `Durum (${AUDIT_STATUS_LABELS[event.fromValue as TaskStatus]} → ${AUDIT_STATUS_LABELS[event.toValue as TaskStatus]})`;
     case "TITLE_CHANGED":
       return `Başlık (${event.fromValue} → ${event.toValue})`;
     case "DESCRIPTION_CHANGED":
@@ -673,4 +805,11 @@ function describeEvent(event: WorkTaskEventInput): string {
     default:
       return event.type;
   }
+}
+
+/** Görevin bağlı olduğu talep: numarasıyla */
+export function requestLink(
+  request: { id: number; createdAt: Date } | null,
+): WorkTaskRequestLink | null {
+  return request ? { id: request.id, number: requestNumber(request.id, request.createdAt) } : null;
 }

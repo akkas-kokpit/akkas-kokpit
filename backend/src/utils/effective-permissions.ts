@@ -110,8 +110,8 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
   const adminRole = user.roleAssignments.find((item) => item.role.isSystem);
   if (adminRole) {
     // Admin'in izinleri de kutularla belirlenir; "Yetkilendirme" her zaman açık.
-    return adminEffectivePermissions(
-      adminRole.role.permissions.map((item) => item.permission),
+    return withImpliedPermissions(
+      adminEffectivePermissions(adminRole.role.permissions.map((item) => item.permission)),
     );
   }
 
@@ -153,6 +153,21 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
   }
 
   // Listede olmayan (eski / yanlış yazılmış) değerler yok sayılır
+  return withImpliedPermissions(PERMISSIONS.filter((permission) => granted.has(permission)));
+}
+
+/**
+ * Başka bir izni de açan izinler: Görev Raporları'nda "ekibinin işleri" ve
+ * "Bütün görevleri yönet" sayfayı da açar (sayfa izni = "kendi işleri").
+ */
+const IMPLIED_PERMISSIONS: readonly { when: Permission; add: Permission }[] = [
+  { when: "task-reports:team", add: "task-reports:view" },
+  { when: "tasks:manage-all", add: "task-reports:view" },
+];
+
+function withImpliedPermissions(permissions: Permission[]): Permission[] {
+  const granted = new Set(permissions);
+  for (const rule of IMPLIED_PERMISSIONS) if (granted.has(rule.when)) granted.add(rule.add);
   return PERMISSIONS.filter((permission) => granted.has(permission));
 }
 
