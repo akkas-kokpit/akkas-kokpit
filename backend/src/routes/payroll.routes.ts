@@ -24,6 +24,7 @@ import {
   garnishmentCreateSchema,
   garnishmentDeleteSchema,
   garnishmentListSchema,
+  garnishmentPaymentSchema,
   garnishmentUpdateSchema,
   adjustmentTypeSchema,
   adjustmentTypeUpdateSchema,
@@ -61,6 +62,11 @@ import {
   viziteWorkplaceQuerySchema,
   viziteWorkplaceSchema,
 } from "../schemas/payroll.schema.js";
+import {
+  createGarnishmentPaymentList,
+  getGarnishmentPayments,
+  type GarnishmentPaymentInput,
+} from "../services/payroll/payroll-garnishment-payment.service.js";
 import {
   approveWithVizite,
   closeWithVizite,
@@ -467,6 +473,16 @@ payrollRouter.delete("/fis-turleri/:id", manage, validate(idParamSchema), handle
 ));
 
 // Personel İcra/Nafaka Takibi (DİA PER1090)
+// İcra/nafaka ödeme listesi ("/icra/:id"den önce)
+payrollRouter.get("/icra/payments", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return getGarnishmentPayments(year, month);
+}));
+
+payrollRouter.post("/icra/payments", manage, validate(garnishmentPaymentSchema), handle((req) =>
+  createGarnishmentPaymentList(req.body as GarnishmentPaymentInput, req.user!.id),
+));
+
 payrollRouter.get("/icra", manage, validate(garnishmentListSchema), handle((req) =>
   listGarnishments((req.query.status as "active" | "closed" | "all" | undefined) ?? "active"),
 ));

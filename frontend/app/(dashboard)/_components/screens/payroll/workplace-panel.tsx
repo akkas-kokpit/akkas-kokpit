@@ -11,13 +11,12 @@ import { errorText, FormField, Notice, selectClass } from "./payroll-shared";
 
 const DEFAULT_LABEL = "Firması girilmemiş personel";
 
-/** Bordroda zorunlu işveren bilgilerinden eksik olanlar */
+/** Firma kaydında eksik olanlar (İşyeri bilgileri) */
 export function missingEmployerFields(info: Partial<WorkplaceInfo> | null | undefined) {
   const missing: string[] = [];
   if (!info?.tradeName) missing.push("ticari unvan");
-  if (!info?.sgkWorkplaceNo) missing.push("SGK işyeri sicil no");
   if (!info?.taxOffice || !info?.taxNumber) missing.push("vergi dairesi / no");
-  if (!info?.address) missing.push("işyeri adresi");
+  if (!info?.address) missing.push("adres");
   return missing;
 }
 
@@ -27,10 +26,17 @@ export function bordroGaps(details: SlipDetail[]) {
   const employers = new Map<string, string[]>();
   for (const detail of details) {
     const name = detail.employer?.tradeName ?? detail.employer?.companyName ?? "İşveren";
-    const missing = missingEmployerFields(detail.employer);
+    // Adres SGK işyerinden de gelebilir; burada yalnız firmaya ait olanlar sorulur
+    const missing = missingEmployerFields(detail.employer).filter((item) => item !== "adres" || !detail.employer?.address);
     if (missing.length) employers.set(name, missing);
   }
-  for (const [name, missing] of employers) parts.push(`${name}: ${missing.join(", ")} (İşyeri bilgileri).`);
+  for (const [name, missing] of employers) parts.push(`${name}: ${missing.join(", ")} (Bordrolama › İşyeri bilgileri).`);
+  const noSgk = details.filter((d) => !d.employer?.sgkWorkplaceNo).length;
+  if (noSgk) {
+    parts.push(
+      `${noSgk} kişinin SGK işyeri (şubesi) belli değil; SGK işyeri sicil no boş kaldı (E-Bildirge Hazırlama › İşyerleri ve Personel SGK Bilgileri).`,
+    );
+  }
   if (details.some((d) => !d.period.paymentDate)) parts.push("Maaş ödeme tarihi girilmedi.");
   const noTc = details.filter((d) => !d.identity?.tcNo).length;
   if (noTc) parts.push(`${noTc} kişinin TC kimlik no'su Kişi Kartı'nda yok.`);
@@ -80,10 +86,11 @@ export function WorkplacePanel({ onClose, onSaved }: { onClose: () => void; onSa
   function pickInfo(row: Workplace): WorkplaceInfo {
     return {
       tradeName: row.tradeName,
-      sgkWorkplaceNo: formatSgkWorkplaceNo(row.sgkWorkplaceNo) || null,
       taxOffice: row.taxOffice,
       taxNumber: row.taxNumber,
       address: row.address,
+      bankName: row.bankName ?? null,
+      bankIban: row.bankIban ?? null,
     };
   }
 
@@ -135,6 +142,7 @@ export function WorkplacePanel({ onClose, onSaved }: { onClose: () => void; onSa
         <h2 className="text-lg font-semibold">İşyeri Bilgileri</h2>
         <p className="text-sm text-muted-foreground">
           Bordroda ve ücret pusulasında işveren olarak yazar. Personelin Kişi Kartı&apos;ndaki firması hangisiyse o firmanın bilgileri kullanılır.
+          SGK işyeri sicil no ve şube adresi şubeye göre verildiği için burada değil, E-Bildirge Hazırlama › İşyerleri&apos;nde tutulur.
         </p>
         {list === null && !error ? (
           <p className="text-sm text-muted-foreground">Yükleniyor…</p>
@@ -154,12 +162,17 @@ export function WorkplacePanel({ onClose, onSaved }: { onClose: () => void; onSa
                 </select>
               </FormField>
               {field("tradeName", "İşverenin ticari unvanı", "Ticaret sicilindeki tam unvan", "Akkaş … Ltd. Şti.")}
-              {field("sgkWorkplaceNo", "SGK işyeri sicil no", "26 hane; boşluklu yazabilirsiniz")}
               <div className="grid grid-cols-2 gap-3">
                 {field("taxOffice", "Vergi dairesi")}
                 {field("taxNumber", "Vergi no", "10 hane")}
               </div>
-              {field("address", "İşyeri adresi")}
+              {field("address", "Firma adresi", "Şubenin SGK adresi girilmişse bordroda o yazar")}
+              <h3 className="mt-2 text-sm font-semibold">Maaş ödeme hesabı</h3>
+              <p className="-mt-2 text-xs text-muted-foreground">Banka ödeme listesinin başlığında yazar.</p>
+              <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
+                {field("bankName", "Banka", undefined, "Ör. Ziraat Bankası")}
+                {field("bankIban", "Firma hesabı IBAN", "TR ile başlayan 26 karakter")}
+              </div>
               {current && current.companyId !== null && !current.tradeName && (
                 <p className="text-xs text-muted-foreground">Unvan girilmezse bordroda firma adı ({current.companyName}) yazar.</p>
               )}
