@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Save, X } from "lucide-react";
+import { Download, Factory, FileSpreadsheet, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,35 +12,25 @@ import {
   formatAmount,
   MONTH_NAMES,
   type BankExportResult,
-  type BankFormat,
   type BankScreen,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
-
-/** Şirket hesap bilgileri her seferinde yazılmasın diye tarayıcıda hatırlanır (gizli bilgi değil) */
-const COMPANY_KEY = "kokpit.payroll.bank.company";
-
-type Company = { bankCode: string; branchCode: string; accountNumber: string; accountSuffix: string };
-
-function loadCompany(): Company {
-  try {
-    const raw = window.localStorage.getItem(COMPANY_KEY);
-    if (raw) return { bankCode: "", branchCode: "", accountNumber: "", accountSuffix: "", ...(JSON.parse(raw) as Partial<Company>) };
-  } catch {
-    // depolama kapalı
-  }
-  return { bankCode: "", branchCode: "", accountNumber: "", accountSuffix: "" };
-}
+import { WorkplacePanel } from "./workplace-panel";
 
 const today = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 };
 
-/** "TR330006100519786457841326" → "TR33 0006 …  1326" (ekranda; dosyada tam hali) */
+const trDay = (iso: string) => iso.split("-").reverse().join(".");
+
+/** "TR330006100519786457841326" → "TR33 0006 •••• … 1326" (ekranda; dosyada tam hali) */
 const maskIban = (iban: string) => `${iban.slice(0, 4)} ${iban.slice(4, 8)} •••• •••• •••• ${iban.slice(-4)}`;
+
+/** "TR330006100519786457841326" → "TR33 0006 1005 1978 6457 8413 26" */
+const groupIban = (iban: string) => iban.replace(/(.{4})/g, "$1 ").trim();
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -60,55 +50,87 @@ function download(name: string, blob: Blob) {
   URL.revokeObjectURL(url);
 }
 
+/** Bankaya gidecek tek liste: başlıkta ödeyen hesap, kişi başına IBAN ve tutar, altta toplam */
 async function downloadResult(result: BankExportResult) {
-  if (result.format === "TXT" && result.content !== null) {
-    download(result.fileName, new Blob([result.content], { type: "text/plain;charset=utf-8" }));
-    return;
-  }
-  // Excel: TCKN ve IBAN metin olarak (Excel sayıya çevirip bozmasın)
   const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet("Maaş Ödeme", { views: [{ state: "frozen", ySplit: 1 }] });
-  sheet.columns = [
-    { header: "Sıra", width: 6 },
-    { header: "Sicil No", width: 11 },
-    { header: "Adı Soyadı", width: 28 },
-    { header: "TCKN", width: 14 },
-    { header: "IBAN", width: 32 },
-    { header: "Tutar", width: 14 },
-    { header: "Ödeme Tarihi", width: 13 },
-    { header: "Açıklama", width: 22 },
+  workbook.creator = "Akkaş Kokpit";
+  const sheet = workbook.addWorksheet("Ödeme Listesi");
+  sheet.columns = [{ width: 6 }, { width: 11 }, { width: 30 }, { width: 34 }, { width: 16 }, { width: 24 }];
+
+  const info: Array<[string, string]> = [
+    ["Ödeyen firma", result.payer.companyName ?? "—"],
+    ["Banka / hesap IBAN", `${result.payer.bankName ?? "—"} / ${result.payer.bankIban ? groupIban(result.payer.bankIban) : "—"}`],
+    ["Ödeme tarihi", trDay(result.paymentDate)],
+    ["Açıklama", result.description],
   ];
-  sheet.getRow(1).font = { bold: true };
-  const paymentDate = result.paymentDate.split("-").reverse().join(".");
-  result.rows.forEach((row, index) => {
-    sheet.addRow([index + 1, row.sicilNo, row.name, row.tcNo ?? "", row.iban, Number(row.amount), paymentDate, result.description]);
+  sheet.getCell("A1").value = "BANKA MAAŞ ÖDEME LİSTESİ";
+  sheet.getCell("A1").font = { bold: true, size: 13 };
+  info.forEach(([label, value], i) => {
+    const row = sheet.getRow(i + 2);
+    row.getCell(1).value = `${label}: ${value}`;
+    sheet.mergeCells(i + 2, 1, i + 2, 6);
   });
-  const total = sheet.addRow(["", "", "Toplam", "", "", Number(result.total), "", ""]);
+
+  const headRow = 7;
+  const head = sheet.getRow(headRow);
+  ["Sıra", "Sicil No", "Adı Soyadı", "IBAN", "Tutar (TL)", "Açıklama"].forEach((label, i) => {
+    const cell = head.getCell(i + 1);
+    cell.value = label;
+    cell.font = { bold: true };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE9E9E9" } };
+  });
+  result.rows.forEach((row, index) => {
+    const line = sheet.getRow(headRow + 1 + index);
+    line.values = [index + 1, row.sicilNo, row.name, row.iban, Number(row.amount), result.description];
+  });
+  const first = headRow + 1;
+  const last = headRow + result.rows.length;
+  const total = sheet.getRow(last + 1);
+  total.getCell(3).value = `TOPLAM (${result.count} kişi)`;
+  total.getCell(5).value = { formula: `SUM(E${first}:E${last})`, result: Number(result.total) };
   total.font = { bold: true };
+
+  const thin = { style: "thin" as const, color: { argb: "FF888888" } };
+  for (let r = headRow; r <= last + 1; r += 1) {
+    for (let c = 1; c <= 6; c += 1) sheet.getRow(r).getCell(c).border = { top: thin, left: thin, bottom: thin, right: thin };
+  }
+  sheet.getColumn(2).numFmt = "@";
   sheet.getColumn(4).numFmt = "@";
-  sheet.getColumn(5).numFmt = "@";
-  sheet.getColumn(6).numFmt = "#,##0.00";
+  sheet.getColumn(5).numFmt = "#,##0.00";
+
+  const sign = sheet.getRow(last + 4);
+  sign.getCell(2).value = "Hazırlayan";
+  sign.getCell(5).value = "Onaylayan (yetkili imza)";
+  sign.font = { bold: true };
+
+  sheet.views = [{ state: "frozen", ySplit: headRow }];
+  sheet.pageSetup = { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: `${headRow}:${headRow}` };
+
   const buffer = await workbook.xlsx.writeBuffer();
   download(result.fileName, new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
 }
 
-/** Banka Maaş Ödeme Listesi (DİA): ayın bordrolarından bankaya yüklenecek dosya */
+/** Banka Maaş Ödeme Listesi: ayın bordrolarından bankaya gönderilecek tek liste */
 export function BankaMaasScreen() {
   const router = useRouter();
   const { year, month, setPeriod } = usePayrollPeriod();
   const [screen, setScreen] = useState<BankScreen | null>(null);
-  const [branch, setBranch] = useState("");
-  const [paymentDate, setPaymentDate] = useState(today);
-  const [company, setCompany] = useState<Company>({ bankCode: "", branchCode: "", accountNumber: "", accountSuffix: "" });
-  const [format, setFormat] = useState<BankFormat>("EXCEL");
+  const [companyKey, setCompanyKey] = useState("all");
+  const [paymentDate, setPaymentDate] = useState("");
+  const [description, setDescription] = useState("");
   const [result, setResult] = useState<BankExportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [workplaceOpen, setWorkplaceOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setScreen(await fetchBankScreen(year, month));
+      const data = await fetchBankScreen(year, month);
+      setScreen(data);
+      setPaymentDate((current) => current || data.paymentDate || today());
+      setDescription((current) => current || data.defaultDescription);
+      setCompanyKey((current) => (data.companies.some((item) => item.key === current) ? current : (data.companies[0]?.key ?? "all")));
       setError(null);
     } catch (err) {
       setError(errorText(err, "Bilgiler alınamadı."));
@@ -116,43 +138,34 @@ export function BankaMaasScreen() {
   }, [year, month]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCompany(loadCompany());
-  }, []);
-
-  useEffect(() => {
+    // Ay değişince tarih ve açıklama o ayınkinden başlasın
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setResult(null);
+    setPaymentDate("");
+    setDescription("");
     void load();
   }, [load]);
 
-  const setC = (key: keyof Company) => (value: string) => setCompany((current) => ({ ...current, [key]: value }));
+  const company = useMemo(() => screen?.companies.find((item) => item.key === companyKey) ?? null, [screen, companyKey]);
+  const payerMissing = company ? !company.payer.bankIban || !company.payer.companyName : false;
 
   async function create() {
+    if (!company) return;
     if (!paymentDate) return setError("Ödeme tarihini seçin.");
-    const exported = screen?.exportedCount ?? 0;
-    if (exported > 0 && !window.confirm(`${MONTH_NAMES[month - 1]} ${year} için ${exported} kişi daha önce bir dosyaya aktarıldı. Yeni dosya oluşturulsun mu? Bankaya iki kez yüklemediğinizden emin olun.`)) {
+    if (!description.trim()) return setError("Açıklama girin (ör. ARALIK 2026 MAAS).");
+    if (
+      company.exportedCount > 0 &&
+      !window.confirm(
+        `${MONTH_NAMES[month - 1]} ${year} için ${company.exportedCount} kişi daha önce bir listeye alındı. Yeni liste oluşturulsun mu? Bankaya iki kez göndermediğinizden emin olun.`,
+      )
+    ) {
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      try {
-        window.localStorage.setItem(COMPANY_KEY, JSON.stringify(company));
-      } catch {
-        // depolama kapalı
-      }
-      const created = await createBankExport({
-        year,
-        month,
-        branch: branch || null,
-        paymentDate,
-        bankCode: company.bankCode.trim() || null,
-        branchCode: company.branchCode.trim() || null,
-        accountNumber: company.accountNumber.trim() || null,
-        accountSuffix: company.accountSuffix.trim() || null,
-        format,
-      });
+      const key = company.key === "all" || company.key === "none" ? company.key : Number(company.key);
+      const created = await createBankExport({ year, month, company: key, paymentDate, description: description.trim() });
       setResult(created);
       await downloadResult(created);
       await load();
@@ -166,59 +179,74 @@ export function BankaMaasScreen() {
   return (
     <div className="flex min-h-full flex-1 flex-col gap-3">
       <PayrollHeader
-        title="Banka Maaş Ödeme Listesi" description="Seçilen ayın bordrolarından bankaya yüklenecek maaş ödeme dosyasını oluşturur."
+        title="Banka Maaş Ödeme Listesi"
+        description="Ayın bordrolarından bankaya gönderilecek ödeme listesini (Excel) oluşturur: ad soyad, IBAN, tutar, açıklama."
       />
 
       {error && <Notice tone="error">{error}</Notice>}
 
-      <div className="flex items-center gap-2 text-sm">
-        Firma
-        <span className="flex h-8 min-w-56 items-center rounded-lg border border-input bg-card px-2.5">GENEL</span>
-      </div>
-
       <section className="max-w-3xl rounded-2xl border border-border bg-card p-4">
-        <h2 className="mb-3 text-sm font-semibold">Banka Maaş Ödeme Bilgileri</h2>
-        <fieldset disabled={busy} className="grid gap-2 sm:grid-cols-2">
-          <Row label="Düzenleme Ayı">
+        <h2 className="mb-3 text-sm font-semibold">Ödeme Bilgileri</h2>
+        <fieldset disabled={busy} className="grid gap-2">
+          <Row label="Dönem">
             <select className={selectClass} value={month} onChange={(e) => setPeriod(year, Number(e.target.value))}>
-              {MONTH_NAMES.map((name, index) => <option key={name} value={index + 1}>{name}-{year}</option>)}
+              {MONTH_NAMES.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
             </select>
             <select className={cn(selectClass, "w-24")} value={year} onChange={(e) => setPeriod(Number(e.target.value), month)} aria-label="Yıl">
               {[year - 1, year, year + 1].map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
           </Row>
-          <Row label="Personel Şubesi">
-            <select className={selectClass} value={branch} onChange={(e) => setBranch(e.target.value)}>
-              <option value="">Tüm şubeler</option>
-              {screen?.branches.map((name) => <option key={name} value={name}>{name}</option>)}
+          <Row label="Firma">
+            <select className={selectClass} value={companyKey} onChange={(e) => setCompanyKey(e.target.value)}>
+              {screen?.companies.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label} · {item.slipCount} kişi
+                </option>
+              ))}
             </select>
           </Row>
-          <Row label="Ödeme Tarihi">
-            <Input type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} className="h-8" />
+          <Row label="Ödeme tarihi">
+            <Input type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} className="h-8 w-44" />
+            <span className="text-xs text-muted-foreground">Bordro ve pusulada da bu tarih yazar.</span>
           </Row>
-          <span />
-          <Row label="Banka Kodu"><Input value={company.bankCode} maxLength={30} onChange={(e) => setC("bankCode")(e.target.value)} className="h-8" /></Row>
-          <Row label="Şube Kodu"><Input value={company.branchCode} maxLength={30} onChange={(e) => setC("branchCode")(e.target.value)} className="h-8" /></Row>
-          <Row label="Hesap Numarası"><Input value={company.accountNumber} maxLength={30} onChange={(e) => setC("accountNumber")(e.target.value)} className="h-8" /></Row>
-          <Row label="Hesap Numarası Eki"><Input value={company.accountSuffix} maxLength={30} onChange={(e) => setC("accountSuffix")(e.target.value)} className="h-8" /></Row>
-          <div className="sm:col-span-2">
-            <Row label="İşlem">
-              <select className={selectClass} value={format} onChange={(e) => setFormat(e.target.value as BankFormat)}>
-                {screen?.formats.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-              </select>
-            </Row>
-          </div>
+          <Row label="Açıklama">
+            <Input value={description} maxLength={50} onChange={(e) => setDescription(e.target.value)} className="h-8" />
+          </Row>
         </fieldset>
-        {screen && (
-          <p className="mt-3 text-xs text-muted-foreground">
-            {MONTH_NAMES[month - 1]} {year}: {screen.slipCount} bordro, ödenecek toplam {formatAmount(screen.total)} TL.
-            {screen.exportedCount > 0 && (
-              <span className="text-amber-700 dark:text-amber-300"> {screen.exportedCount} kişi daha önce dosyaya aktarıldı.</span>
-            )}
-            {screen.slipCount === 0 && " Önce Personel Puantaj Listesi'nden fişleri oluşturup hesaplayın."}
+
+        {company && (
+          <div className="mt-3 grid gap-1 rounded-xl border border-border bg-muted/40 px-3 py-2 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">Ödeyen hesap</span>
+              <Button variant="ghost" size="sm" onClick={() => setWorkplaceOpen(true)}>
+                <Factory aria-hidden />
+                İşyeri bilgileri
+              </Button>
+            </div>
+            <div>{company.payer.companyName ?? "Firma unvanı girilmedi"}</div>
+            <div className="font-mono text-xs">
+              {company.payer.bankName ?? "Banka girilmedi"} · {company.payer.bankIban ? groupIban(company.payer.bankIban) : "IBAN girilmedi"}
+            </div>
+          </div>
+        )}
+        {payerMissing && (
+          <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+            Firmanın banka hesabı girilmemiş. Liste yine oluşur ama başlıkta ödeyen hesap boş kalır; İşyeri bilgileri&apos;nden ekleyin.
           </p>
         )}
 
+        {company && (
+          <p className="mt-3 text-sm">
+            <span className="font-semibold">{company.slipCount} kişi</span>, ödenecek toplam{" "}
+            <span className="font-semibold tabular-nums">{formatAmount(company.total)} TL</span>
+            {company.exportedCount > 0 && (
+              <span className="text-xs text-amber-700 dark:text-amber-300"> · {company.exportedCount} kişi daha önce listeye alındı.</span>
+            )}
+          </p>
+        )}
+        {screen && screen.companies[0]?.slipCount === 0 && (
+          <p className="mt-2 text-xs text-muted-foreground">Bu ay bordro yok. Önce Personel Puantaj Listesi&apos;nden fişleri oluşturup hesaplayın.</p>
+        )}
       </section>
 
       {result && (
@@ -234,52 +262,58 @@ export function BankaMaasScreen() {
           </div>
           {result.excluded.length > 0 && (
             <Notice tone="info">
-              <div className="font-medium">Dosyaya girmeyenler ({result.excluded.length}):</div>
+              <div className="font-medium">Listeye girmeyenler ({result.excluded.length}):</div>
               <ul className="mt-1 list-disc pl-5">
                 {result.excluded.map((item) => <li key={item.name}>{item.name}: {item.reason}</li>)}
               </ul>
-              <div className="mt-1">IBAN, Kişi Kartı&apos;ndan girilir.</div>
+              <div className="mt-1">IBAN, Kişi Kartı&apos;ndan girilir. Bu kişilerin ödemesi ayrıca yapılmalı.</div>
             </Notice>
           )}
           <div className="overflow-auto rounded-xl border border-border">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground">
-                  <th className="px-3 py-2 text-left font-medium">Sicil No</th>
+                  <th className="px-3 py-2 text-left font-medium">Sıra</th>
                   <th className="px-3 py-2 text-left font-medium">Adı Soyadı</th>
                   <th className="px-3 py-2 text-left font-medium">IBAN</th>
                   <th className="px-3 py-2 text-right font-medium">Tutar</th>
                 </tr>
               </thead>
               <tbody className="tabular-nums">
-                {result.rows.map((row) => (
+                {result.rows.map((row, index) => (
                   <tr key={row.sicilNo} className="border-t border-border/60">
-                    <td className="px-3 py-1.5">{row.sicilNo}</td>
+                    <td className="px-3 py-1.5">{index + 1}</td>
                     <td className="px-3 py-1.5">{row.name}</td>
                     <td className="px-3 py-1.5 font-mono text-xs">{maskIban(row.iban)}</td>
                     <td className="px-3 py-1.5 text-right">{formatAmount(row.amount)}</td>
                   </tr>
                 ))}
+                <tr className="border-t border-border font-semibold">
+                  <td />
+                  <td className="px-3 py-1.5">Toplam ({result.count} kişi)</td>
+                  <td />
+                  <td className="px-3 py-1.5 text-right">{formatAmount(result.total)}</td>
+                </tr>
               </tbody>
             </table>
           </div>
           <p className="text-xs text-muted-foreground">
-            Dosyada IBAN ve TC açık yazılıdır; bankaya yükledikten sonra bilgisayarınızda bırakmayın. Bu dışa aktarma kişilerin erişim kaydına yazıldı.
+            Listede IBAN&apos;lar açık yazılıdır; bankaya gönderdikten sonra bilgisayarınızda bırakmayın. Bu dışa aktarma kişilerin erişim kaydına yazıldı.
           </p>
         </section>
       )}
 
       {screen && screen.exports.length > 0 && (
         <section className="rounded-2xl border border-border bg-card p-4">
-          <h2 className="mb-2 text-sm font-semibold">Bu ay oluşturulan dosyalar</h2>
+          <h2 className="mb-2 text-sm font-semibold">Bu ay oluşturulan listeler</h2>
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-muted-foreground">
                 <th className="py-1 text-left font-medium">Oluşturma</th>
                 <th className="py-1 text-left font-medium">Oluşturan</th>
-                <th className="py-1 text-left font-medium">Ödeme Tarihi</th>
-                <th className="py-1 text-left font-medium">Şube</th>
-                <th className="py-1 text-left font-medium">Biçim</th>
+                <th className="py-1 text-left font-medium">Firma</th>
+                <th className="py-1 text-left font-medium">Ödeme tarihi</th>
+                <th className="py-1 text-left font-medium">Açıklama</th>
                 <th className="py-1 text-right font-medium">Kişi</th>
                 <th className="py-1 text-right font-medium">Tutar</th>
               </tr>
@@ -289,9 +323,9 @@ export function BankaMaasScreen() {
                 <tr key={item.id} className="border-t border-border/60">
                   <td className="py-1.5">{new Date(item.createdAt).toLocaleString("tr-TR")}</td>
                   <td className="py-1.5">{item.createdBy ?? ""}</td>
-                  <td className="py-1.5">{item.paymentDate.split("-").reverse().join(".")}</td>
-                  <td className="py-1.5">{item.branch ?? "Tümü"}</td>
-                  <td className="py-1.5">{item.format === "TXT" ? "TXT" : "Excel"}</td>
+                  <td className="py-1.5">{item.scope}</td>
+                  <td className="py-1.5">{trDay(item.paymentDate)}</td>
+                  <td className="py-1.5">{item.description ?? ""}</td>
                   <td className="py-1.5 text-right">{item.recordCount}</td>
                   <td className="py-1.5 text-right">{formatAmount(item.totalAmount)}</td>
                 </tr>
@@ -302,15 +336,24 @@ export function BankaMaasScreen() {
       )}
 
       <PayrollActionBar>
-          <Button onClick={() => void create()} disabled={busy || !screen || screen.slipCount === 0}>
-            <Save aria-hidden />
-            {busy ? "Oluşturuluyor…" : "Oluştur"}
-          </Button>
-          <Button variant="ghost" onClick={() => router.push("/bordrolama")}>
-            <X aria-hidden />
-            Vazgeç
-          </Button>
+        <Button onClick={() => void create()} disabled={busy || !company || company.slipCount === 0}>
+          <FileSpreadsheet aria-hidden />
+          {busy ? "Oluşturuluyor…" : "Ödeme listesini oluştur (Excel)"}
+        </Button>
+        <Button variant="ghost" onClick={() => router.push("/bordrolama")}>
+          <X aria-hidden />
+          Vazgeç
+        </Button>
       </PayrollActionBar>
+
+      {workplaceOpen && (
+        <WorkplacePanel
+          onClose={() => {
+            setWorkplaceOpen(false);
+            void load();
+          }}
+        />
+      )}
     </div>
   );
 }

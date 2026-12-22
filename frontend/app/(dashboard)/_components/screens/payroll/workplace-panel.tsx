@@ -84,6 +84,8 @@ export function WorkplacePanel({ onClose, onSaved }: { onClose: () => void; onSa
       taxOffice: row.taxOffice,
       taxNumber: row.taxNumber,
       address: row.address,
+      bankName: row.bankName ?? null,
+      bankIban: row.bankIban ?? null,
     };
   }
 
@@ -160,6 +162,12 @@ export function WorkplacePanel({ onClose, onSaved }: { onClose: () => void; onSa
                 {field("taxNumber", "Vergi no", "10 hane")}
               </div>
               {field("address", "İşyeri adresi")}
+              <h3 className="mt-2 text-sm font-semibold">Maaş ödeme hesabı</h3>
+              <p className="-mt-2 text-xs text-muted-foreground">Banka ödeme listesinin başlığında yazar.</p>
+              <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
+                {field("bankName", "Banka", undefined, "Ör. Ziraat Bankası")}
+                {field("bankIban", "Firma hesabı IBAN", "TR ile başlayan 26 karakter")}
+              </div>
               {current && current.companyId !== null && !current.tradeName && (
                 <p className="text-xs text-muted-foreground">Unvan girilmezse bordroda firma adı ({current.companyName}) yazar.</p>
               )}

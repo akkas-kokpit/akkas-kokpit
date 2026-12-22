@@ -370,6 +370,9 @@ export type WorkplaceInfo = {
   taxOffice: string | null;
   taxNumber: string | null;
   address: string | null;
+  /** Maaşların ödendiği banka ve firma hesabı IBAN'ı */
+  bankName?: string | null;
+  bankIban?: string | null;
 };
 
 export type Workplace = WorkplaceInfo & {
@@ -754,22 +757,31 @@ export const deleteRecurring = (userId: number, id: number) =>
 // Banka Maaş Ödeme Listesi
 // ---------------------------------------------------------------------------
 
-export type BankFormat = "EXCEL" | "TXT";
+/** Banka listesinde ödeyen firma hesabı (İşyeri bilgileri'nden) */
+export type BankPayer = { companyName: string | null; bankName: string | null; bankIban: string | null };
 
 export type BankScreen = {
   period: { year: number; month: number; status: PeriodStatus };
-  formats: { key: BankFormat; label: string }[];
-  branches: string[];
-  slipCount: number;
-  exportedCount: number;
-  total: string;
+  /** Dönemin maaş ödeme tarihi (YYYY-AA-GG) */
+  paymentDate: string | null;
+  /** Ör. ARALIK 2026 MAAS */
+  defaultDescription: string;
+  /** "all" tüm personel, "none" firmasız, sayı: firma */
+  companies: {
+    key: string;
+    label: string;
+    slipCount: number;
+    exportedCount: number;
+    total: string;
+    payer: BankPayer;
+  }[];
   exports: {
     id: number;
     createdAt: string;
     createdBy: string | null;
     paymentDate: string;
-    branch: string | null;
-    format: BankFormat;
+    scope: string;
+    description: string | null;
     recordCount: number;
     totalAmount: string;
   }[];
@@ -777,13 +789,12 @@ export type BankScreen = {
 
 export type BankExportResult = {
   exportId: number;
-  format: BankFormat;
   fileName: string;
-  content: string | null;
+  scope: string;
+  payer: BankPayer;
   description: string;
   paymentDate: string;
-  company: { bankCode: string | null; branchCode: string | null; accountNumber: string | null; accountSuffix: string | null };
-  rows: { sicilNo: string; name: string; tcNo: string | null; iban: string; amount: string }[];
+  rows: { sicilNo: string; name: string; iban: string; amount: string }[];
   excluded: { name: string; reason: string }[];
   count: number;
   total: string;
@@ -794,13 +805,9 @@ export const fetchBankScreen = (year: number, month: number) => apiFetch<BankScr
 export const createBankExport = (body: {
   year: number;
   month: number;
-  branch: string | null;
+  company: "all" | "none" | number;
   paymentDate: string;
-  bankCode: string | null;
-  branchCode: string | null;
-  accountNumber: string | null;
-  accountSuffix: string | null;
-  format: BankFormat;
+  description: string;
 }) => apiFetch<BankExportResult>("/payroll/bank/export", post(body));
 
 /* ------------------------------------------------------------------------ */

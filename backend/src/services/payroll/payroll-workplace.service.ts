@@ -7,7 +7,10 @@
  * - Firması girilmemiş personel için "varsayılan" kayıt (companyId boş) kullanılır.
  */
 import { prisma } from "../../config/env.js";
+import { AppError } from "../../errors/app-error.js";
+import { HTTP_STATUS } from "../../utils/http-status.js";
 import { ensurePeriod, getPeriodSummary } from "./payroll.service.js";
+import { normalizeIban } from "./payroll-bank.service.js";
 
 export type WorkplaceInput = {
   companyId: number | null;
@@ -16,11 +19,21 @@ export type WorkplaceInput = {
   taxOffice: string | null;
   taxNumber: string | null;
   address: string | null;
+  bankName: string | null;
+  bankIban: string | null;
 };
 
 export type WorkplaceInfo = Omit<WorkplaceInput, "companyId">;
 
-const EMPTY: WorkplaceInfo = { tradeName: null, sgkWorkplaceNo: null, taxOffice: null, taxNumber: null, address: null };
+const EMPTY: WorkplaceInfo = {
+  tradeName: null,
+  sgkWorkplaceNo: null,
+  taxOffice: null,
+  taxNumber: null,
+  address: null,
+  bankName: null,
+  bankIban: null,
+};
 
 function pick(row: WorkplaceInfo | null | undefined): WorkplaceInfo {
   if (!row) return { ...EMPTY };
@@ -30,6 +43,8 @@ function pick(row: WorkplaceInfo | null | undefined): WorkplaceInfo {
     taxOffice: row.taxOffice,
     taxNumber: row.taxNumber,
     address: row.address,
+    bankName: row.bankName,
+    bankIban: row.bankIban,
   };
 }
 
@@ -64,6 +79,9 @@ export async function listWorkplaces() {
 
 export async function saveWorkplace(input: WorkplaceInput, actorId: number) {
   const { companyId, ...data } = input;
+  if (data.bankIban && !normalizeIban(data.bankIban)) {
+    throw new AppError("Firma hesabı IBAN'ı geçersiz (kontrol basamağı tutmuyor).", { statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY, code: "PAYROLL_IBAN_INVALID" });
+  }
   if (companyId === null) {
     // companyId boş kayıt tek olmalı (benzersiz indeks boş değerleri ayırmaz)
     const existing = await prisma.payrollWorkplace.findFirst({ where: { companyId: null } });

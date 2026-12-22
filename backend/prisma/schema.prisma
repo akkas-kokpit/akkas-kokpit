@@ -1143,9 +1143,10 @@ model GroupCompany {
 
   profiles         PersonnelProfile[]
   /// Bordroda yazan işveren bilgileri (Nazlı, bordro PDF)
-  payrollWorkplace PayrollWorkplace?
+  payrollWorkplace   PayrollWorkplace?
   /// Bu firmanın SGK işyerleri, şube başına (E-Bildirge)
-  sgkWorkplaces    PayrollSgkWorkplace[]
+  sgkWorkplaces      PayrollSgkWorkplace[]
+  payrollBankExports PayrollBankExport[]
 }
 
 /// Unvan TR + EN birlikte (Excel'deki "Unvan" ve "Title")
@@ -5031,6 +5032,11 @@ model PayrollBankExport {
   accountNumber String?
   accountSuffix String?
   format        String
+  /// Liste hangi firma için: null + allCompanies=false → firması girilmemiş personel
+  companyId     Int?
+  allCompanies  Boolean  @default(true)
+  /// Bankada görünen ödeme açıklaması (ör. ARALIK 2026 MAAS)
+  description   String?
   recordCount   Int
   totalAmount   Decimal  @db.Decimal(14, 2)
   createdById   Int?
@@ -5038,6 +5044,7 @@ model PayrollBankExport {
 
   period    PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
   createdBy User?         @relation("PayrollBankExportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  company   GroupCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
   slips     PayrollSlip[]
 
   @@index([periodId])
@@ -5301,6 +5308,9 @@ model PayrollWorkplace {
   taxOffice      String?
   taxNumber      String?
   address        String?
+  /// Maaşların ödendiği banka ve firma hesabı (banka ödeme listesinin başlığında)
+  bankName       String?
+  bankIban       String?
   updatedById    Int?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt

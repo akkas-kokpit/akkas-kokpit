@@ -364,13 +364,10 @@ export const bankExportSchema = z.object({
   body: z.object({
     year,
     month,
-    branch: z.string().trim().max(120).nullish().transform((v) => v || null),
+    // "all" tüm personel, "none" firması girilmemiş, sayı: grup şirketi
+    company: z.union([z.literal("all"), z.literal("none"), id]),
     paymentDate: date("Ödeme tarihi"),
-    bankCode: code20,
-    branchCode: code20,
-    accountNumber: code20,
-    accountSuffix: code20,
-    format: z.enum(["EXCEL", "TXT"]),
+    description: z.string().trim().min(1, "Açıklama girin (ör. ARALIK 2026 MAAS).").max(50, "Açıklama en fazla 50 karakter olabilir."),
   }),
 });
 
@@ -564,6 +561,7 @@ export const paymentDateSchema = z.object({
   body: z.object({ year, month, paymentDate: date("Ödeme tarihi").nullable() }),
 });
 
+const digitsOnlyIban = (value: string | null) => (value ? value.replace(/\s+/g, "").toUpperCase() : null);
 const digitsOnly = (value: string | null) => (value ? value.replace(/\s+/g, "") : null);
 export const workplaceSchema = z.object({
   body: z.object({
@@ -579,6 +577,10 @@ export const workplaceSchema = z.object({
       .transform(digitsOnly)
       .refine((v) => v === null || /^\d{10,11}$/.test(v), "Vergi numarası 10 (ya da 11) haneli olmalıdır."),
     address: text(400),
+    bankName: text(80),
+    bankIban: text(40)
+      .transform(digitsOnlyIban)
+      .refine((v) => v === null || /^TR\d{24}$/.test(v), "Firma hesabı IBAN'ı TR ile başlayan 26 karakter olmalıdır."),
   }),
 });
 
