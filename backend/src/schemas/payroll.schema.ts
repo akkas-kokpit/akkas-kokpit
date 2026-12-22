@@ -452,13 +452,49 @@ export const sgkSchema = z.object({
   body: z.object({
     year,
     month,
-    branch: z.string().trim().max(80).nullish().transform((v) => v || null),
+    workplaceId: id.nullish().transform((v) => v ?? null),
     belgeTipi: z.enum(["ASIL", "EK", "IPTAL"]),
     sigortaGrubu: z.enum(["SIGORTALI", "EMEKLI", "CIRAK", "STAJYER", "YABANCI", "KISMI", "ALL"]),
     belgeTuru: z.string().refine(isBelgeTuru, "Belge türü geçersiz."),
     kanunNo: z.string().refine(isKanun, "Kanun no geçersiz."),
     useCard: z.boolean(),
     sort: z.enum(SGK_SORTS).default("sicil"),
+  }),
+});
+
+// SGK işyerleri (E-Bildirge): sicil 21 + kontrol 2 + aracı 3 hane, adres en fazla 50 karakter (DİA'nın denetimi)
+const digits = (label: string, count: number) =>
+  z.string().trim().regex(new RegExp(`^\\d{${count}}$`), `${label} ${count} haneli rakam olmalıdır.`);
+const sgkWorkplaceBody = z.object({
+  companyId: id.nullish().transform((v) => v ?? null),
+  name: z.string().trim().min(1, "Şube adı zorunludur.").max(60, "Şube adı en fazla 60 karakter olabilir.").transform((v) => v.toLocaleUpperCase("tr")),
+  sicilNo: digits("İşyeri sicil no", 21),
+  kontrolNo: digits("Kontrol no", 2),
+  araciNo: digits("Aracı no", 3).default("000"),
+  unvan: z.string().trim().min(1, "İşyeri ünvanı zorunludur.").max(100, "Ünvan en fazla 100 karakter olabilir."),
+  adres: z.string().trim().min(1, "İşyeri adresi zorunludur.").max(50, "SGK belgesinde adres en fazla 50 karakter olabilir."),
+  vergiNo: z.string().trim().regex(/^\d{10,11}$/, "Vergi no 10 ya da 11 hane olmalıdır.").nullish().or(z.literal("")).transform((v) => v || null),
+  isActive: z.boolean().default(true),
+});
+export const sgkWorkplaceCreateSchema = z.object({ body: sgkWorkplaceBody });
+export const sgkWorkplaceUpdateSchema = z.object({ params: z.object({ id }), body: sgkWorkplaceBody });
+export const sgkWorkplaceDeleteSchema = z.object({ params: z.object({ id }) });
+
+// Personel SGK Bilgileri (E-Bildirge): boş alan varsayılan kurala bırakılır
+export const sgkPersonSchema = z.object({
+  params: z.object({ userId: id }),
+  body: z.object({
+    workplaceId: id.nullish().transform((v) => v ?? null),
+    belgeTuru: z.string().nullish().transform((v) => v || null).refine((v) => v === null || isBelgeTuru(v), "Belge türü geçersiz."),
+    kanunNo: z.string().nullish().transform((v) => v || null).refine((v) => v === null || isKanun(v), "Kanun no geçersiz."),
+    /** İŞKUR meslek kodu: 4 hane, nokta, 2 hane (ör. 7233.07) */
+    professionCode: z
+      .string()
+      .trim()
+      .regex(/^\d{4}\.\d{2}$/, "Meslek kodu İŞKUR biçiminde olmalıdır (ör. 7233.07).")
+      .nullish()
+      .or(z.literal(""))
+      .transform((v) => v || null),
   }),
 });
 
@@ -473,7 +509,10 @@ export const reportListSchema = z.object({
     date: isoDay("Tarih").optional(),
     trackingNo: z.string().trim().max(40).optional(),
     caseType: z.union([caseType, z.literal("ALL")]).default("ALL"),
-    branch: z.string().trim().max(80).optional(),
+    /** 0 = firmasız */
+    companyId: z.coerce.number().int().min(0).optional(),
+    /** 0 = işyeri bulunamayanlar */
+    workplaceId: z.coerce.number().int().min(0).optional(),
   }),
 });
 const reportBody = z.object({
@@ -494,6 +533,19 @@ export const reportIdsSchema = z.object({ body: z.object({ ids: z.array(id).min(
 export const reportApproveSchema = z.object({
   body: z.object({ ids: z.array(id).min(1, "Rapor seçin.").max(500), didNotWork: z.boolean() }),
 });
+export const reportFileSchema = z.object({ params: z.object({ id, fileId: id }) });
+
+// E-Bildirge belge durumu
+export const sgkDocumentStatusSchema = z.object({
+  params: z.object({ id }),
+  body: z.object({
+    status: z.enum(["SAVED", "SUBMITTED", "ACCRUED"]),
+    submittedAt: isoDay("Verildiği gün").nullish().transform((v) => v ?? null),
+    accrualDate: isoDay("Tahakkuk günü").nullish().transform((v) => v ?? null),
+    note: text(300),
+  }),
+});
+
 export const employerContactSchema = z.object({
   body: z.object({
     contactName: text(120),
@@ -527,5 +579,32 @@ export const workplaceSchema = z.object({
       .transform(digitsOnly)
       .refine((v) => v === null || /^\d{10,11}$/.test(v), "Vergi numarası 10 (ya da 11) haneli olmalıdır."),
     address: text(400),
+  }),
+});
+
+// SGK Vizite bağlantısı (Rapor Sorgulama). Şifre yalnız bağlanırken gelir, saklanmaz.
+export const viziteConnectSchema = z.object({
+  body: z.object({
+    workplaceId: id,
+    kullaniciAdi: z.string().trim().regex(/^\d{11}$/, "Vizite kullanıcı kodu 11 haneli olmalıdır (TC kimlik no)."),
+    isyeriKodu: z.string().trim().regex(/^\d{1,4}$/, "Vizite işyeri kodu en fazla 4 haneli bir sayıdır."),
+    sifre: z.string().min(1, "Web servis şifresini girin.").max(64),
+  }),
+});
+export const viziteWorkplaceSchema = z.object({ body: z.object({ workplaceId: id }) });
+export const viziteWorkplaceQuerySchema = z.object({ query: z.object({ workplaceId: z.coerce.number().int().positive() }) });
+export const viziteFetchSchema = z.object({
+  body: z.object({
+    workplaceId: id,
+    mode: z.enum(["DATE", "TC"]),
+    date: isoDay("Tarih").optional(),
+    tcNo: z.string().trim().regex(/^\d{11}$/, "TC kimlik no 11 haneli olmalıdır.").optional(),
+  }),
+});
+export const viziteContactSchema = z.object({
+  body: z.object({
+    workplaceId: id,
+    email: z.string().trim().email("Geçerli bir e-posta girin.").max(50),
+    phone: z.string().trim().regex(/^5\d{9}$|^05\d{9}$/, "Cep telefonunu 05XXXXXXXXX biçiminde girin."),
   }),
 });
