@@ -45,3 +45,24 @@ export function pdksLunchSeconds(from: number, elapsedSeconds: number) {
   if (!Number.isFinite(from) || elapsedSeconds <= 0) return 0;
   return elapsedScheduledBreak(from + elapsedSeconds * 1000) - elapsedScheduledBreak(from);
 }
+
+/**
+ * Kalan net süre bu andan itibaren çalışılırsa günün tamamlanacağı an (ms).
+ * Ofiste planlı molalar (öğle arası, çay molaları) araya girer ve süreye
+ * eklenir; uzaktan mesaide planlı mola düşülmez. Dakikaya yukarı yuvarlanır:
+ * gösterilen saatte çıkan kişi hedefi eksiksiz tamamlamış olur.
+ */
+export function pdksFinishAt(fromMs: number, remainingSeconds: number, remote = false) {
+  if (!Number.isFinite(fromMs) || remainingSeconds <= 0) return fromMs;
+  const netAfter = (seconds: number) => seconds - (remote ? 0 : pdksLunchSeconds(fromMs, seconds));
+  // net süre geçen süreyle birlikte artar (azalmaz): ikili arama ile ilk yeten saniye
+  let low = remainingSeconds;
+  let high = remainingSeconds + DAY_SECONDS;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (netAfter(mid) >= remainingSeconds) high = mid;
+    else low = mid + 1;
+  }
+  // Sayaç tam saniye sayar: saniyenin küsuratı bir dakika ileri atmasın
+  return Math.ceil((fromMs + low * 1000 - 999) / 60_000) * 60_000;
+}

@@ -24,6 +24,7 @@ import {
   deleteTimesheets,
   fetchPuantajFisleri,
   fetchSlip,
+  fetchSlipDetails,
   fetchWageCards,
   formatAmount,
   generateTimesheets,
@@ -42,6 +43,7 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
+import { bordroGaps } from "./workplace-panel";
 import { DataGrid, type GridColumn } from "./data-grid";
 import { printGrid, downloadGridExcel } from "./grid-export";
 import { MenuButton } from "./menu-button";
@@ -285,6 +287,26 @@ export function TimesheetsScreen() {
 
   const selectedRows = rows.filter((row) => selected.has(row.timesheet.id));
   const single = selectedRows.length === 1 ? selectedRows[0] : null;
+  /** Bordrosu hesaplanmış satırların bordro numaraları (PDF için) */
+  const selectedSlips = selectedRows.flatMap((row) => (row.slip ? [row.slip.id] : []));
+  const visibleSlips = visibleRows.flatMap((row) => (row.slip ? [row.slip.id] : []));
+  const visibleMonths = new Set(visibleRows.filter((row) => row.slip).map((row) => `${row.timesheet.year}-${row.timesheet.month}`)).size;
+
+  async function downloadPdf(kind: "slips" | "register", slipIds: number[]) {
+    setBusy(true);
+    setError(null);
+    try {
+      const [details, pdfs] = await Promise.all([fetchSlipDetails(slipIds), import("./payroll-pdf")]);
+      if (kind === "slips") await pdfs.downloadPayslipsPdf(details);
+      else await pdfs.downloadPayrollRegisterPdf(details);
+      const gaps = bordroGaps(details);
+      setMessage(gaps ? { tone: "info", text: `PDF indirildi. Eksik bilgi: ${gaps}` } : null);
+    } catch (err) {
+      setError(errorText(err, "PDF oluşturulamadı."));
+    } finally {
+      setBusy(false);
+    }
+  }
   const closedMonths = useMemo(
     () => new Set((data?.periods ?? []).filter((p) => p.status === "CLOSED").map((p) => p.month)),
     [data],
@@ -456,7 +478,22 @@ export function TimesheetsScreen() {
                 disabled: visibleRows.length === 0,
               },
               {
-                label: "Ücret pusulası (seçili fiş)",
+                label: `Ücret pusulası PDF (seçilenler${selectedSlips.length ? `: ${selectedSlips.length}` : ""})`,
+                disabled: selectedSlips.length === 0 || busy,
+                onSelect: () => void downloadPdf("slips", selectedSlips),
+              },
+              {
+                label: `Ücret pusulaları PDF (listedeki ${visibleSlips.length} bordro)`,
+                disabled: visibleSlips.length === 0 || busy,
+                onSelect: () => void downloadPdf("slips", visibleSlips),
+              },
+              {
+                label: visibleMonths > 1 ? "Ücret bordrosu PDF (önce bir ay seçin)" : "Ücret bordrosu PDF (bu ay)",
+                disabled: visibleSlips.length === 0 || visibleMonths > 1 || busy,
+                onSelect: () => void downloadPdf("register", visibleSlips),
+              },
+              {
+                label: "Ücret pusulası yazdır (seçili fiş)",
                 disabled: !single?.slip,
                 onSelect: () => {
                   if (single?.slip) void fetchSlip(single.slip.id).then(printSlip).catch((err) => setError(errorText(err)));
