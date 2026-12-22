@@ -92,7 +92,8 @@ const inScope = (slip: PeriodSlip, key: BankCompanyKey) =>
 /**
  * Liste başlığındaki ödeyen hesap: seçilen firmanın. "Tüm personel"de tek
  * bankayla çalışılır: varsayılan kayıtta hesap varsa o, yoksa listedeki
- * firmalardan hesabı girilmiş ilki.
+ * firmalardan hesabı girilmiş ilki, o da yoksa hesabı girilmiş herhangi bir
+ * firma (personelin Kişi Kartı'nda firma boş olabilir).
  */
 async function payerFor(key: BankCompanyKey, slips: PeriodSlip[]) {
   const resolve = await workplaceResolver();
@@ -101,12 +102,28 @@ async function payerFor(key: BankCompanyKey, slips: PeriodSlip[]) {
     return { companyName: info.tradeName ?? info.companyName, bankName: info.bankName, bankIban: info.bankIban };
   };
   if (typeof key === "number") return view(slips.map(companyOf).find((item) => item?.id === key) ?? null);
-  if (key === "none") return view(null);
+  if (key === "none") {
+    const own = view(null);
+    if (own.bankIban) return own;
+    return payerFor("all", slips);
+  }
   const companies = [...new Map(slips.map(companyOf).filter((item) => item !== null).map((item) => [item.id, item])).values()];
   const fallback = view(null);
   if (companies.length === 1 && !slips.some((slip) => companyOf(slip) === null)) return view(companies[0]);
   if (fallback.bankIban) return fallback;
-  return companies.map(view).find((item) => item.bankIban) ?? fallback;
+  const fromList = companies.map(view).find((item) => item.bankIban);
+  if (fromList) return fromList;
+  // Tek bankayla çalışılıyor: personelin firması boş olsa da hesabı girilmiş
+  // herhangi bir firmanın hesabı kullanılır (firması olan kayıt önce)
+  const anyRow = await prisma.payrollWorkplace.findFirst({
+    where: { bankIban: { not: null } },
+    include: { company: { select: { name: true } } },
+    orderBy: [{ companyId: { sort: "asc", nulls: "last" } }],
+  });
+  if (anyRow) {
+    return { companyName: anyRow.tradeName ?? anyRow.company?.name ?? null, bankName: anyRow.bankName, bankIban: anyRow.bankIban };
+  }
+  return fallback;
 }
 
 function scopeLabel(key: BankCompanyKey, slips: PeriodSlip[]) {
