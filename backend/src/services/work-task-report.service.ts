@@ -14,6 +14,7 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 import { fromDateOnly, istanbulDayStart, todayInIstanbul } from "../utils/istanbul-date.js";
 import { toPerson } from "./project.service.js";
 import {
+  requestLink,
   workTaskCode,
   type WorkTaskScope,
   type WorkTaskService,
@@ -55,7 +56,9 @@ function nextMonth(month: string): string {
 /**
  * Görev Raporları: kişi panosu. Her sütun bir kişi; sütunda kişinin açık
  * görevleri ve seçilen ayda kapananları (Tamamlandı, İptal) durur.
- * - Ekip yöneticisi yalnızca yönettiği ekiplerin üyelerini görür.
+ * - "Görev Raporları: kendi işleri" (sayfa izni): yalnız kendi sütunu.
+ * - "Görev Raporları: ekibinin işleri": ekip yöneticisi yönettiği ekipleri görür
+ *   ve aktarır; yönetici olmayan üyesi olduğu ekipleri salt okunur görür.
  * - "Bütün görevleri yönet" (tasks:manage-all) bütün ekipleri görür; ekipsiz
  *   ama görevi olan kişiler de sütun olarak gelir.
  * Kart başka sütuna sürüklenince görev o kişiye aktarılır (PATCH /work-tasks/:id).
@@ -67,21 +70,26 @@ export class WorkTaskReportService {
   ) {}
 
   async board(viewer: WorkTaskViewer, filter: { month: string; teamId?: number }): Promise<WorkTaskBoard> {
+    // Atama/aktarma kapsamı (yönettiği ekipler) ve görme kapsamı (+ üyesi olduğu ekipler)
     const scope = await this.tasks.scopeOf(viewer);
+    const viewScope = await this.tasks.viewScopeOf(viewer);
 
-    if (scope.kind === "managed" && scope.teams.length === 0) {
-      throw new AppError("Görev raporlarını görmek için bir ekibin yöneticisi olmanız gerekir.", {
-        statusCode: HTTP_STATUS.FORBIDDEN,
-        code: "FORBIDDEN",
-      });
+    if (viewScope.kind === "managed" && viewScope.memberIds.size === 0) {
+      throw new AppError(
+        "Görev raporlarında görebileceğiniz kimse yok.",
+        { statusCode: HTTP_STATUS.FORBIDDEN, code: "FORBIDDEN" },
+      );
     }
 
-    const teams = await this.teamsOf(scope);
+    const teams = await this.teamsOf(viewScope);
     const scopeIds = new Set(teams.flatMap((team) => team.memberIds));
     const team = filter.teamId ? teams.find((item) => item.id === filter.teamId) : undefined;
     // Ekip seçilmediyse: hepsini görende herkes (ekipsizler dahil), yöneticide kendi ekipleri
     const everyone = scope.kind === "all" && !filter.teamId;
-    const selectedIds = filter.teamId ? (team?.memberIds ?? []) : [...scopeIds];
+    // Ekip seçilmediyse görebildiği herkes ("kendi işleri" izniyle kendisi de)
+    const selectedIds = filter.teamId
+      ? (team?.memberIds ?? [])
+      : [...new Set([...scopeIds, ...(viewScope.kind === "managed" ? viewScope.memberIds : [])])];
 
     const rows = await this.repository.findBoardTasks(
       everyone ? null : selectedIds,
@@ -122,7 +130,7 @@ export class WorkTaskReportService {
     return {
       month: filter.month,
       today,
-      scope: scope.kind,
+      scope: viewScope.kind,
       teams: teams.map(({ id, name: teamName }) => ({ id, name: teamName })),
       summary,
       // En çok geciken, sonra en çok açık işi olan önde
@@ -162,13 +170,18 @@ export class WorkTaskReportService {
       assigneeId: row.assigneeId,
       createdBy: row.createdBy,
       project: row.project,
+      request: requestLink(row.request),
       dueDate,
       isOverdue: open && dueDate !== null && dueDate < today,
       createdAt: row.createdAt.toISOString(),
       closedAt: row.closedAt?.toISOString() ?? null,
       commentCount: row._count.comments,
       attachmentCount: row._count.attachments,
-      canMove: open && this.tasks.canEditTask(viewer, scope, row),
+      // Talepten gelen görev sürüklenince talep de yönlendirilir: talebi yönlendirebilen sürükler
+      canMove:
+        open &&
+        this.tasks.canEditTask(viewer, scope, row) &&
+        (row.requestId === null || this.tasks.canReassignRequest(viewer, row.assigneeId)),
     };
   }
 }

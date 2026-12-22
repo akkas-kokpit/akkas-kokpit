@@ -21,6 +21,9 @@ export const OPEN_WORK_TASK_STATUSES: TaskStatus[] = ["TODO", "IN_PROGRESS", "IN
 
 const projectSelect = { id: true, key: true, name: true } satisfies Prisma.ProjectSelect;
 
+/** Talepten oluşan görevde talep numarası için */
+const requestLinkSelect = { id: true, createdAt: true } satisfies Prisma.RequestSelect;
+
 export type WorkTaskEventInput = {
   type: TaskEventType;
   fromValue?: string | null;
@@ -32,6 +35,7 @@ const listInclude = (viewerId: number) =>
     assignee: { select: projectPersonSelect },
     createdBy: { select: projectPersonSelect },
     project: { select: projectSelect },
+    request: { select: requestLinkSelect },
     _count: { select: { comments: true, attachments: true } },
     views: { where: { userId: viewerId }, select: { seenAt: true } },
   }) satisfies Prisma.WorkTaskInclude;
@@ -73,6 +77,7 @@ const accessSelect = {
   priority: true,
   description: true,
   projectId: true,
+  requestId: true,
 } satisfies Prisma.WorkTaskSelect;
 
 export type WorkTaskAccessRow = Prisma.WorkTaskGetPayload<{ select: typeof accessSelect }>;
@@ -102,6 +107,8 @@ const boardSelect = {
   dueDate: true,
   createdAt: true,
   closedAt: true,
+  requestId: true,
+  request: { select: requestLinkSelect },
   createdBy: { select: smallPersonSelect },
   project: { select: projectSelect },
   _count: { select: { comments: true, attachments: true } },
@@ -116,6 +123,19 @@ export class WorkTaskRepository {
   findManagedTeams(managerId: number) {
     return prisma.team.findMany({
       where: { managerId },
+      select: {
+        id: true,
+        name: true,
+        members: { select: { userId: true } },
+      },
+      orderBy: { name: "asc" },
+    });
+  }
+
+  /** Kişinin üyesi olduğu ekipler ve üyeleri (raporda görme kapsamı) */
+  findMemberTeams(userId: number) {
+    return prisma.team.findMany({
+      where: { members: { some: { userId } } },
       select: {
         id: true,
         name: true,
@@ -210,6 +230,7 @@ export class WorkTaskRepository {
     createdById: number;
     dueDate: Date | null;
     projectId: number | null;
+    requestId?: number | null;
   }): Promise<{ id: number }> {
     const now = new Date();
 
@@ -222,6 +243,7 @@ export class WorkTaskRepository {
         createdById: input.createdById,
         dueDate: input.dueDate,
         projectId: input.projectId,
+        requestId: input.requestId ?? null,
         lastActivityAt: now,
         lastActivityById: input.createdById,
         events: { create: { actorId: input.createdById, type: "CREATED" } },
@@ -390,5 +412,46 @@ export class WorkTaskRepository {
       select: boardSelect,
       orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { id: "asc" }],
     });
+  }
+
+  /* ---------------- Yazılım talepleri ---------------- */
+
+  /** Talepten oluşan görev */
+  findByRequest(requestId: number) {
+    return prisma.workTask.findUnique({
+      where: { requestId },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        priority: true,
+        assigneeId: true,
+        dueDate: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  /** Görevle eşlenecek talep bilgileri */
+  findRequestForTask(requestId: number) {
+    return prisma.request.findUnique({
+      where: { id: requestId },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        status: true,
+        priority: true,
+        assigneeId: true,
+        dueAt: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  /** Ekibin (adıyla) yöneticisi */
+  async findTeamManagerId(teamName: string): Promise<number | null> {
+    const team = await prisma.team.findUnique({ where: { name: teamName }, select: { managerId: true } });
+    return team?.managerId ?? null;
   }
 }

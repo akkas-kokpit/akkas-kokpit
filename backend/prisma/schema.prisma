@@ -2113,6 +2113,8 @@ model Request {
   followers   RequestFollower[]
   events      RequestEvent[]
   reads       RequestRead[]
+  /// Talep işleme alınınca karşılayan kişiye açılan görev (Görev Yönetimi)
+  workTask    WorkTask?
 
   @@index([status])
   @@index([requesterId])
@@ -5219,6 +5221,8 @@ model WorkTask {
   closedAt         DateTime?
   /// İlişkili proje (isteğe bağlı; yalnızca kartta ve raporda adı görünür)
   projectId        Int?
+  /// Yazılım talebinden oluştuysa talep: kişi, durum, başlık ve son tarih talepten gelir
+  requestId        Int?         @unique
   lastActivityAt   DateTime     @default(now())
   /// Son hareketi yapan kişi (kendi hareketi rozette sayılmaz)
   lastActivityById Int?
@@ -5228,6 +5232,7 @@ model WorkTask {
   assignee    User                 @relation("WorkTaskAssignee", fields: [assigneeId], references: [id])
   createdBy   User                 @relation("WorkTaskCreatedBy", fields: [createdById], references: [id])
   project     Project?             @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  request     Request?             @relation(fields: [requestId], references: [id], onDelete: SetNull)
   comments    WorkTaskComment[]
   attachments WorkTaskAttachment[]
   events      WorkTaskEvent[]
