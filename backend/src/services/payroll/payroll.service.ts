@@ -30,7 +30,7 @@ import { getPayrollParams } from "../../constants/payroll-params.js";
 import { calculateMonthlyPayroll, minimumWageTaxBase, proratedSalary, solveGrossForNet } from "./payroll-engine.js";
 import { garnishmentLines, type GarnishmentFile } from "./garnishment-rules.js";
 import { applyRecurringAdjustments } from "./payroll-personnel.service.js";
-import { workplaceResolver } from "./payroll-workplace.service.js";
+import { employerResolver } from "./payroll-workplace.service.js";
 import { decryptOptional } from "../../utils/crypto.js";
 import { computeTimesheets, premiumDaysFor, type TimesheetFigures } from "./payroll-timesheet.service.js";
 
@@ -1640,7 +1640,7 @@ export async function getSlip(id: number) {
  *   dosya bazında gelir.
  * - actorId verilirse (PDF bordro) TC kimlik no açılır ve her kişi için
  *   SensitiveAccessLog'a EXPORT yazılır; verilmezse TC gelmez.
- * - İşveren bilgileri personelin firmasına göre (Bordro İşyeri Bilgileri).
+ * - İşveren bilgileri: firma (İşyeri bilgileri) + kişinin SGK işyeri (şube).
  * - Ödeme tarihi: dönemde girilen; yoksa son banka dosyasının ödeme tarihi.
  */
 export async function getSlipDetails(ids: number[], actorId?: number) {
@@ -1673,7 +1673,7 @@ export async function getSlipDetails(ids: number[], actorId?: number) {
       select: { periodId: true, paymentDate: true },
       orderBy: { createdAt: "desc" },
     }),
-    workplaceResolver(),
+    employerResolver(userIds),
   ]);
 
   const profileOf = new Map(profiles.map((row) => [row.userId, row]));
@@ -1714,7 +1714,7 @@ export async function getSlipDetails(ids: number[], actorId?: number) {
           sgkNo: card?.sgkNumber ?? tcNo,
           jobTitle: row.user.profile?.jobTitle?.nameTr ?? card?.position ?? card?.profession ?? null,
         },
-        employer: resolveWorkplace(profileOf.get(row.userId)?.company ?? null),
+        employer: resolveWorkplace(row.userId, profileOf.get(row.userId)?.company ?? null),
         timesheet: sheet ? serializeTimesheet(sheet) : null,
         adjustments: adjustments
           .filter((item) => key(item.periodId, item.userId) === k)

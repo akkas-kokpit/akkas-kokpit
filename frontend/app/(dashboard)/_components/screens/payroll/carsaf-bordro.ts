@@ -1,6 +1,6 @@
 // Çarşaf bordro (Excel): ayın bütün bordroları, her kişi bir satır, bütün
 // kalemler yan yana. Bankaya gitmez; firmada saklanır, denetimde bakılır.
-// Her firma (işveren) ayrı sayfada; başlıkta işveren bilgileri, altta
+// Her SGK işyeri (şube) ayrı sayfada; başlıkta işveren bilgileri, altta
 // toplam ve imza yerleri. A3 yatay, tek sayfa genişliğinde yazdırılır.
 
 import type { Workbook, Worksheet } from "exceljs";
@@ -133,6 +133,7 @@ function fillSheet(sheet: Worksheet, details: SlipDetail[], printedAt: string) {
   const name = employer?.tradeName ?? employer?.companyName ?? "İşveren bilgileri girilmedi (Bordrolama › İşyeri bilgileri)";
   const left: Array<[string, string]> = [
     ["", name],
+    ["Şube (SGK işyeri)", employer?.branchName ?? "—"],
     ["Adres", employer?.address ?? "—"],
     ["SGK işyeri sicil no", employer?.sgkWorkplaceNo ? formatSgkWorkplaceNo(employer.sgkWorkplaceNo) : "—"],
     ["Vergi dairesi / no", employer?.taxOffice || employer?.taxNumber ? `${employer?.taxOffice ?? "—"} / ${employer?.taxNumber ?? "—"}` : "—"],
@@ -142,6 +143,7 @@ function fillSheet(sheet: Worksheet, details: SlipDetail[], printedAt: string) {
     `Dönem: ${MONTH_NAMES[month - 1]} ${year}  (01.${pad(month)}.${year} – ${lastDay}.${pad(month)}.${year})`,
     `Ödeme tarihi: ${trDay(first.period.paymentDate) || "—"}`,
     `${details.length} kişi`,
+    "",
   ];
   const splitAt = Math.max(4, Math.floor(lastCol * 0.6));
   left.forEach(([label, value], i) => {
@@ -156,8 +158,8 @@ function fillSheet(sheet: Worksheet, details: SlipDetail[], printedAt: string) {
   });
 
   // Grup başlığı (birleşik) ve sütun başlıkları
-  const groupRow = 6;
-  const headRow = 7;
+  const groupRow = left.length + 2;
+  const headRow = groupRow + 1;
   let start = 1;
   cols.forEach((col, i) => {
     const next = cols[i + 1];
@@ -257,17 +259,21 @@ export async function buildCarsafWorkbook(details: SlipDetail[]): Promise<Workbo
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Akkaş Kokpit";
   const groups = new Map<string, SlipDetail[]>();
+  // SGK sicili şubeye göre verilir: her SGK işyeri (şube) ayrı sayfa
   for (const detail of [...details].sort((a, b) => a.slip.person.sicilNo.localeCompare(b.slip.person.sicilNo))) {
-    const key = detail.employer?.companyName ?? "";
+    const key = detail.employer?.workplaceKey ?? "";
     groups.set(key, [...(groups.get(key) ?? []), detail]);
   }
   const printedAt = new Date().toLocaleString("tr-TR");
   const used = new Set<string>();
-  // Firmalar adına göre; firması girilmemiş personel en sonda
-  const ordered = [...groups.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, "tr")));
-  for (const [key, rows] of ordered) {
-    const employer = rows[0].employer;
-    const sheet = workbook.addWorksheet(sheetName(employer?.companyName ?? (key || "Firmasız personel"), used));
+  const label = (rows: SlipDetail[]) => rows[0].employer?.branchName ?? rows[0].employer?.companyName ?? "";
+  // Şubeler adına göre; SGK işyeri ve firması belli olmayanlar en sonda
+  const ordered = [...groups.values()].sort((a, b) => {
+    const [x, y] = [label(a), label(b)];
+    return x === "" ? 1 : y === "" ? -1 : x.localeCompare(y, "tr");
+  });
+  for (const rows of ordered) {
+    const sheet = workbook.addWorksheet(sheetName(label(rows) || "Şubesi belli olmayan", used));
     fillSheet(sheet, rows, printedAt);
   }
   return workbook;

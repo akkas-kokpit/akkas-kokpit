@@ -363,10 +363,9 @@ export type SlipTotals = Pick<
 /** Bordroya yansıyan bütün kalem türleri (Ek Ödeme ve Kesinti Fişleri dahil) */
 export type SlipAdjustmentKind = AdjustmentKind | "NET_GROSSUP_EARNING" | "GROSS_DEDUCTION";
 
-/** Bordroda yazan işveren / işyeri bilgileri */
+/** Firma başına işveren bilgileri (Bordrolama › İşyeri bilgileri) */
 export type WorkplaceInfo = {
   tradeName: string | null;
-  sgkWorkplaceNo: string | null;
   taxOffice: string | null;
   taxNumber: string | null;
   address: string | null;
@@ -388,7 +387,16 @@ export type SlipDetail = {
   period: { year: number; month: number; status: PeriodStatus; paymentDate?: string | null };
   /** PDF bordro için: TC kimlik no, SGK sicil no, görevi */
   identity?: { tcNo: string | null; sgkNo: string | null; jobTitle: string | null };
-  employer?: WorkplaceInfo & { companyName: string | null };
+  /** Firma bilgileri + kişinin SGK işyeri (şube; E-Bildirge › İşyerleri) */
+  employer?: WorkplaceInfo & {
+    companyName: string | null;
+    /** SGK işyeri sicil no (26 hane); kişinin SGK işyeri belli değilse null */
+    sgkWorkplaceNo: string | null;
+    /** Şube (SGK işyeri) adı, ör. "OSGB · MERKEZ" */
+    branchName: string | null;
+    /** Bordroyu şubeye göre bölmek için */
+    workplaceKey: string;
+  };
   timesheet: Timesheet | null;
   adjustments: { id: number; kind: SlipAdjustmentKind; title: string; amount: string }[];
   /** İcra/nafaka kesintileri, dosya bazında */

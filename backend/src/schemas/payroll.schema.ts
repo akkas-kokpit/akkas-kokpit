@@ -567,10 +567,6 @@ export const workplaceSchema = z.object({
   body: z.object({
     companyId: id.nullable(),
     tradeName: text(250),
-    // SGK işyeri sicil no 26 hanedir; boşluklu yazılabilir, boşluksuz saklanır
-    sgkWorkplaceNo: text(40)
-      .transform(digitsOnly)
-      .refine((v) => v === null || /^\d{26}$/.test(v), "SGK işyeri sicil no 26 haneli olmalıdır."),
     taxOffice: text(80),
     // Vergi kimlik no 10, şahıs işletmesinde TC kimlik no 11 hane
     taxNumber: text(20)

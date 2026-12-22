@@ -5303,7 +5303,7 @@ model PayrollWorkplace {
   companyId      Int?     @unique
   /// İşverenin ticari unvanı
   tradeName      String?
-  /// SGK işyeri sicil numarası (26 hane)
+  /// Kullanılmıyor: SGK sicili şubeye göre verilir, PayrollSgkWorkplace'te tutulur
   sgkWorkplaceNo String?
   taxOffice      String?
   taxNumber      String?
