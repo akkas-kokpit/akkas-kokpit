@@ -669,8 +669,9 @@ navigator.geolocation.getCurrentPosition(
   );
   const remaining = Math.max(0, target - net);
   // Günlük hedefi tamamlamak için en erken çıkış saati (geç gelen ne zaman çıkabilir)
-  const finishAt = today && (working || onBreak) && remaining > 0
-    ? pdksFinishAt(Math.max(estimatedServerNow, counted.from), remaining, today.activeSessionIsRemote)
+  // Yalnız ofiste (QR ile) çalışırken; uzaktan mesaide gösterilmez
+  const finishAt = today && (working || onBreak) && remaining > 0 && !today.activeSessionIsRemote
+    ? pdksFinishAt(Math.max(estimatedServerNow, counted.from), remaining)
     : null;
   const lateMinutes = today?.lateMinutes ?? 0;
 
@@ -846,13 +847,11 @@ navigator.geolocation.getCurrentPosition(
               <p className="text-[11px] text-slate-500 dark:text-muted-foreground">
                 {onBreak
                   ? "Molayı şimdi bitirirseniz. Mola uzadıkça çıkış saati ileri kayar."
-                  : today?.activeSessionIsRemote
-                    ? `Kalan ${hoursMinutes(remaining)} kesintisiz çalışılırsa.`
-                    : `Kalan ${hoursMinutes(remaining)}; öğle arası ve planlı molalar dahil.`}
+                  : `Kalan çalışma ${hoursMinutes(remaining)} + kalan molalar ${hoursMinutes(Math.max(0, (finishAt - Math.max(estimatedServerNow, counted.from)) / 1000 - remaining))} (öğle arası ve çay molaları, QR girişinde otomatik düşülür).`}
               </p>
             </div>
           )}
-          {today && working && remaining === 0 && net > 0 && (
+          {today && working && remaining === 0 && net > 0 && !today.activeSessionIsRemote && (
             <p className="mb-2 rounded-lg border border-green-100 dark:border-green-800 bg-[#effcf3] dark:bg-muted px-2.5 py-2 text-center text-sm text-green-800 dark:text-green-300">
               Günlük hedef ({hoursMinutes(target)}) tamamlandı.
             </p>
