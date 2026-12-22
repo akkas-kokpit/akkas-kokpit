@@ -1161,6 +1161,8 @@ export const REPORT_STATUS_LABELS: Record<ReportStatus, string> = {
 export type SickReport = {
   id: number;
   person: PayrollPerson;
+  /** Kişinin SGK işyeri (şube); yalnız listede dolu, bulunamazsa boş */
+  workplace?: { id: number; companyId: number | null; label: string } | null;
   caseType: ReportCaseType;
   trackingNo: string | null;
   reportNo: string | null;
@@ -1213,8 +1215,14 @@ export type ReportSearch = {
   date?: string;
   trackingNo?: string;
   caseType: ReportCaseType | "ALL";
-  branch?: string;
+  /** Grup şirketi id'si; "0" = firmasız */
+  companyId?: string;
+  /** SGK işyeri id'si; "0" = işyeri bulunamayanlar */
+  workplaceId?: string;
 };
+
+/** Rapor Sorgulama'da Firma / Şube seçimi: SGK işyerleri */
+export type ReportWorkplace = { id: number; companyId: number | null; company: string | null; name: string; label: string };
 
 export type EmployerContact = {
   contactName: string | null;
@@ -1228,7 +1236,7 @@ export type EmployerContact = {
 export const fetchReports = (search: ReportSearch) => {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(search)) if (value) params.set(key, String(value));
-  return apiFetch<{ reports: SickReport[]; reminders: ReportReminders }>(`/payroll/raporlar?${params}`);
+  return apiFetch<{ reports: SickReport[]; reminders: ReportReminders; workplaces: ReportWorkplace[] }>(`/payroll/raporlar?${params}`);
 };
 /** Süzgeçten bağımsız: son günü yaklaşan ve geçen onaylanmamış raporlar */
 export type ReportReminders = { soon: string[]; overdue: string[] };

@@ -29,6 +29,7 @@ import {
   type ReportCaseType,
   type ReportReminders,
   type ReportSearch,
+  type ReportWorkplace,
   type TimesheetRefresh,
   type SickReport,
   type SickReportFile,
@@ -86,7 +87,8 @@ const COLUMNS: GridColumn<SickReport>[] = [
   { key: "status", label: "Durum", value: (r) => REPORT_STATUS_LABELS[r.status] },
   { key: "sicil", label: "Sicil No", value: (r) => r.person.sicilNo },
   { key: "name", label: "Adı Soyadı", value: (r) => `${r.person.firstName} ${r.person.lastName}` },
-  { key: "branch", label: "Şube", value: (r) => r.person.branch ?? "MERKEZ" },
+  // Şube: kişinin SGK işyeri (E-Bildirge'deki "Kişiler" ile aynı), ekip değil
+  { key: "branch", label: "Şube", value: (r) => r.workplace?.label ?? "İşyeri yok" },
   { key: "case", label: "Vaka", value: (r) => REPORT_CASE_LABELS[r.caseType] },
   { key: "tracking", label: "Rapor Takip No", value: (r) => r.trackingNo ?? "" },
   { key: "reportNo", label: "Rapor No", value: (r) => r.reportNo ?? "" },
@@ -113,7 +115,9 @@ const COLUMNS: GridColumn<SickReport>[] = [
 /** Personel Rapor Sorgulama (DİA PER6000) */
 export function RaporSorgulamaScreen() {
   const router = useRouter();
-  const [branch, setBranch] = useState("");
+  const [companyId, setCompanyId] = useState("");
+  const [workplaceId, setWorkplaceId] = useState("");
+  const [workplaces, setWorkplaces] = useState<ReportWorkplace[]>([]);
   const [status, setStatus] = useState<ReportSearch["status"]>("PENDING");
   const [mode, setMode] = useState<ReportSearch["mode"]>("DATE");
   const [date, setDate] = useState(today());
@@ -132,8 +136,9 @@ export function RaporSorgulamaScreen() {
 
   const search = useCallback(async () => {
     try {
-      const result = await fetchReports({ status, mode, date: mode === "DATE" ? date : undefined, trackingNo: mode === "TRACKING" ? trackingNo : undefined, caseType, branch: branch || undefined });
+      const result = await fetchReports({ status, mode, date: mode === "DATE" ? date : undefined, trackingNo: mode === "TRACKING" ? trackingNo : undefined, caseType, companyId: companyId || undefined, workplaceId: workplaceId || undefined });
       setRows(result.reports);
+      setWorkplaces(result.workplaces);
       setReminders(result.reminders);
       setSelected(new Set());
       setError(null);
@@ -142,7 +147,7 @@ export function RaporSorgulamaScreen() {
     }
     // Rapor Sorgula düğmesine basınca çalışır; tarih/takip no yazarken değil
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, caseType, branch, mode]);
+  }, [status, caseType, companyId, workplaceId, mode]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -153,7 +158,13 @@ export function RaporSorgulamaScreen() {
     fetchWageCards().then((cards) => setPeople(cards.map((card) => card.person))).catch(() => undefined);
   }, []);
 
-  const branches = useMemo(() => [...new Set(people.map((p) => p.branch ?? "MERKEZ"))].sort((a, b) => a.localeCompare(b, "tr")), [people]);
+  // Firma ve Şube seçenekleri SGK işyerlerinden (E-Bildirge ile aynı)
+  const companies = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const w of workplaces) map.set(String(w.companyId ?? 0), w.company ?? "Firmasız (GENEL)");
+    return [...map].sort((a, b) => a[1].localeCompare(b[1], "tr"));
+  }, [workplaces]);
+  const branchOptions = workplaces.filter((w) => !companyId || String(w.companyId ?? 0) === companyId);
   const chosen = (rows ?? []).filter((row) => selected.has(row.id));
   const single = chosen.length === 1 ? chosen[0] : null;
   const running = chosen.filter((row) => !row.canApprove);
@@ -180,14 +191,23 @@ export function RaporSorgulamaScreen() {
 
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-3">
         <FormField label="Firma">
-          <select className={cn(selectClass, "min-w-40")} disabled>
-            <option>GENEL</option>
+          <select
+            className={cn(selectClass, "min-w-40")}
+            value={companyId}
+            onChange={(e) => {
+              setCompanyId(e.target.value);
+              setWorkplaceId("");
+            }}
+          >
+            <option value="">Tüm firmalar</option>
+            {companies.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </FormField>
         <FormField label="Şube">
-          <select className={cn(selectClass, "min-w-40")} value={branch} onChange={(e) => setBranch(e.target.value)}>
+          <select className={cn(selectClass, "min-w-40")} value={workplaceId} onChange={(e) => setWorkplaceId(e.target.value)}>
             <option value="">Tüm şubeler</option>
-            {branches.map((name) => <option key={name} value={name}>{name}</option>)}
+            {branchOptions.map((w) => <option key={w.id} value={String(w.id)}>{companyId ? w.name : w.label}</option>)}
+            <option value="0">İşyeri bulunamayanlar</option>
           </select>
         </FormField>
         <Button
@@ -441,7 +461,7 @@ function ReportPanel({
               label="Personel"
               code={person?.sicilNo ?? ""}
               name={person ? personName(person) : ""}
-              items={people.filter((p) => p.isActive || p.id === form.userId).map((p) => ({ key: p.id, code: p.sicilNo, name: personName(p), hint: p.branch ?? "" }))}
+              items={people.filter((p) => p.isActive || p.id === form.userId).map((p) => ({ key: p.id, code: p.sicilNo, name: personName(p) }))}
               onPick={(key) => set({ userId: Number(key) })}
               disabled={readOnly}
             />

@@ -509,7 +509,10 @@ export const reportListSchema = z.object({
     date: isoDay("Tarih").optional(),
     trackingNo: z.string().trim().max(40).optional(),
     caseType: z.union([caseType, z.literal("ALL")]).default("ALL"),
-    branch: z.string().trim().max(80).optional(),
+    /** 0 = firmasız */
+    companyId: z.coerce.number().int().min(0).optional(),
+    /** 0 = işyeri bulunamayanlar */
+    workplaceId: z.coerce.number().int().min(0).optional(),
   }),
 });
 const reportBody = z.object({

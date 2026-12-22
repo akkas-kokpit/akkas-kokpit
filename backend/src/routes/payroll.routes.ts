@@ -521,7 +521,8 @@ payrollRouter.get("/raporlar", manage, validate(reportListSchema), handle((req) 
     date: q.date,
     trackingNo: q.trackingNo,
     caseType: (q.caseType ?? "ALL") as ReportQuery["caseType"],
-    branch: q.branch || undefined,
+    companyId: q.companyId === undefined || q.companyId === "" ? undefined : Number(q.companyId),
+    workplaceId: q.workplaceId === undefined || q.workplaceId === "" ? undefined : Number(q.workplaceId),
   });
 }));
 

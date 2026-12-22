@@ -19,6 +19,7 @@ import { prisma } from "../../config/env.js";
 import { todayInIstanbul } from "../../utils/istanbul-date.js";
 import { documentFilePath, documentMimeFor, removeDocumentFile } from "../../utils/personnel-document-storage.js";
 import { cleanFileName, isInlineViewable } from "../../utils/report-storage.js";
+import { listSgkWorkplaces, resolveSgkWorkplaces, workplaceLabel } from "./payroll-sgk-workplace.service.js";
 import { badRequest, notFound, person, personSelect } from "./payroll.service.js";
 import {
   approvalDeadline,
@@ -109,7 +110,10 @@ export type ReportQuery = {
   date?: string;
   trackingNo?: string;
   caseType: CaseType | "ALL";
-  branch?: string;
+  /** Grup şirketi; 0 = firmasız işyerleri */
+  companyId?: number;
+  /** SGK işyeri (şube); 0 = işyeri bulunamayanlar */
+  workplaceId?: number;
 };
 
 export async function listReports(query: ReportQuery) {
@@ -135,8 +139,27 @@ export async function listReports(query: ReportQuery) {
     orderBy: [{ startDate: "desc" }, { id: "desc" }],
   });
   const today = todayInIstanbul();
-  const reports = rows.map((row) => serialize(row, today)).filter((row) => !query.branch || (row.person.branch ?? "MERKEZ") === query.branch);
-  return { reports, reminders: await reminders(today) };
+  // Şube = kişinin SGK işyeri (E-Bildirge ile aynı kural), ekip değil
+  const [resolved, { workplaces }] = await Promise.all([
+    resolveSgkWorkplaces([...new Set(rows.map((row) => row.userId))]),
+    listSgkWorkplaces(),
+  ]);
+  const byId = new Map(workplaces.map((w) => [w.id, w]));
+  const reports = rows
+    .map((row) => {
+      const w = byId.get(resolved.get(row.userId) ?? -1);
+      return { ...serialize(row, today), workplace: w ? { id: w.id, companyId: w.companyId, label: workplaceLabel(w) } : null };
+    })
+    .filter((row) => query.companyId === undefined || (row.workplace?.companyId ?? 0) === query.companyId)
+    .filter((row) => query.workplaceId === undefined || (row.workplace?.id ?? 0) === query.workplaceId);
+  return {
+    reports,
+    reminders: await reminders(today),
+    /** Firma ve Şube seçimi için SGK işyerleri */
+    workplaces: workplaces
+      .filter((w) => w.isActive)
+      .map((w) => ({ id: w.id, companyId: w.companyId, company: w.company, name: w.name, label: workplaceLabel(w) })),
+  };
 }
 
 /** Ekrandaki süzgeçten bağımsız: son günü yaklaşan ve geçen onaylanmamış raporlar */
