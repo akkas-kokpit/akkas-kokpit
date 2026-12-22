@@ -363,13 +363,15 @@ export type SlipTotals = Pick<
 /** Bordroya yansıyan bütün kalem türleri (Ek Ödeme ve Kesinti Fişleri dahil) */
 export type SlipAdjustmentKind = AdjustmentKind | "NET_GROSSUP_EARNING" | "GROSS_DEDUCTION";
 
-/** Bordroda yazan işveren / işyeri bilgileri */
+/** Firma başına işveren bilgileri (Bordrolama › İşyeri bilgileri) */
 export type WorkplaceInfo = {
   tradeName: string | null;
-  sgkWorkplaceNo: string | null;
   taxOffice: string | null;
   taxNumber: string | null;
   address: string | null;
+  /** Maaşların ödendiği banka ve firma hesabı IBAN'ı */
+  bankName?: string | null;
+  bankIban?: string | null;
 };
 
 export type Workplace = WorkplaceInfo & {
@@ -385,7 +387,16 @@ export type SlipDetail = {
   period: { year: number; month: number; status: PeriodStatus; paymentDate?: string | null };
   /** PDF bordro için: TC kimlik no, SGK sicil no, görevi */
   identity?: { tcNo: string | null; sgkNo: string | null; jobTitle: string | null };
-  employer?: WorkplaceInfo & { companyName: string | null };
+  /** Firma bilgileri + kişinin SGK işyeri (şube; E-Bildirge › İşyerleri) */
+  employer?: WorkplaceInfo & {
+    companyName: string | null;
+    /** SGK işyeri sicil no (26 hane); kişinin SGK işyeri belli değilse null */
+    sgkWorkplaceNo: string | null;
+    /** Şube (SGK işyeri) adı, ör. "OSGB · MERKEZ" */
+    branchName: string | null;
+    /** Bordroyu şubeye göre bölmek için */
+    workplaceKey: string;
+  };
   timesheet: Timesheet | null;
   adjustments: { id: number; kind: SlipAdjustmentKind; title: string; amount: string }[];
   /** İcra/nafaka kesintileri, dosya bazında */
@@ -754,22 +765,31 @@ export const deleteRecurring = (userId: number, id: number) =>
 // Banka Maaş Ödeme Listesi
 // ---------------------------------------------------------------------------
 
-export type BankFormat = "EXCEL" | "TXT";
+/** Banka listesinde ödeyen firma hesabı (İşyeri bilgileri'nden) */
+export type BankPayer = { companyName: string | null; bankName: string | null; bankIban: string | null };
 
 export type BankScreen = {
   period: { year: number; month: number; status: PeriodStatus };
-  formats: { key: BankFormat; label: string }[];
-  branches: string[];
-  slipCount: number;
-  exportedCount: number;
-  total: string;
+  /** Dönemin maaş ödeme tarihi (YYYY-AA-GG) */
+  paymentDate: string | null;
+  /** Ör. ARALIK 2026 MAAS */
+  defaultDescription: string;
+  /** "all" tüm personel, "none" firmasız, sayı: firma */
+  companies: {
+    key: string;
+    label: string;
+    slipCount: number;
+    exportedCount: number;
+    total: string;
+    payer: BankPayer;
+  }[];
   exports: {
     id: number;
     createdAt: string;
     createdBy: string | null;
     paymentDate: string;
-    branch: string | null;
-    format: BankFormat;
+    scope: string;
+    description: string | null;
     recordCount: number;
     totalAmount: string;
   }[];
@@ -777,13 +797,12 @@ export type BankScreen = {
 
 export type BankExportResult = {
   exportId: number;
-  format: BankFormat;
   fileName: string;
-  content: string | null;
+  scope: string;
+  payer: BankPayer;
   description: string;
   paymentDate: string;
-  company: { bankCode: string | null; branchCode: string | null; accountNumber: string | null; accountSuffix: string | null };
-  rows: { sicilNo: string; name: string; tcNo: string | null; iban: string; amount: string }[];
+  rows: { sicilNo: string; name: string; iban: string; amount: string }[];
   excluded: { name: string; reason: string }[];
   count: number;
   total: string;
@@ -794,13 +813,9 @@ export const fetchBankScreen = (year: number, month: number) => apiFetch<BankScr
 export const createBankExport = (body: {
   year: number;
   month: number;
-  branch: string | null;
+  company: "all" | "none" | number;
   paymentDate: string;
-  bankCode: string | null;
-  branchCode: string | null;
-  accountNumber: string | null;
-  accountSuffix: string | null;
-  format: BankFormat;
+  description: string;
 }) => apiFetch<BankExportResult>("/payroll/bank/export", post(body));
 
 /* ------------------------------------------------------------------------ */
@@ -933,6 +948,52 @@ export type GarnishmentInput = {
   monthlyAmount: string;
   ratio: string;
 };
+
+/** Ayın icra/nafaka kesintisi: dosyanın hesabına gönderilecek ödeme */
+export type GarnishmentPayment = {
+  id: number;
+  garnishmentId: number;
+  type: GarnishmentType;
+  fileNo: string;
+  /** İcra müdürlüğü ya da nafaka alacaklısı */
+  receiver: string;
+  office: string | null;
+  creditor: string | null;
+  /** Borçlu personel */
+  debtor: string;
+  sicilNo: string;
+  iban: string | null;
+  bankName: string | null;
+  accountNo: string | null;
+  ibanProblem: string | null;
+  amount: string;
+  description: string;
+  /** Daha önce ödeme listesine alındıysa */
+  listedAt: string | null;
+  listedBy: string | null;
+};
+
+export type GarnishmentPaymentScreen = {
+  period: { year: number; month: number; status: PeriodStatus };
+  paymentDate: string | null;
+  payer: BankPayer | null;
+  rows: GarnishmentPayment[];
+};
+
+export type GarnishmentPaymentResult = {
+  fileName: string;
+  paymentDate: string;
+  payer: BankPayer;
+  rows: GarnishmentPayment[];
+  excluded: GarnishmentPayment[];
+  count: number;
+  total: string;
+};
+
+export const fetchGarnishmentPayments = (year: number, month: number) =>
+  apiFetch<GarnishmentPaymentScreen>(`/payroll/icra/payments?${q(year, month)}`);
+export const createGarnishmentPaymentList = (body: { year: number; month: number; ids: number[]; paymentDate: string }) =>
+  apiFetch<GarnishmentPaymentResult>("/payroll/icra/payments", post(body));
 
 export const fetchGarnishments = (status: "active" | "closed" | "all") =>
   apiFetch<{ garnishments: Garnishment[] }>(`/payroll/icra?status=${status}`).then((r) => r.garnishments);

@@ -292,15 +292,19 @@ export function TimesheetsScreen() {
   const visibleSlips = visibleRows.flatMap((row) => (row.slip ? [row.slip.id] : []));
   const visibleMonths = new Set(visibleRows.filter((row) => row.slip).map((row) => `${row.timesheet.year}-${row.timesheet.month}`)).size;
 
-  async function downloadPdf(kind: "slips" | "register", slipIds: number[]) {
+  async function downloadPdf(kind: "slips" | "register" | "carsaf", slipIds: number[]) {
     setBusy(true);
     setError(null);
     try {
-      const [details, pdfs] = await Promise.all([fetchSlipDetails(slipIds), import("./payroll-pdf")]);
-      if (kind === "slips") await pdfs.downloadPayslipsPdf(details);
-      else await pdfs.downloadPayrollRegisterPdf(details);
+      const details = await fetchSlipDetails(slipIds);
+      if (kind === "carsaf") await (await import("./carsaf-bordro")).downloadCarsafExcel(details);
+      else {
+        const pdfs = await import("./payroll-pdf");
+        if (kind === "slips") await pdfs.downloadPayslipsPdf(details);
+        else await pdfs.downloadPayrollRegisterPdf(details);
+      }
       const gaps = bordroGaps(details);
-      setMessage(gaps ? { tone: "info", text: `PDF indirildi. Eksik bilgi: ${gaps}` } : null);
+      setMessage(gaps ? { tone: "info", text: `${kind === "carsaf" ? "Excel" : "PDF"} indirildi. Eksik bilgi: ${gaps}` } : null);
     } catch (err) {
       setError(errorText(err, "PDF oluşturulamadı."));
     } finally {
@@ -488,7 +492,12 @@ export function TimesheetsScreen() {
                 onSelect: () => void downloadPdf("slips", visibleSlips),
               },
               {
-                label: visibleMonths > 1 ? "Ücret bordrosu PDF (önce bir ay seçin)" : "Ücret bordrosu PDF (bu ay)",
+                label: visibleMonths > 1 ? "Çarşaf bordro Excel (önce bir ay seçin)" : "Çarşaf bordro Excel (bu ay)",
+                disabled: visibleSlips.length === 0 || visibleMonths > 1 || busy,
+                onSelect: () => void downloadPdf("carsaf", visibleSlips),
+              },
+              {
+                label: visibleMonths > 1 ? "Çarşaf bordro PDF (önce bir ay seçin)" : "Çarşaf bordro PDF (bu ay)",
                 disabled: visibleSlips.length === 0 || visibleMonths > 1 || busy,
                 onSelect: () => void downloadPdf("register", visibleSlips),
               },
