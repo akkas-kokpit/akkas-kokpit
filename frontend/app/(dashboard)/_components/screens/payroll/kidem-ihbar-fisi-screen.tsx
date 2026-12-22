@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils";
 
 import { openPrintWindow, printSeveranceSlip } from "./kidem-ihbar-print";
 import { FormRow, Lookup } from "./lookup-field";
-import { BackLink, errorText, Notice, PayrollActionBar, selectClass } from "./payroll-shared";
+import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
 
 type Form = {
   userId: number | null;
@@ -273,24 +273,23 @@ export function KidemIhbarFisiScreen() {
 
   return (
     <form onSubmit={submit} className="flex min-h-full flex-1 flex-col gap-2">
-      {/* DİA'daki form gibi tek ekran: sekmesiz, tek satırlık üst kısım */}
-      <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2 shadow-sm">
-        <BackLink href="/bordrolama/kidem-ihbar" label="Kıdem, İhbar Tazminatı Fişleri" />
-        <h1 className="text-lg font-semibold tracking-tight">
-          Kıdem-İhbar Hesapla
-          {readOnly && <span className="ml-2 text-xs font-normal text-muted-foreground">(inceleme)</span>}
-        </h1>
-        <label className="ml-auto flex items-center gap-2 text-sm">
-          <span className="font-medium">Firma</span>
-          <select className={cn(selectClass, "h-8 w-48")} value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={readOnly}>
-            <option value="all">GENEL</option>
-            <option value="0">Firmasız</option>
-            {companies.map(([cid, name]) => (
-              <option key={cid} value={cid}>{name}</option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <PayrollHeader
+        back={{ href: "/bordrolama/kidem-ihbar", label: "Kıdem, İhbar Tazminatı Fişleri" }}
+        title="Kıdem-İhbar Hesapla"
+        description={readOnly ? "İnceleme: fiş değiştirilemez." : "Sicil no seçince bilgiler kartlardan gelir; değerler değiştirilebilir. Hesap Bordro Hesaplama ile aynı."}
+        actions={
+          <label className="flex items-center gap-2 text-sm">
+            <span className="font-medium">Firma</span>
+            <select className={cn(selectClass, "h-8 w-48")} value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={readOnly}>
+              <option value="all">GENEL</option>
+              <option value="0">Firmasız</option>
+              {companies.map(([cid, name]) => (
+                <option key={cid} value={cid}>{name}</option>
+              ))}
+            </select>
+          </label>
+        }
+      />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-2">
         <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-4 pt-1 pb-3" disabled={readOnly}>
           <legend className="px-1 text-sm">Personel Kart Bilgileri</legend>
