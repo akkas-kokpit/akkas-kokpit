@@ -7,7 +7,7 @@ import type {
     PersonnelProfileInput,
     WorkType,
 } from "@/lib/personnel";
-import { PERSONAL_EMAIL_MAX } from "@/lib/personnel";
+import { PERSONAL_EMAIL_MAX, PLATE_RE } from "@/lib/personnel";
 import { PDKS_DEFAULT_END_TIME, PDKS_DEFAULT_START_TIME } from "@/lib/pdks-lunch";
 
 /* ------------------------------------------------------------------ */
@@ -36,6 +36,8 @@ export type Draft = {
     /** Her satır bir kutu; boş satırlar kaydederken atılır */
     personalEmails: string[];
     personalPhone: string;
+    personalVehiclePlate: string;
+    personalVehicleModel: string;
     outlookPassword: string; // boş = değiştirme
     clearOutlookPassword: boolean;
 
@@ -129,6 +131,8 @@ export function toDraft(p: PersonnelProfile): Draft {
         extension: p.extension ?? "",
         personalEmails: s?.personalEmails.length ? [...s.personalEmails] : [""],
         personalPhone: s?.personalPhone ?? "",
+        personalVehiclePlate: s?.personalVehiclePlate ?? "",
+        personalVehicleModel: s?.personalVehicleModel ?? "",
         outlookPassword: "",
         clearOutlookPassword: false,
 
@@ -173,6 +177,8 @@ export function buildPayload(section: SectionKey, d: Draft): PersonnelProfileInp
                 extension: orNull(d.extension),
                 personalEmails: cleanEmails(d.personalEmails),
                 personalPhone: orNull(d.personalPhone),
+                personalVehiclePlate: orNull(d.personalVehiclePlate),
+                personalVehicleModel: orNull(d.personalVehicleModel),
             };
         case "work":
             return {
@@ -219,6 +225,10 @@ export function fieldError(key: keyof Draft, d: Draft): string | undefined {
             const v = d.personalPhone.trim();
             return v && !isPhone(v) ? "0 ile başlayan 11 haneli bir numara girin." : undefined;
         }
+        case "personalVehiclePlate": {
+            const v = d.personalVehiclePlate.replace(/\s/g, "").toLocaleUpperCase("en-US");
+            return v && !PLATE_RE.test(v) ? "Plaka 34 ABC 123 biçiminde olmalı." : undefined;
+        }
         case "extension": {
             const v = d.extension.trim();
             return v && !/^\d{2,6}$/.test(v) ? "Dahili 2–6 haneli olmalı." : undefined;
@@ -255,7 +265,7 @@ export function fieldError(key: keyof Draft, d: Draft): string | undefined {
 }
 
 const SECTION_FIELDS: Partial<Record<SectionKey, (keyof Draft)[]>> = {
-    contact: ["extension", "personalEmails", "personalPhone"],
+    contact: ["extension", "personalEmails", "personalPhone", "personalVehiclePlate"],
     work: ["leaveDate"],
     shift: ["shiftEndTime", "shiftDaily"],
     identity: ["tcNo", "iban"],

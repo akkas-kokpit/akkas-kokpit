@@ -2,12 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BusFront,
+  CarFront,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
   Download,
   Phone,
   Search,
+  UserRound,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -22,6 +25,7 @@ import {
   downloadDailyOverview,
   fetchDailyOverview,
   type DailyOverview,
+  type OverviewEntry,
   type OverviewPersonDay,
 } from "@/lib/daily-overview";
 import { cn } from "@/lib/utils";
@@ -99,6 +103,118 @@ function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 
+/** Kaydın ulaşımı: şirket aracı plakası, şahsi araç plakası ya da toplu taşıma */
+function transportKey(entry: OverviewEntry) {
+  return entry.transportMode === "COMPANY_VEHICLE"
+    ? `C:${entry.vehicle?.plate ?? ""}`
+    : entry.transportMode === "PERSONAL_VEHICLE"
+      ? `P:${entry.personalPlate ?? ""}`
+      : "T";
+}
+
+const TRANSPORT_ORDER = { C: 0, P: 1, T: 2 } as const;
+
+type TransportGroup = {
+  key: string;
+  mode: OverviewEntry["transportMode"];
+  plate: string | null;
+  count: number;
+};
+
+/** Kişinin gün içindeki ulaşımları: şirket, şahsi, toplu sırasıyla, kayıt sayısıyla */
+function transportGroups(entries: OverviewEntry[]): TransportGroup[] {
+  const groups = new Map<string, TransportGroup>();
+  for (const entry of entries) {
+    const key = transportKey(entry);
+    const group = groups.get(key) ?? {
+      key,
+      mode: entry.transportMode,
+      plate:
+        entry.transportMode === "COMPANY_VEHICLE"
+          ? (entry.vehicle?.plate ?? null)
+          : entry.personalPlate,
+      count: 0,
+    };
+    group.count += 1;
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort(
+    (a, b) =>
+      TRANSPORT_ORDER[a.key[0] as keyof typeof TRANSPORT_ORDER] -
+      TRANSPORT_ORDER[b.key[0] as keyof typeof TRANSPORT_ORDER],
+  );
+}
+
+const TRANSPORT_ICON = {
+  COMPANY_VEHICLE: CarFront,
+  PERSONAL_VEHICLE: UserRound,
+  PUBLIC_TRANSPORT: BusFront,
+} as const;
+
+/** Başlıktaki günün özeti: "Şirket 34 EKE 455 ×4 · Şahsi 34 ERK 004 ×3 · Toplu ×1" */
+function TransportSummary({ group }: { group: TransportGroup }) {
+  const Icon = TRANSPORT_ICON[group.mode];
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background py-0.5 pr-2 pl-1.5 text-xs">
+      <Icon className="size-3.5 text-muted-foreground" aria-hidden />
+      {group.mode !== "PUBLIC_TRANSPORT" && (
+        <span className="text-muted-foreground">
+          {group.mode === "COMPANY_VEHICLE" ? "Şirket" : "Şahsi"}
+        </span>
+      )}
+      {group.mode === "PUBLIC_TRANSPORT" ? (
+        <span className="font-medium">Toplu taşıma</span>
+      ) : (
+        group.plate && <PlateBadge plate={group.plate} small />
+      )}
+      <span className="text-[11px] text-muted-foreground tabular-nums">
+        ×{group.count}
+      </span>
+    </span>
+  );
+}
+
+/** Satır içi küçük etiket; tam plaka üzerine gelince görünür */
+function EntryTransport({ entry }: { entry: OverviewEntry }) {
+  const Icon = TRANSPORT_ICON[entry.transportMode];
+  const plate =
+    entry.transportMode === "COMPANY_VEHICLE"
+      ? entry.vehicle?.plate
+      : entry.transportMode === "PERSONAL_VEHICLE"
+        ? entry.personalPlate
+        : null;
+  // İl kodu başlıktaki özette var; satırda kısa plaka yeter
+  const short = plate?.replace(/^\d{2}\s+/, "");
+  const label =
+    entry.transportMode === "COMPANY_VEHICLE"
+      ? "Şirket aracı"
+      : entry.transportMode === "PERSONAL_VEHICLE"
+        ? "Şahsi araç"
+        : "Toplu taşıma";
+
+  return (
+    <span
+      title={plate ? `${label} · ${plate}` : label}
+      className="inline-flex h-[22px] max-w-full items-center gap-1 justify-self-start rounded-md border border-border bg-background px-1.5 text-xs whitespace-nowrap"
+    >
+      <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      {entry.transportMode !== "PUBLIC_TRANSPORT" && (
+        <span className="text-muted-foreground">
+          {entry.transportMode === "COMPANY_VEHICLE" ? "Şirket" : "Şahsi"}
+        </span>
+      )}
+      {short ? (
+        <span className="font-mono font-semibold tracking-[0.03em]">{short}</span>
+      ) : (
+        entry.transportMode === "PUBLIC_TRANSPORT" && (
+          <span className="font-medium">Toplu</span>
+        )
+      )}
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 /** Aramaya göre kişileri ve kayıtlarını süzer */
 function filterPeople(people: OverviewPersonDay[], query: string) {
   return people
@@ -109,10 +225,12 @@ function filterPeople(people: OverviewPersonDay[], query: string) {
       const entries = nameMatches
         ? person.entries
         : person.entries.filter(
-            (e) =>
-              normalize(e.description).includes(query) ||
-              normalize(e.vehicle.plate).includes(query),
-          );
+          (e) =>
+            normalize(e.description).includes(query) ||
+            normalize(e.vehicle?.plate ?? e.personalPlate ?? "").includes(
+              query,
+            ),
+        );
 
       return { ...person, entries };
     })
@@ -313,52 +431,97 @@ export function DailyOverviewScreen() {
                   : "Aramaya uyan kayıt bulunamadı."}
               </p>
             ) : (
-              visiblePeople.map((person) => (
-                <article
-                  key={person.user.id}
-                  className="rounded-xl border border-border bg-card"
-                >
-                  <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-secondary px-4 py-3">
-                    <div className="flex flex-wrap items-baseline gap-x-3">
-                      <h2 className="text-[15px] font-semibold">
-                        <Highlight text={fullName(person.user)} query={query} />
-                      </h2>
-                      {person.user.phone && (
-                        <a
-                          href={`tel:${person.user.phone}`}
-                          className="text-xs text-muted-foreground hover:text-foreground"
-                        >
-                          {formatPhone(person.user.phone)}
-                        </a>
-                      )}
-                    </div>
-                    <span className="flex flex-wrap gap-1.5">
-                      {person.vehicles.map((v) => (
-                        <PlateBadge key={v.id} plate={v.plate} />
-                      ))}
-                    </span>
-                  </header>
+              visiblePeople.map((person) => {
+                // Gün içinde birden fazla ulaşım varsa satırlarda etiket, başlıkta özet
+                const groups = transportGroups(person.entries);
+                const mixed = groups.length > 1;
+                return (
+                  <article
+                    key={person.user.id}
+                    className="rounded-xl border border-border bg-card"
+                  >
+                    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-secondary px-4 py-3">
+                      <div className="flex flex-wrap items-baseline gap-x-3">
+                        <h2 className="text-[15px] font-semibold">
+                          <Highlight text={fullName(person.user)} query={query} />
+                        </h2>
+                        {person.user.phone && (
+                          <a
+                            href={`tel:${person.user.phone}`}
+                            className="text-xs text-muted-foreground hover:text-foreground"
+                          >
+                            {formatPhone(person.user.phone)}
+                          </a>
+                        )}
+                      </div>
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        {person.unusedVehicle && (
+                          <span
+                            title="Araç atanmış ama kişi kaydında başka ulaşım seçmiş (arızalı / serviste olabilir)"
+                            className="inline-flex items-center gap-1.5 text-xs text-warning"
+                          >
+                            <span className="line-through decoration-warning/70 opacity-60">
+                              <PlateBadge plate={person.unusedVehicle.plate} />
+                            </span>
+                            kullanılmadı{mixed ? "" : ","}
+                          </span>
+                        )}
+                        {mixed ? (
+                          groups.map((group) => (
+                            <TransportSummary key={group.key} group={group} />
+                          ))
+                        ) : (
+                          <>
+                            {person.vehicles.map((v) => (
+                              <PlateBadge key={v.id} plate={v.plate} />
+                            ))}
+                            {person.ownTransport?.mode === "PERSONAL_VEHICLE" && (
+                              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                                <UserRound className="size-3.5" aria-hidden />
+                                {person.unusedVehicle ? "şahsi araçla çıktı" : "Şahsi"}
+                                {person.ownTransport.personalPlate && (
+                                  <PlateBadge plate={person.ownTransport.personalPlate} />
+                                )}
+                              </span>
+                            )}
+                            {person.ownTransport?.mode === "PUBLIC_TRANSPORT" && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
+                                <BusFront className="size-3.5" aria-hidden />
+                                {person.unusedVehicle ? "toplu taşımayla çıktı" : "Toplu taşıma"}
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </span>
+                    </header>
 
-                  <ul className="flex flex-col">
-                    {person.entries.map((entry) => (
-                      <li
-                        key={entry.id}
-                        className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b border-secondary px-4 py-3 text-sm last:border-b-0"
-                      >
-                        <p className="leading-relaxed whitespace-pre-line">
-                          <Highlight text={entry.description} query={query} />
-                        </p>
-                        <span
-                          className="font-mono text-xs text-subtle"
-                          title="Giriş saati"
+                    <ul className="flex flex-col">
+                      {person.entries.map((entry) => (
+                        <li
+                          key={entry.id}
+                          className={cn(
+                            "grid items-start gap-3 border-b border-secondary px-4 py-2.5 text-sm last:border-b-0",
+                            mixed
+                              ? "grid-cols-[44px_136px_minmax(0,1fr)]"
+                              : "grid-cols-[44px_minmax(0,1fr)]",
+                          )}
                         >
-                          {formatTime(entry.createdAt)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </article>
-              ))
+                          <span
+                            className="pt-0.5 font-mono text-xs leading-5 text-subtle"
+                            title="Giriş saati"
+                          >
+                            {formatTime(entry.createdAt)}
+                          </span>
+                          {mixed && <EntryTransport entry={entry} />}
+                          <p className="leading-relaxed whitespace-pre-line">
+                            <Highlight text={entry.description} query={query} />
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </article>
+                );
+              })
             )}
           </section>
 

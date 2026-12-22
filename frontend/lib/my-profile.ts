@@ -51,6 +51,9 @@ export type MyProfile = {
     /** Birden fazla olabilir */
     personalEmails: string[];
     personalPhone: string | null;
+    /** Şahsi araç: günlük kayıtta "Şahsi araç" seçilince plaka buradan gelir */
+    personalVehiclePlate: string | null;
+    personalVehicleModel: string | null;
     emergencyContacts: EmergencyContact[];
     /** Kokpit şifresinin son değiştirildiği an (ISO) */
     passwordChangedAt: string | null;
@@ -62,6 +65,8 @@ export type MyProfileInput = Partial<{
     /** Tam liste gönderilir; boş liste = hepsini sil */
     personalEmails: string[];
     personalPhone: string | null;
+    personalVehiclePlate: string | null;
+    personalVehicleModel: string | null;
 }>;
 
 export type EmergencyContactInput = {

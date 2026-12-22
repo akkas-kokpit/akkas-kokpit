@@ -2,6 +2,7 @@ import { prisma } from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
 import { decrypt } from "../utils/crypto.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { isValidPlate, normalizePlate } from "../utils/normalize-plate.js";
 import { assertPhoneAvailable } from "../utils/phone-owner.js";
 import { photoUrlFor } from "../utils/profile-photo-storage.js";
 import {
@@ -13,7 +14,7 @@ import {
 
 /**
  * Profilim: kişinin kendi bilgileri.
- * Kişi sadece şahsi e-posta / cebini değiştirebilir (doğum tarihi İK'da);
+ * Kişi sadece şahsi e-posta / cebini ve şahsi aracını değiştirebilir (doğum tarihi İK'da);
  * acil durum kişisi ekleyebilir; kendi eklediği kişiyi eklendikten sonra
  * 7 gün düzenleyip silebilir, sonra kayıt kilitlenir. İK'nın kişi kartından
  * eklediği kişiye Profilim'den dokunulamaz. Admin için ikisi de geçerli değil.
@@ -69,6 +70,9 @@ export type MyProfile = {
     // Şahsi iletişim
     personalEmails: string[];
     personalPhone: string | null;
+    /** Şahsi araç: günlük kayıtta "Şahsi araç" seçilince plaka buradan gelir */
+    personalVehiclePlate: string | null;
+    personalVehicleModel: string | null;
     emergencyContacts: EmergencyContactItem[];
     /** Kokpit şifresinin son değiştirildiği an (ISO); hiç değiştirilmediyse null */
     passwordChangedAt: string | null;
@@ -79,6 +83,8 @@ export type UpdateMyProfileInput = Partial<{
     /** Tam liste; boş liste = hepsini sil */
     personalEmails: unknown;
     personalPhone: string | null;
+    personalVehiclePlate: unknown;
+    personalVehicleModel: unknown;
 }>;
 
 export type EmergencyContactInput = {
@@ -176,6 +182,8 @@ export class MyProfileService {
                         outlookPasswordEnc: true,
                         personalEmails: true,
                         personalPhone: true,
+                        personalVehiclePlate: true,
+                        personalVehicleModel: true,
                         company: { select: { name: true } },
                         jobTitle: { select: { nameTr: true } },
                         gmailAccounts: {
@@ -244,6 +252,8 @@ export class MyProfileService {
             gmailAccounts,
             personalEmails: profile?.personalEmails ?? [],
             personalPhone: profile?.personalPhone ?? null,
+            personalVehiclePlate: profile?.personalVehiclePlate ?? null,
+            personalVehicleModel: profile?.personalVehicleModel ?? null,
             emergencyContacts: (profile?.emergencyContacts ?? []).map((c) => {
                 const addedByMe = c.source === "MY_PROFILE";
                 return {
@@ -268,6 +278,8 @@ export class MyProfileService {
         const data: {
             personalEmails?: string[];
             personalPhone?: string | null;
+            personalVehiclePlate?: string | null;
+            personalVehicleModel?: string | null;
         } = {};
         const has = (key: keyof UpdateMyProfileInput) =>
             Object.prototype.hasOwnProperty.call(input, key);
@@ -304,6 +316,21 @@ export class MyProfileService {
 
         if (has("personalPhone")) {
             data.personalPhone = normalizePhone(input.personalPhone, "personalPhone", "Şahsi cep", errors);
+        }
+
+        if (has("personalVehiclePlate")) {
+            const raw = optionalText(input.personalVehiclePlate, "personalVehiclePlate", "Plaka", 15, errors);
+            const plate = raw ? normalizePlate(raw) : null;
+            if (plate && !isValidPlate(plate)) {
+                errors.push({ field: "personalVehiclePlate", message: "Plaka 34 ABC 123 biçiminde olmalı." });
+            }
+            data.personalVehiclePlate = plate;
+        }
+
+        if (has("personalVehicleModel")) {
+            data.personalVehicleModel = optionalText(
+                input.personalVehicleModel, "personalVehicleModel", "Model", 60, errors,
+            );
         }
 
         if (errors.length > 0) throw validationError(errors);
