@@ -43,6 +43,7 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
+import { bordroGaps } from "./workplace-panel";
 import { DataGrid, type GridColumn } from "./data-grid";
 import { printGrid, downloadGridExcel } from "./grid-export";
 import { MenuButton } from "./menu-button";
@@ -298,6 +299,8 @@ export function TimesheetsScreen() {
       const [details, pdfs] = await Promise.all([fetchSlipDetails(slipIds), import("./payroll-pdf")]);
       if (kind === "slips") await pdfs.downloadPayslipsPdf(details);
       else await pdfs.downloadPayrollRegisterPdf(details);
+      const gaps = bordroGaps(details);
+      setMessage(gaps ? { tone: "info", text: `PDF indirildi. Eksik bilgi: ${gaps}` } : null);
     } catch (err) {
       setError(errorText(err, "PDF oluşturulamadı."));
     } finally {
@@ -485,7 +488,7 @@ export function TimesheetsScreen() {
                 onSelect: () => void downloadPdf("slips", visibleSlips),
               },
               {
-                label: visibleMonths > 1 ? "Bordro listesi PDF (önce bir ay seçin)" : "Bordro listesi PDF (bu ay)",
+                label: visibleMonths > 1 ? "Ücret bordrosu PDF (önce bir ay seçin)" : "Ücret bordrosu PDF (bu ay)",
                 disabled: visibleSlips.length === 0 || visibleMonths > 1 || busy,
                 onSelect: () => void downloadPdf("register", visibleSlips),
               },

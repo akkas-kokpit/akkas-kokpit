@@ -27,6 +27,7 @@ import {
   FIS_CATEGORY_LABELS,
   fetchSlipDetails,
 } from "@/lib/payroll";
+import { bordroGaps } from "./workplace-panel";
 import { cn } from "@/lib/utils";
 
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
@@ -892,6 +893,8 @@ export function PuantajKartiScreen() {
               try {
                 const [details, pdfs] = await Promise.all([fetchSlipDetails([card.slip!.id]), import("./payroll-pdf")]);
                 await pdfs.downloadPayslipsPdf(details);
+                const gaps = bordroGaps(details);
+                if (gaps) setNotice(`Pusula indirildi. Eksik bilgi: ${gaps}`);
               } catch (err) {
                 setError(errorText(err, "PDF oluşturulamadı."));
               } finally {

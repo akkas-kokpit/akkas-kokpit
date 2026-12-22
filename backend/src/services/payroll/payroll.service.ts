@@ -30,6 +30,8 @@ import { getPayrollParams } from "../../constants/payroll-params.js";
 import { calculateMonthlyPayroll, minimumWageTaxBase, proratedSalary, solveGrossForNet } from "./payroll-engine.js";
 import { garnishmentLines, type GarnishmentFile } from "./garnishment-rules.js";
 import { applyRecurringAdjustments } from "./payroll-personnel.service.js";
+import { workplaceResolver } from "./payroll-workplace.service.js";
+import { decryptOptional } from "../../utils/crypto.js";
 import { computeTimesheets, premiumDaysFor, type TimesheetFigures } from "./payroll-timesheet.service.js";
 
 /** Toplu girişte sistem rakamlarına eklenebilen alanlar */
@@ -187,6 +189,7 @@ export async function getPeriodSummary(year: number, month: number) {
       status: period.status,
       calculatedAt: period.calculatedAt,
       closedAt: period.closedAt,
+      paymentDate: period.paymentDate ? period.paymentDate.toISOString().slice(0, 10) : null,
     },
     counts: {
       wageCards: cards,
@@ -1632,18 +1635,24 @@ export async function getSlip(id: number) {
 }
 
 /**
- * Ücret pusulası için bordro ayrıntıları (bir ya da birçok kişi).
- * Bordroya aktarılmayan fişler pusulaya girmez; icra/nafaka kesintileri dosya
- * bazında gelir.
+ * Ücret pusulası ve bordro için ayrıntılar (bir ya da birçok kişi).
+ * - Bordroya aktarılmayan fişler pusulaya girmez; icra/nafaka kesintileri
+ *   dosya bazında gelir.
+ * - actorId verilirse (PDF bordro) TC kimlik no açılır ve her kişi için
+ *   SensitiveAccessLog'a EXPORT yazılır; verilmezse TC gelmez.
+ * - İşveren bilgileri personelin firmasına göre (Bordro İşyeri Bilgileri).
+ * - Ödeme tarihi: dönemde girilen; yoksa son banka dosyasının ödeme tarihi.
  */
-export async function getSlipDetails(ids: number[]) {
+export async function getSlipDetails(ids: number[], actorId?: number) {
   const rows = await prisma.payrollSlip.findMany({
     where: { id: { in: ids } },
     include: { user: { select: personSelect }, period: true },
   });
   if (rows.length === 0) return [];
   const pairs = rows.map((row) => ({ periodId: row.periodId, userId: row.userId }));
-  const [sheets, adjustments, garnishments] = await Promise.all([
+  const userIds = [...new Set(rows.map((row) => row.userId))];
+  const periodIds = [...new Set(rows.map((row) => row.periodId))];
+  const [sheets, adjustments, garnishments, profiles, cards, bankExports, resolveWorkplace] = await Promise.all([
     prisma.payrollTimesheet.findMany({ where: { OR: pairs }, include: timesheetInclude }),
     prisma.payrollAdjustment.findMany({ where: { OR: pairs, includeInPayroll: true }, orderBy: { createdAt: "asc" } }),
     prisma.payrollGarnishmentDeduction.findMany({
@@ -1651,7 +1660,36 @@ export async function getSlipDetails(ids: number[]) {
       include: { garnishment: { select: { type: true, fileNo: true } } },
       orderBy: { id: "asc" },
     }),
+    prisma.personnelProfile.findMany({
+      where: { userId: { in: userIds } },
+      select: { userId: true, tcNoEnc: true, company: { select: { id: true, name: true } } },
+    }),
+    prisma.payrollPersonnelCard.findMany({
+      where: { userId: { in: userIds } },
+      select: { userId: true, sgkNumber: true, position: true, profession: true },
+    }),
+    prisma.payrollBankExport.findMany({
+      where: { periodId: { in: periodIds } },
+      select: { periodId: true, paymentDate: true },
+      orderBy: { createdAt: "desc" },
+    }),
+    workplaceResolver(),
   ]);
+
+  const profileOf = new Map(profiles.map((row) => [row.userId, row]));
+  const cardOf = new Map(cards.map((row) => [row.userId, row]));
+  const tcOf = new Map<number, string | null>();
+  if (actorId !== undefined) {
+    for (const userId of userIds) tcOf.set(userId, decryptOptional(profileOf.get(userId)?.tcNoEnc ?? null));
+    const withTc = userIds.filter((userId) => tcOf.get(userId));
+    if (withTc.length > 0) {
+      await prisma.sensitiveAccessLog.createMany({
+        data: withTc.map((userId) => ({ viewerId: actorId, targetUserId: userId, field: "TC_NO" as const, action: "EXPORT" as const })),
+      });
+    }
+  }
+  const day = (value: Date | null | undefined) => (value ? value.toISOString().slice(0, 10) : null);
+
   const key = (periodId: number, userId: number) => `${periodId}:${userId}`;
   const order = new Map(ids.map((id, index) => [id, index]));
   return rows
@@ -1659,9 +1697,24 @@ export async function getSlipDetails(ids: number[]) {
     .map((row) => {
       const k = key(row.periodId, row.userId);
       const sheet = sheets.find((item) => key(item.periodId, item.userId) === k);
+      const card = cardOf.get(row.userId);
+      const tcNo = tcOf.get(row.userId) ?? null;
+      const bankDate = bankExports.find((item) => item.periodId === row.periodId)?.paymentDate;
       return {
         slip: serializeSlip(row),
-        period: { year: row.period.year, month: row.period.month, status: row.period.status },
+        period: {
+          year: row.period.year,
+          month: row.period.month,
+          status: row.period.status,
+          paymentDate: day(row.period.paymentDate) ?? day(bankDate),
+        },
+        identity: {
+          tcNo,
+          // 2008'den beri SGK sicil no TC kimlik no ile aynıdır; kartta ayrıca girildiyse o
+          sgkNo: card?.sgkNumber ?? tcNo,
+          jobTitle: row.user.profile?.jobTitle?.nameTr ?? card?.position ?? card?.profession ?? null,
+        },
+        employer: resolveWorkplace(profileOf.get(row.userId)?.company ?? null),
         timesheet: sheet ? serializeTimesheet(sheet) : null,
         adjustments: adjustments
           .filter((item) => key(item.periodId, item.userId) === k)

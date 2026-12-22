@@ -161,6 +161,8 @@ export type PeriodSummary = {
     status: PeriodStatus;
     calculatedAt: string | null;
     closedAt: string | null;
+    /** Maaş ödeme tarihi (YYYY-AA-GG) */
+    paymentDate: string | null;
   };
   counts: {
     wageCards: number;
@@ -360,9 +362,29 @@ export type SlipTotals = Pick<
 /** Bordroya yansıyan bütün kalem türleri (Ek Ödeme ve Kesinti Fişleri dahil) */
 export type SlipAdjustmentKind = AdjustmentKind | "NET_GROSSUP_EARNING" | "GROSS_DEDUCTION";
 
+/** Bordroda yazan işveren / işyeri bilgileri */
+export type WorkplaceInfo = {
+  tradeName: string | null;
+  sgkWorkplaceNo: string | null;
+  taxOffice: string | null;
+  taxNumber: string | null;
+  address: string | null;
+};
+
+export type Workplace = WorkplaceInfo & {
+  /** null: firması girilmemiş personel */
+  companyId: number | null;
+  companyName: string | null;
+  /** Ücret kartı olan aktif personel sayısı */
+  personCount: number;
+};
+
 export type SlipDetail = {
   slip: Slip;
-  period: { year: number; month: number; status: PeriodStatus };
+  period: { year: number; month: number; status: PeriodStatus; paymentDate?: string | null };
+  /** PDF bordro için: TC kimlik no, SGK sicil no, görevi */
+  identity?: { tcNo: string | null; sgkNo: string | null; jobTitle: string | null };
+  employer?: WorkplaceInfo & { companyName: string | null };
   timesheet: Timesheet | null;
   adjustments: { id: number; kind: SlipAdjustmentKind; title: string; amount: string }[];
   /** İcra/nafaka kesintileri, dosya bazında */
@@ -378,6 +400,13 @@ export const fetchPeriodSummary = (year: number, month: number) =>
 
 export const setPeriodClosed = (year: number, month: number, closed: boolean) =>
   apiFetch<PeriodSummary>("/payroll/period/close", post({ year, month, closed }));
+
+export const setPaymentDate = (year: number, month: number, paymentDate: string | null) =>
+  apiFetch<PeriodSummary>("/payroll/period/payment-date", put({ year, month, paymentDate }));
+
+export const fetchWorkplaces = () => apiFetch<{ workplaces: Workplace[] }>("/payroll/workplaces").then((r) => r.workplaces);
+export const saveWorkplace = (body: WorkplaceInfo & { companyId: number | null }) =>
+  apiFetch<{ workplaces: Workplace[] }>("/payroll/workplaces", put(body)).then((r) => r.workplaces);
 
 export const fetchWageCards = () => apiFetch<{ cards: WageCardRow[] }>("/payroll/wage-cards").then((r) => r.cards);
 
