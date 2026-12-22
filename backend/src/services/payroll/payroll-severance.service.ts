@@ -130,12 +130,15 @@ function compute(input: SeveranceCalcInput) {
     `Toplam ${r!.totalDays} Gün Çalışmıştır (${length.years} Yıl / ${length.months} Ay / ${length.days} Gün). ` +
     `${full.noticeDays} Gün İhbar Tazminatı Hakedilmiştir, ` +
     (full.severanceEligible ? "kıdem tazminatı hakedilmiştir." : "henüz kıdem tazminatı hakedilmemiştir!");
-  return { r: r!, length, summary };
+  return { r: r!, length, summary, full };
 }
 
-function serializeResult({ r, length, summary }: ReturnType<typeof compute>) {
+function serializeResult({ r, length, summary, full }: ReturnType<typeof compute>) {
   return {
     summary,
+    /** Kutulardan bağımsız: hizmet süresine göre kıdem hakkı ve ihbar günü */
+    entitledSeverance: full.severanceEligible,
+    entitledNoticeDays: full.noticeDays,
     years: length.years,
     months: length.months,
     days: length.days,

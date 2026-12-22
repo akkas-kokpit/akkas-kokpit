@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils";
 
 import { openPrintWindow, printSeveranceSlip } from "./kidem-ihbar-print";
 import { FormRow, Lookup } from "./lookup-field";
-import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
+import { BackLink, errorText, Notice, PayrollActionBar, selectClass } from "./payroll-shared";
 
 type Form = {
   userId: number | null;
@@ -272,29 +272,28 @@ export function KidemIhbarFisiScreen() {
   const label = "md:w-40";
 
   return (
-    <form onSubmit={submit} className="flex min-h-full flex-1 flex-col gap-3">
-      <PayrollHeader
-        back={{ href: "/bordrolama/kidem-ihbar", label: "Kıdem, İhbar Tazminatı Fişleri" }}
-        title="Kıdem-İhbar Hesapla"
-        description={readOnly ? "İnceleme: fiş değiştirilemez." : "Sicil no seçince bilgiler kartlardan gelir; değerler değiştirilebilir. Hesap Bordro Hesaplama ile aynı."}
-      />
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 pt-2">
-        <div className="flex items-center gap-2 text-sm">
+    <form onSubmit={submit} className="flex min-h-full flex-1 flex-col gap-2">
+      {/* DİA'daki form gibi tek ekran: sekmesiz, tek satırlık üst kısım */}
+      <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2 shadow-sm">
+        <BackLink href="/bordrolama/kidem-ihbar" label="Kıdem, İhbar Tazminatı Fişleri" />
+        <h1 className="text-lg font-semibold tracking-tight">
+          Kıdem-İhbar Hesapla
+          {readOnly && <span className="ml-2 text-xs font-normal text-muted-foreground">(inceleme)</span>}
+        </h1>
+        <label className="ml-auto flex items-center gap-2 text-sm">
           <span className="font-medium">Firma</span>
-          <select className={cn(selectClass, "h-8 w-56")} value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={readOnly}>
+          <select className={cn(selectClass, "h-8 w-48")} value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={readOnly}>
             <option value="all">GENEL</option>
             <option value="0">Firmasız</option>
             {companies.map(([cid, name]) => (
               <option key={cid} value={cid}>{name}</option>
             ))}
           </select>
-        </div>
-
-        <fieldset className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-4" disabled={readOnly}>
-          <legend className="px-1 text-sm">
-            Personel Kart Bilgileri
-            {readOnly && <span className="ml-2 text-xs text-muted-foreground">(inceleme)</span>}
-          </legend>
+        </label>
+      </div>
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-2">
+        <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-4 pt-1 pb-3" disabled={readOnly}>
+          <legend className="px-1 text-sm">Personel Kart Bilgileri</legend>
 
           <FormRow label="Sicil No" labelClass={label}>
             <Lookup
@@ -305,9 +304,8 @@ export function KidemIhbarFisiScreen() {
               onPick={(key) => void loadDefaults(Number(key), false)}
               disabled={readOnly}
             />
-          </FormRow>
-          <FormRow label="Görevi" labelClass={label}>
-            <Input className="h-8 flex-1 bg-muted/50" readOnly tabIndex={-1} value={person?.jobTitle ?? ""} aria-label="Görevi" />
+            <span className="ml-2 text-sm">Görevi</span>
+            <Input className="h-8 w-56 bg-muted/50" readOnly tabIndex={-1} value={person?.jobTitle ?? ""} aria-label="Görevi" />
           </FormRow>
           <FormRow label="İşe Başlama Tarihi" labelClass={label}>
             <Input type="date" className="h-8 w-40" value={form.startDate} onChange={(e) => set({ startDate: e.target.value })} aria-label="İşe Başlama Tarihi" required />
@@ -317,7 +315,7 @@ export function KidemIhbarFisiScreen() {
             <span className="w-8 text-xs text-muted-foreground">{weekday(form.endDate)}</span>
           </FormRow>
           <FormRow label="Çalışma Süresi" labelClass={label}>
-            <div className={cn("min-h-8 flex-1 rounded-md border border-border bg-muted/50 px-2 py-1.5 text-sm font-semibold", previewError && "text-destructive")}>
+            <div className={cn("min-h-8 flex-1 rounded-md border border-border bg-muted/50 px-2 py-1 text-sm font-semibold", previewError && "text-destructive")}>
               {previewError ?? preview?.summary ?? ""}
             </div>
           </FormRow>
@@ -339,33 +337,31 @@ export function KidemIhbarFisiScreen() {
           </FormRow>
           {hint && !readOnly && <p className="text-xs text-muted-foreground md:pl-40">{hint}</p>}
 
-          <div className="mt-1 flex flex-col gap-2 rounded-md border border-border p-3">
-            <span className="text-sm">Cari Fiş Tarihi ve Muhasebeleştirme Tarihi</span>
+          <FormRow label="Cari Fiş Tarihi" labelClass={label}>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>Cari Fiş Tarihi</span>
               <Input type="date" className="h-8 w-40" value={form.ledgerDate} onChange={(e) => set({ ledgerDate: e.target.value })} aria-label="Cari Fiş Tarihi" />
-              <span className="ml-2">Muhasebeleştirme Tarihi</span>
+              <span className="ml-1">Muhasebeleştirme</span>
               <Input type="date" className="h-8 w-40" value={form.accountingDate} onChange={(e) => set({ accountingDate: e.target.value })} aria-label="Muhasebeleştirme Tarihi" />
-              <span className="ml-2">MUHSGK Beyan Dönemi</span>
+              <span className="ml-1">MUHSGK Beyan Dönemi</span>
               <select className={cn(selectClass, "h-8 w-48")} value={form.muhsgkPeriod} onChange={(e) => set({ muhsgkPeriod: e.target.value as MuhsgkPeriod })} aria-label="MUHSGK Beyan Dönemi">
                 {(Object.keys(MUHSGK_PERIODS) as MuhsgkPeriod[]).map((key) => (
                   <option key={key} value={key}>{MUHSGK_PERIODS[key]}</option>
                 ))}
               </select>
-              <label className="ml-2 flex items-center gap-2">
+              <label className="ml-1 flex items-center gap-2">
                 <input type="checkbox" className="size-4 accent-teal-600" checked={form.includeInMuhsgk} onChange={(e) => set({ includeInMuhsgk: e.target.checked })} />
-                MUHSGK Dahil Edilsin
+                MUHSGK Dahil
               </label>
             </div>
-          </div>
+          </FormRow>
         </fieldset>
 
-        <div className="grid gap-3 md:grid-cols-2">
-          <fieldset className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-4" disabled={readOnly}>
+        <div className="grid gap-2 md:grid-cols-2">
+          <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-4 pt-1 pb-3" disabled={readOnly}>
             <legend className="flex items-center gap-2 px-1 text-sm">
               <input type="checkbox" className="size-4 accent-teal-600" checked={form.includeNotice} onChange={(e) => set({ includeNotice: e.target.checked })} aria-label="İhbar tazminatı" />
               İhbar tazminatı
-              {preview && <span className="text-xs text-muted-foreground">({preview.noticeDays || preview.noticeWeeks * 7 || 0} gün)</span>}
+              {preview && <span className="text-xs text-muted-foreground">({preview.entitledNoticeDays} gün)</span>}
             </legend>
             <FormRow label="İhbar tazminatı" labelClass="md:w-32">{readonlyAmount(show(preview?.noticeGross, form.includeNotice), "İhbar tazminatı")}</FormRow>
             <FormRow label="Gelir Vergisi" labelClass="md:w-32">{readonlyAmount(show(preview?.noticeIncomeTax, form.includeNotice), "İhbar gelir vergisi")}</FormRow>
@@ -376,11 +372,11 @@ export function KidemIhbarFisiScreen() {
             <FormRow label="Net Ödenen" labelClass="md:w-32">{readonlyAmount(show(preview?.noticeNet, form.includeNotice), "İhbar net ödenen", true)}</FormRow>
           </fieldset>
 
-          <fieldset className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-4" disabled={readOnly}>
+          <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-4 pt-1 pb-3" disabled={readOnly}>
             <legend className="flex items-center gap-2 px-1 text-sm">
               <input type="checkbox" className="size-4 accent-teal-600" checked={form.includeSeverance} onChange={(e) => set({ includeSeverance: e.target.checked })} aria-label="Kıdem tazminatı" />
               Kıdem tazminatı
-              {preview && !preview.severanceEligible && <span className="text-xs text-destructive">(1 yıl dolmadı)</span>}
+              {preview && !preview.entitledSeverance && <span className="text-xs text-destructive">(1 yıl dolmadı)</span>}
             </legend>
             <FormRow label="Hesaplanacak Ücret" labelClass="md:w-32">
               {readonlyAmount(show(preview?.severanceBase, form.includeSeverance), "Kıdem hesaplanacak ücret")}

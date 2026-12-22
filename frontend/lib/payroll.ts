@@ -1121,6 +1121,8 @@ export type SeveranceInput = SeveranceCalcInput & {
 };
 export type SeverancePreview = {
   summary: string;
+  entitledSeverance: boolean;
+  entitledNoticeDays: number;
   years: number;
   months: number;
   days: number;
