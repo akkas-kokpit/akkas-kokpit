@@ -109,10 +109,12 @@ function filterPeople(people: OverviewPersonDay[], query: string) {
       const entries = nameMatches
         ? person.entries
         : person.entries.filter(
-            (e) =>
-              normalize(e.description).includes(query) ||
-              normalize(e.vehicle.plate).includes(query),
-          );
+          (e) =>
+            normalize(e.description).includes(query) ||
+            normalize(e.vehicle?.plate ?? e.personalPlate ?? "").includes(
+              query,
+            ),
+        );
 
       return { ...person, entries };
     })
@@ -336,6 +338,19 @@ export function DailyOverviewScreen() {
                       {person.vehicles.map((v) => (
                         <PlateBadge key={v.id} plate={v.plate} />
                       ))}
+                      {person.ownTransport?.mode === "PERSONAL_VEHICLE" && (
+                        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                          Şahsi
+                          {person.ownTransport.personalPlate && (
+                            <PlateBadge plate={person.ownTransport.personalPlate} />
+                          )}
+                        </span>
+                      )}
+                      {person.ownTransport?.mode === "PUBLIC_TRANSPORT" && (
+                        <span className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
+                          Toplu taşıma
+                        </span>
+                      )}
                     </span>
                   </header>
 

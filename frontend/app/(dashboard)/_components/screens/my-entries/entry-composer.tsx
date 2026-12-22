@@ -1,21 +1,47 @@
 "use client";
 
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { CircleAlert } from "lucide-react";
+import { BusFront, CarFront, CircleAlert, UserRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { createEntry, type DailyEntry } from "@/lib/daily-entries";
+import {
+  createEntry,
+  TRANSPORT_LABELS,
+  type DailyEntry,
+  type OwnTransportMode,
+} from "@/lib/daily-entries";
 import { cn } from "@/lib/utils";
 
 const MAX_LENGTH = 2000;
 
+const OWN_MODES: { value: OwnTransportMode; icon: typeof UserRound }[] = [
+  { value: "PERSONAL_VEHICLE", icon: UserRound },
+  { value: "PUBLIC_TRANSPORT", icon: BusFront },
+];
+
 interface EntryComposerProps {
   date: string;
   today: string;
+  /** O gün şirket aracı atanmışsa ulaşım sorulmaz */
+  hasCompanyVehicle: boolean;
+  /** Günün önceki kaydındaki ulaşım (varsa seçili gelir) */
+  initialMode?: OwnTransportMode;
+  /** Şahsi araçta önerilen plaka: günün önceki kaydı ya da profil */
+  initialPlate: string;
   onCreated: (entry: DailyEntry) => void | Promise<void>;
 }
 
-export function EntryComposer({ date, onCreated }: EntryComposerProps) {
+export function EntryComposer({
+  date,
+  hasCompanyVehicle,
+  initialMode,
+  initialPlate,
+  onCreated,
+}: EntryComposerProps) {
+  const [mode, setMode] = useState<OwnTransportMode | null>(
+    initialMode ?? null,
+  );
+  const [plate, setPlate] = useState(initialPlate);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -23,7 +49,13 @@ export function EntryComposer({ date, onCreated }: EntryComposerProps) {
 
   const trimmed = text.trim();
   const isTooLong = text.length > MAX_LENGTH;
-  const canSubmit = trimmed.length > 0 && !isTooLong && !isSubmitting;
+  const needsTransport = !hasCompanyVehicle;
+  const transportReady =
+    !needsTransport ||
+    mode === "PUBLIC_TRANSPORT" ||
+    (mode === "PERSONAL_VEHICLE" && plate.trim().length > 0);
+  const canSubmit =
+    trimmed.length > 0 && !isTooLong && transportReady && !isSubmitting;
 
   async function submit() {
     if (!canSubmit) return;
@@ -35,6 +67,13 @@ export function EntryComposer({ date, onCreated }: EntryComposerProps) {
       const entry = await createEntry({
         entryDate: date,
         description: trimmed,
+        ...(needsTransport && mode
+          ? {
+            transportMode: mode,
+            personalPlate:
+              mode === "PERSONAL_VEHICLE" ? plate.trim() : null,
+          }
+          : {}),
       });
       setText("");
       await onCreated(entry);
@@ -63,6 +102,75 @@ export function EntryComposer({ date, onCreated }: EntryComposerProps) {
       onSubmit={handleSubmit}
       className="flex flex-col gap-2.5 rounded-xl border border-border bg-card px-4 py-3.5 transition-colors focus-within:border-ring"
     >
+      {needsTransport && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1.5 text-sm font-medium">
+            Sahaya nasıl çıktın?
+          </legend>
+          <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2">
+            <div
+              aria-disabled
+              className="flex min-h-11 flex-col items-center justify-center rounded-lg border border-dashed border-input px-2 py-1.5 text-center text-subtle"
+            >
+              <span className="flex items-center gap-1.5 text-sm">
+                <CarFront className="size-4" aria-hidden />
+                {TRANSPORT_LABELS.COMPANY_VEHICLE}
+              </span>
+              <span className="text-[11px]">Atanmış aracın yok</span>
+            </div>
+            {OWN_MODES.map(({ value, icon: Icon }) => {
+              const selected = mode === value;
+              return (
+                <label
+                  key={value}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/40",
+                    selected
+                      ? "border-2 border-primary bg-accent font-semibold"
+                      : "border-input bg-background hover:bg-accent/60",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name={`transport-${date}`}
+                    value={value}
+                    checked={selected}
+                    onChange={() => setMode(value)}
+                    className="sr-only"
+                  />
+                  <Icon className="size-4" aria-hidden />
+                  {TRANSPORT_LABELS[value]}
+                </label>
+              );
+            })}
+          </div>
+
+          {mode === "PERSONAL_VEHICLE" && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-background px-3 py-2">
+              <label htmlFor="personal-plate" className="text-sm text-muted-foreground">
+                Plaka
+              </label>
+              <input
+                id="personal-plate"
+                value={plate}
+                onChange={(event) =>
+                  setPlate(event.target.value.toLocaleUpperCase("tr-TR"))
+                }
+                placeholder="34 ABC 123"
+                maxLength={15}
+                autoComplete="off"
+                className="h-9 w-36 rounded-md border border-input bg-card px-2.5 font-mono text-sm tracking-wide outline-none placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+              />
+              <span className="text-xs text-subtle">
+                {initialPlate
+                  ? "Profilindeki plaka geldi; başka araçla gittiysen değiştir."
+                  : "İlk girdiğin plaka profiline kaydedilir."}
+              </span>
+            </div>
+          )}
+        </fieldset>
+      )}
+
       <div className="flex flex-col gap-1.5">
         <label htmlFor="entry-text" className="text-sm font-medium">
           Günün işi

@@ -12,6 +12,7 @@ import {
   relativeDayLabel,
   type DailyEntry,
   type MyDay,
+  type OwnTransportMode,
 } from "@/lib/daily-entries";
 import { cn } from "@/lib/utils";
 
@@ -109,6 +110,26 @@ export function MyEntriesScreen() {
 
   const currentDate = day.date;
   const vehicle = day.currentVehicle;
+
+  // Şirket aracı yoksa günün son kaydındaki ulaşım: composer'da seçili gelir
+  const lastOwnEntry = vehicle
+    ? undefined
+    : [...day.entries]
+      .reverse()
+      .find((entry) => entry.transportMode !== "COMPANY_VEHICLE");
+  const ownMode = lastOwnEntry?.transportMode as OwnTransportMode | undefined;
+  const ownPlate =
+    ownMode === "PERSONAL_VEHICLE"
+      ? (lastOwnEntry?.personalPlate ?? day.personalVehicle?.plate ?? null)
+      : null;
+  const ownCaption = ownPlate
+    ? [
+      "Şahsi araç",
+      day.personalVehicle?.plate === ownPlate ? day.personalVehicle.model : null,
+    ]
+      .filter(Boolean)
+      .join(" · ")
+    : undefined;
   const isFuture = day.date > day.today;
   const relative = relativeDayLabel(day.date, day.today);
   const isSwitching = isLoading && selectedDate !== day.date;
@@ -134,14 +155,15 @@ export function MyEntriesScreen() {
           <p className="text-[15px] leading-relaxed text-muted-foreground">
             {vehicle
               ? "Gittiğin yerleri ve yaptıklarını gün içinde buraya yaz, ertesi günün planını önceden ekle."
-              : day.date === day.today
-                ? "Bugün için sana atanmış araç yok"
-                : "Bu gün için sana atanmış araç yok"}
+              : `${day.date === day.today ? "Bugün" : "Bu gün"} sana atanmış şirket aracı yok. Sahaya şahsi aracınla ya da toplu taşımayla çıktıysan seçip kaydını girebilirsin.`}
           </p>
         </div>
         <LicensePlate
-          plate={vehicle?.plate ?? null}
-          model={vehicle?.brandModel}
+          plate={vehicle?.plate ?? ownPlate}
+          model={vehicle?.brandModel ?? ownCaption}
+          emptyLabel={
+            ownMode === "PUBLIC_TRANSPORT" ? "Toplu taşıma" : undefined
+          }
         />
       </section>
 
@@ -185,14 +207,17 @@ export function MyEntriesScreen() {
               Geçmiş günler kilitlidir. Bu günün kayıtlarını sadece
               görüntüleyebilirsin.
             </p>
-          ) : vehicle ? (
+          ) : (
             <EntryComposer
               key={day.date}
               date={day.date}
               today={day.today}
+              hasCompanyVehicle={!!vehicle}
+              initialMode={ownMode}
+              initialPlate={ownPlate ?? day.personalVehicle?.plate ?? ""}
               onCreated={handleCreated}
             />
-          ) : null}
+          )}
 
           <EntryTimeline
             entries={day.entries}

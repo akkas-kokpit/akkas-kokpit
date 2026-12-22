@@ -85,6 +85,12 @@ export function PersonFormPanel({
   const [email, setEmail] = useState(person?.email ?? "");
   const [phone, setPhone] = useState(formatPhone(person?.phone ?? ""));
   const [osgbUsername, setOsgbUsername] = useState(person?.osgbUsername ?? "");
+  const [personalPlate, setPersonalPlate] = useState(
+    person?.personalVehiclePlate ?? "",
+  );
+  const [personalModel, setPersonalModel] = useState(
+    person?.personalVehicleModel ?? "",
+  );
   const [role, setRole] = useState<UserRole>(person?.role ?? "USER");
 
   // Çalışma şekli kişi kartında (personel profili) tutulur; ayrı istekle kaydedilir.
@@ -146,6 +152,8 @@ export function PersonFormPanel({
       email: email.trim(),
       phone: phone.trim() || null,
       osgbUsername: osgbUsername.trim() || null,
+      personalVehiclePlate: personalPlate.trim() || null,
+      personalVehicleModel: personalModel.trim() || null,
       role,
     };
 
@@ -161,8 +169,7 @@ export function PersonFormPanel({
             await updateProfile(person.id, { workType: workType || null });
           } catch (err) {
             await onDone(
-              `${fullName(updated)} bilgileri güncellendi, ama çalışma şekli kaydedilemedi: ${
-                err instanceof Error ? err.message : "bilinmeyen hata"
+              `${fullName(updated)} bilgileri güncellendi, ama çalışma şekli kaydedilemedi: ${err instanceof Error ? err.message : "bilinmeyen hata"
               }. Kişi kartından tekrar deneyin.`,
             );
             return;
@@ -176,8 +183,7 @@ export function PersonFormPanel({
             await updateProfile(created.id, { workType });
           } catch (err) {
             await onDone(
-              `${fullName(created)} eklendi, ama çalışma şekli kaydedilemedi: ${
-                err instanceof Error ? err.message : "bilinmeyen hata"
+              `${fullName(created)} eklendi, ama çalışma şekli kaydedilemedi: ${err instanceof Error ? err.message : "bilinmeyen hata"
               }. Kişi kartından seçin.`,
             );
             return;
@@ -281,6 +287,41 @@ export function PersonFormPanel({
           className="h-11 bg-background placeholder:text-subtle placeholder:opacity-60"
         />
       </Field>
+
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
+        <Field
+          id="personal-plate"
+          label="Şahsi araç plakası"
+          error={fieldErrors.personalVehiclePlate}
+        >
+          <Input
+            id="personal-plate"
+            value={personalPlate}
+            onChange={(e) =>
+              setPersonalPlate(e.target.value.toLocaleUpperCase("tr-TR"))
+            }
+            placeholder="34 ABC 123"
+            autoComplete="off"
+            maxLength={15}
+            className="h-11 bg-background font-mono placeholder:text-subtle placeholder:opacity-60"
+          />
+        </Field>
+        <Field
+          id="personal-model"
+          label="Model"
+          error={fieldErrors.personalVehicleModel}
+        >
+          <Input
+            id="personal-model"
+            value={personalModel}
+            onChange={(e) => setPersonalModel(e.target.value)}
+            placeholder="Renault Clio"
+            autoComplete="off"
+            maxLength={60}
+            className="h-11 bg-background placeholder:text-subtle placeholder:opacity-60"
+          />
+        </Field>
+      </div>
 
       {showWorkType && (
         <Field id="work-type" label="Çalışma şekli">

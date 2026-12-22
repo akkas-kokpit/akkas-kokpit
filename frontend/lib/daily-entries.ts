@@ -1,7 +1,22 @@
 import { apiFetch } from "@/lib/api";
 import type { VehicleSummary } from "@/lib/vehicles";
 
+/** Sahaya nasıl çıkıldığı */
+export type TransportMode =
+  | "COMPANY_VEHICLE"
+  | "PERSONAL_VEHICLE"
+  | "PUBLIC_TRANSPORT";
 
+/** Şirket aracı olmayan günde çalışanın seçebildikleri */
+export type OwnTransportMode = Exclude<TransportMode, "COMPANY_VEHICLE">;
+
+export const TRANSPORT_LABELS: Record<TransportMode, string> = {
+  COMPANY_VEHICLE: "Şirket aracı",
+  PERSONAL_VEHICLE: "Şahsi araç",
+  PUBLIC_TRANSPORT: "Toplu taşıma",
+};
+
+export type PersonalVehicle = { plate: string; model: string | null };
 
 export type DailyEntry = {
   id: number;
@@ -10,14 +25,31 @@ export type DailyEntry = {
   isLocked: boolean;
   createdAt: string;
   updatedAt: string;
-  vehicle: VehicleSummary;
+  transportMode: TransportMode;
+  /** Şirket aracıyla girilen kayıtta araç; diğerlerinde null */
+  vehicle: VehicleSummary | null;
+  /** Şahsi araçla girilen kayıtta plaka */
+  personalPlate: string | null;
 };
+
+/** Kaydın yanında gösterilecek kısa ulaşım bilgisi: plaka ya da "Toplu taşıma" */
+export function entryTransportText(entry: DailyEntry): string {
+  if (entry.vehicle) return entry.vehicle.plate;
+  if (entry.transportMode === "PERSONAL_VEHICLE") {
+    return entry.personalPlate
+      ? `Şahsi · ${entry.personalPlate}`
+      : TRANSPORT_LABELS.PERSONAL_VEHICLE;
+  }
+  return TRANSPORT_LABELS[entry.transportMode];
+}
 
 export type MyDay = {
   date: string;
   today: string;
   isLocked: boolean;
   currentVehicle: VehicleSummary | null;
+  /** Kişi profilindeki şahsi araç */
+  personalVehicle: PersonalVehicle | null;
   entries: DailyEntry[];
 };
 
@@ -36,6 +68,9 @@ export async function fetchUpcoming(): Promise<DailyEntry[]> {
 export async function createEntry(input: {
   entryDate: string;
   description: string;
+  /** Sadece şirket aracı olmayan günde gönderilir */
+  transportMode?: OwnTransportMode;
+  personalPlate?: string | null;
 }): Promise<DailyEntry> {
   const result = await apiFetch<{ entry: DailyEntry }>("/daily-entries", {
     method: "POST",
