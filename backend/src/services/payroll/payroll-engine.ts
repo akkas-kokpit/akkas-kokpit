@@ -11,6 +11,9 @@
  * - BES: SGK matrahının %3'ü, tam liraya aşağı yuvarlanır
  * - Emekli çalışan (SGDP): işçi %7,5, işveren %24,75 (SGDP %22,5 + kısa vadeli
  *   %2,25); işsizlik primi ve Hazine indirimi yok. Asgari ücret istisnası aynı.
+ * - Çırak / stajyer (3308 sayılı Mesleki Eğitim Kanunu): işveren SGK primi ve işçi kesintisi yok
+ *   (iş kazası ve hastalık primini okul / MEB öder), BES yok. Ücretin brüt asgari ücreti
+ *   (gün oranında) aşmayan kısmı gelir ve damga vergisinden istisna; aşarsa normal hesaplanır.
  * - Kıdem: kıdeme esas ücret × toplam gün / 365 (giriş ve çıkış günü dahil)
  */
 
@@ -72,6 +75,8 @@ export type MonthlyPayrollInput = {
   sgdp?: boolean;
   /** Kişinin parametreleri (firma/şube/departman tanımı); verilmezse yılın GENEL tanımı */
   params?: PayrollYearParams;
+  /** 3308 sayılı Kanun kapsamında çırak / stajyer */
+  trainee?: boolean;
 };
 
 export type MonthlyPayrollResult = {
@@ -112,7 +117,10 @@ function computeMonth(input: MonthlyPayrollInput) {
   // SGK matrahı: taban ve tavan arasında
   const floor = ratio(money(p.sgkDailyFloor), days, 1);
   const ceiling = ratio(money(p.sgkDailyCeiling), days, 1);
-  const sgkBase = gross <= ZERO ? ZERO : max(min(gross, ceiling), floor);
+  const trainee = input.trainee === true;
+  const sgkBase = gross <= ZERO || trainee ? ZERO : max(min(gross, ceiling), floor);
+  // Çırak / stajyer: brüt asgari ücreti (gün oranında) aşmayan ücret vergiden istisna
+  const traineeExempt = trainee && gross <= ratio(money(p.minimumWageGross), days, 30);
 
   const sgdp = input.sgdp === true;
   const employeeSgk = round2(mul(sgkBase, money(sgdp ? p.sgdpEmployeeRate : p.employeeSgkRate)));
@@ -134,23 +142,23 @@ function computeMonth(input: MonthlyPayrollInput) {
     days,
     30,
   );
-  const incomeTaxPayableRaw = max(ZERO, taxRaw - exemptionRaw);
+  const incomeTaxPayableRaw = traineeExempt ? ZERO : max(ZERO, taxRaw - exemptionRaw);
 
   // Damga vergisi
   const stampRaw = mul(gross, money(p.stampTaxRate));
   const stampExemptionRaw = ratio(money(p.minimumWageStampExemption), days, 30);
-  const stampPayableRaw = max(ZERO, stampRaw - stampExemptionRaw);
+  const stampPayableRaw = traineeExempt ? ZERO : max(ZERO, stampRaw - stampExemptionRaw);
 
   const netBeforeBesRaw =
     gross - employeeSgk - employeeUnemployment - incomeTaxPayableRaw - stampPayableRaw;
 
-  const besDeduction = input.besEnrolled ? floorLira(mul(sgkBase, money(p.besRate))) : ZERO;
+  const besDeduction = input.besEnrolled && !trainee ? floorLira(mul(sgkBase, money(p.besRate))) : ZERO;
 
   // İşveren
   const employerSgk = round2(mul(sgkBase, money(sgdp ? p.sgdpEmployerRate : p.employerSgkRate)));
   const employerUnemployment = sgdp ? ZERO : round2(mul(sgkBase, money(p.employerUnemploymentRate)));
   // SGDP'li çalışanda Hazine indirimi uygulanmaz
-  const discountRate = sgdp
+  const discountRate = sgdp || trainee
     ? ZERO
     : input.treasuryDiscount === "manufacturing"
       ? money(p.treasuryDiscountRateManufacturing)
@@ -170,10 +178,10 @@ function computeMonth(input: MonthlyPayrollInput) {
     incomeTaxBase,
     cumulativeTaxBaseAfter: before + incomeTaxBase,
     incomeTaxCalculated: round2(taxRaw),
-    minimumWageIncomeTaxExemption: round2(min(exemptionRaw, taxRaw)),
+    minimumWageIncomeTaxExemption: round2(traineeExempt ? taxRaw : min(exemptionRaw, taxRaw)),
     incomeTaxPayable: round2(incomeTaxPayableRaw),
     stampTaxCalculated: round2(stampRaw),
-    minimumWageStampExemption: round2(min(stampExemptionRaw, stampRaw)),
+    minimumWageStampExemption: round2(traineeExempt ? stampRaw : min(stampExemptionRaw, stampRaw)),
     stampTaxPayable: round2(stampPayableRaw),
     netBeforeBes,
     besDeduction,

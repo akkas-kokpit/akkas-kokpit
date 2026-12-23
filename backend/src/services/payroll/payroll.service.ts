@@ -1206,15 +1206,26 @@ type CardForPay = NonNullable<Awaited<ReturnType<typeof prisma.payrollWageCard.f
   sgdp?: boolean;
   /** Personel Parametreleri'nde kişiye uyan tanım için firma / şube / departman */
   paramsScope?: ParameterScope;
+  trainee?: boolean;
 };
 
-/** Personel Kartı'nda sigorta grubu "Emekli (SGDP)" olanlar */
-async function sgdpUsers(userIds: number[]) {
+/**
+ * Personel Kartı'ndaki sigorta grubundan hesaba giren durum:
+ * "Emekli (SGDP)" → sgdp, "Çırak" ve "Stajyer" (3308 sayılı Kanun) → trainee
+ */
+async function insuranceFlags(userIds: number[]) {
   const rows = await prisma.payrollPersonnelCard.findMany({
-    where: { userId: { in: userIds }, insuranceGroup: "EMEKLI" },
-    select: { userId: true },
+    where: { userId: { in: userIds }, insuranceGroup: { in: ["EMEKLI", "CIRAK", "STAJYER"] } },
+    select: { userId: true, insuranceGroup: true },
   });
-  return new Set(rows.map((row) => row.userId));
+  const flags = new Map<number, { sgdp: boolean; trainee: boolean }>();
+  for (const row of rows) {
+    flags.set(row.userId, {
+      sgdp: row.insuranceGroup === "EMEKLI",
+      trainee: row.insuranceGroup === "CIRAK" || row.insuranceGroup === "STAJYER",
+    });
+  }
+  return (userId: number) => flags.get(userId) ?? { sgdp: false, trainee: false };
 }
 type SheetRow = NonNullable<Awaited<ReturnType<typeof prisma.payrollTimesheet.findUnique>>>;
 type AdjustmentRow = Awaited<ReturnType<typeof prisma.payrollAdjustment.findMany>>[number];
@@ -1229,6 +1240,7 @@ function engineOptions(card: CardForPay) {
         ? "manufacturing"
         : "standard") as "none" | "standard" | "manufacturing",
     sgdp: card.sgdp === true,
+    trainee: card.trainee === true,
   };
 }
 
@@ -1406,9 +1418,9 @@ export async function recalculateUsers(year: number, fromMonth: number, userIds:
       select: { userId: true, cumulativeTaxBaseAfter: true, period: { select: { month: true } } },
     }),
   ]);
-  const [retired, scopes] = await Promise.all([sgdpUsers(userIds), parameterScopes(userIds)]);
+  const [flagsOf, scopes] = await Promise.all([insuranceFlags(userIds), parameterScopes(userIds)]);
   const cardOf = new Map(
-    cards.map((card) => [card.userId, { ...card, sgdp: retired.has(card.userId), paramsScope: scopes.get(card.userId) }]),
+    cards.map((card) => [card.userId, { ...card, ...flagsOf(card.userId), paramsScope: scopes.get(card.userId) }]),
   );
   const garnish = await loadGarnishments(userIds, year, fromMonth);
   const cumulative = new Map<number, { month: number; value: Money }>();
@@ -1499,7 +1511,7 @@ export async function previewTimesheet(id: number, input: TimesheetInput) {
   if (!wageCard) badRequest("Bu kişinin ücret kartı yok.", "PAYROLL_NO_WAGE_CARD");
   const card = {
     ...wageCard,
-    sgdp: (await sgdpUsers([row.userId])).has(row.userId),
+    ...(await insuranceFlags([row.userId]))(row.userId),
     paramsScope: (await parameterScopes([row.userId])).get(row.userId),
   };
   const { year, month } = row.period;
@@ -1675,6 +1687,8 @@ function serializeSlip(row: SlipRow) {
     accountingExportedAt: row.accountingExportedAt,
     // Emekli (SGDP): matrah var ama işsizlik primi yok
     sgdp: m(row.sgkBase) > ZERO && m(row.employeeUnemployment) === ZERO && m(row.employeeSgk) > ZERO,
+    // Çırak / stajyer: kazanç var ama SGK matrahı yok
+    trainee: m(row.sgkBase) === ZERO && m(row.grossEarnings) > ZERO,
     ...amounts,
   };
 }
