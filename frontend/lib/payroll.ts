@@ -481,6 +481,8 @@ export type PuantajRow = {
   timesheet: Timesheet;
   slip: Slip | null;
   extras: { mealExempt: string; mealTaxable: string; healthInsurance: string; healthInsuranceExempt: string };
+  /** E-Bildirge'ye alındı mı: SAVED (dosya kaydedildi), SUBMITTED (SGK'ya verildi), ACCRUED (tahakkuk etti) */
+  sgk?: { status: "SAVED" | "SUBMITTED" | "ACCRUED" | string } | null;
 };
 
 export const fetchPuantajFisleri = (year: number, month: number | null) =>
