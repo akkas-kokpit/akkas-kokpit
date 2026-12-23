@@ -7,6 +7,7 @@ import { startDailyReportJobs } from "./modules/daily-report/daily-report.module
 import { startDailyEntryJobs } from "./modules/daily-entry/daily-entry.module.js";
 
 import { startPdksJobs } from "./modules/pdks/pdks.module.js";
+import { startSwitchboardDailyReport } from "./services/switchboard-daily-report.js";
 import { resumeSendJobs } from "./services/receivable-send-job.service.js";
 
 const port = Number(process.env.PORT ?? 4001);
@@ -36,6 +37,9 @@ async function startServer() {
 
   // Araçlar: sabah "bugünkü planınızı girin" bildirimi
   startDailyEntryJobs();
+
+  // Gelen aramalar: akşam Excel raporu (e-posta + Koqpit)
+  startSwitchboardDailyReport();
   const stopPdksJobs = startPdksJobs();
 
   // Cari Borçlar: yarıda kalan toplu WhatsApp gönderimi kaldığı yerden devam eder

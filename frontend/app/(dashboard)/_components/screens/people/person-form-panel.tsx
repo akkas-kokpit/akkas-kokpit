@@ -161,8 +161,7 @@ export function PersonFormPanel({
             await updateProfile(person.id, { workType: workType || null });
           } catch (err) {
             await onDone(
-              `${fullName(updated)} bilgileri güncellendi, ama çalışma şekli kaydedilemedi: ${
-                err instanceof Error ? err.message : "bilinmeyen hata"
+              `${fullName(updated)} bilgileri güncellendi, ama çalışma şekli kaydedilemedi: ${err instanceof Error ? err.message : "bilinmeyen hata"
               }. Kişi kartından tekrar deneyin.`,
             );
             return;
@@ -176,8 +175,7 @@ export function PersonFormPanel({
             await updateProfile(created.id, { workType });
           } catch (err) {
             await onDone(
-              `${fullName(created)} eklendi, ama çalışma şekli kaydedilemedi: ${
-                err instanceof Error ? err.message : "bilinmeyen hata"
+              `${fullName(created)} eklendi, ama çalışma şekli kaydedilemedi: ${err instanceof Error ? err.message : "bilinmeyen hata"
               }. Kişi kartından seçin.`,
             );
             return;

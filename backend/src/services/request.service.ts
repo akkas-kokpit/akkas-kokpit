@@ -37,6 +37,7 @@ import {
 import { buildRequestsWorkbook } from "../utils/request-excel.js";
 import { computeDueAt, isOpenStatus, requestNumber } from "../utils/request-sla.js";
 import type { RequestNotifier } from "./request-notifications.js";
+import type { RequestWorkTaskSync } from "./request-work-task-sync.js";
 
 /** İsteği yapan kişi: id ve izinleri (oturumdan) */
 export type RequestViewer = { id: number; permissions: readonly Permission[] };
@@ -74,6 +75,8 @@ export class RequestService {
   constructor(
     private readonly repository: RequestRepository,
     private readonly notifier: RequestNotifier,
+    /** Görev Yönetimi: işleme alınan talep karşılayan kişinin görevlerine düşer */
+    private readonly taskSync?: RequestWorkTaskSync,
   ) {}
 
   /* ---------------- Okuma ---------------- */
@@ -272,6 +275,10 @@ export class RequestService {
     );
 
     this.notifier.statusChanged(request.id, viewer.id, to, text ?? null);
+    await this.taskSync?.sync(request.id, viewer.id, {
+      canCreate: to === "IN_PROGRESS",
+      reopened: to === "IN_PROGRESS" && !isOpenStatus(from),
+    });
 
     return this.get(viewer, id);
   }
@@ -331,6 +338,7 @@ export class RequestService {
     }
 
     if (assigneeId !== null) this.notifier.assigned(request.id, viewer.id);
+    await this.taskSync?.sync(request.id, viewer.id);
 
     return this.get(viewer, id);
   }
@@ -369,6 +377,7 @@ export class RequestService {
         },
       ],
     );
+    await this.taskSync?.sync(id, viewer.id);
 
     return this.get(viewer, id);
   }

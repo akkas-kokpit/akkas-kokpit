@@ -1,17 +1,23 @@
 interface LicensePlateProps {
   plate: string | null;
   model?: string;
+  /** Plaka yokken kutuda yazan (varsayılan: "Araç atanmamış") */
+  emptyLabel?: string;
 }
 
-export function LicensePlate({ plate, model }: LicensePlateProps) {
+export function LicensePlate({
+  plate,
+  model,
+  emptyLabel = "Araç atanmamış",
+}: LicensePlateProps) {
   if (!plate) {
     return (
       <div
         role="img"
-        aria-label="Atanmış araç yok"
+        aria-label={emptyLabel}
         className="flex h-11 w-[190px] items-center justify-center rounded-md border-2 border-dashed border-ring text-sm text-muted-foreground sm:h-12 sm:w-[210px]"
       >
-        Araç atanmamış
+        {emptyLabel}
       </div>
     );
   }

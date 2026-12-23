@@ -209,7 +209,13 @@ const ACTION_PERMISSIONS = {
   "tasks:manage-all": {
     label: "Bütün görevleri yönet",
     group: "Görev Yönetimi",
-    note: "Ekip ayırmadan bütün çalışanlara görev atar; Görev Raporları'nda bütün ekipleri ve kişileri görür. Ekip yöneticisi bu izin olmadan yalnız kendi ekibine görev atar ve onu görür",
+    note: "Ekip ayırmadan bütün çalışanlara görev atar; Görev Raporları sayfasını açar ve orada bütün ekipleri ve kişileri görür. Ekip yöneticisi bu izin olmadan yalnız kendi ekibine görev atar",
+  },
+
+  "task-reports:team": {
+    label: "Görev Raporları: ekibinin işleri",
+    group: "Görev Yönetimi",
+    note: "Görev Raporları sayfasını açar. Ekip yöneticisi yönettiği ekiplerin panosunu görür ve kart sürükleyerek görev aktarır; yönetici olmayan kişi üyesi olduğu ekiplerin panosunu görür, görevleri açıp okur ama aktaramaz ve yorum yazamaz",
   },
 
   "offers:view-all": {
@@ -273,7 +279,7 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
   "tasks:view":
     "Kendisine atanan görevleri görür, durumunu değiştirir, yorum ve dosya ekler. Ekip yöneticisiyse buradan kendi ekibinin üyelerine görev de atar",
   "task-reports:view":
-    "Kimin üstünde ne iş var: kişilerin sütun olduğu bir panoda açık, geciken, tamamlanan ve iptal edilen görevler; kart sürüklenerek görev başka kişiye aktarılır. Ekip yöneticisi yalnız kendi ekiplerini görür; ekip yöneticisi olmayan biri için ayrıca \"Bütün görevleri yönet\" gerekir",
+    "Görev Raporları sayfasını açar ve panoda yalnız kendi işlerini (kendi sütununu) görür. Ekibinin işleri için \"Görev Raporları: ekibinin işleri\", herkes için \"Bütün görevleri yönet\" verilir; bu ikisi sayfayı kendiliğinden de açar",
   "my-vehicle-requests:view":
     "Araç talebi açar, talebinin sonucunu görür ve bekleyen talebini geri çeker",
   "leave-requests:view":

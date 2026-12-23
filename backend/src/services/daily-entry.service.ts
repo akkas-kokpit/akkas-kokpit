@@ -7,9 +7,11 @@ import type {
   CreateDailyEntryInput,
   DailyEntryItem,
   MyDayResponse,
+  PersonalVehicle,
   UpdateDailyEntryInput,
 } from "../types/daily-entry.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { isValidPlate, normalizePlate } from "../utils/normalize-plate.js";
 import {
   fromDateOnly,
   toDateOnly,
@@ -29,9 +31,10 @@ export class DailyEntryService {
     const today = todayInIstanbul();
     const day = date ?? today;
 
-    const [entries, dayAssignments] = await Promise.all([
+    const [entries, dayAssignments, personal] = await Promise.all([
       this.dailyEntryRepository.findByUserAndDate(userId, toDateOnly(day)),
       this.dailyEntryRepository.findAssignmentsForDay(userId, day),
+      this.dailyEntryRepository.findPersonalVehicle(userId),
     ]);
 
     return {
@@ -39,6 +42,7 @@ export class DailyEntryService {
       today,
       isLocked: day < today,
       currentVehicle: this.pickVehicle(dayAssignments, day === today),
+      personalVehicle: this.toPersonalVehicle(personal),
       entries: entries.map((entry) => this.serialize(entry, today)),
     };
   }
@@ -71,19 +75,22 @@ export class DailyEntryService {
       payload.entryDate === today,
     );
 
-    if (!vehicle) {
-      throw new AppError(
-        "Bu gün için sana atanmış araç yok. Kayıt girebilmek için araç yöneticisiyle görüş.",
-        {
-          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-          code: "NO_ASSIGNED_VEHICLE",
-        },
-      );
-    }
+    // Atanmış araç varsa varsayılan şirket aracıdır; araç arızalı / serviste
+    // olabileceği için çalışan şahsi araç ya da toplu taşıma da seçebilir.
+    // O zaman kayda araç bağlanmaz (araç raporunda o gün kullanılmamış görünür).
+    const mode = payload.transportMode;
+    const transport =
+      vehicle && (!mode || mode === "COMPANY_VEHICLE")
+        ? {
+            transportMode: "COMPANY_VEHICLE" as const,
+            vehicleId: vehicle.id,
+            personalPlate: null,
+          }
+        : await this.resolveOwnTransport(userId, payload);
 
     const entry = await this.dailyEntryRepository.create({
       userId,
-      vehicleId: vehicle.id,
+      ...transport,
       entryDate: toDateOnly(payload.entryDate),
       type: "PLANNED",
       description: payload.description.trim(),
@@ -113,6 +120,74 @@ export class DailyEntryService {
     this.assertNotLocked(fromDateOnly(entry.entryDate), todayInIstanbul());
 
     await this.dailyEntryRepository.delete(entryId);
+  }
+
+  /**
+   * Şirket aracı dışındaki ulaşım: şahsi araç ya da toplu taşıma. Atanmış
+   * aracı olmayan günde bu ikisinden biri zorunludur. Şahsi araçta plaka girilmemişse profildeki plaka kullanılır;
+   * profilde plaka yoksa girilen plaka profile de kaydedilir.
+   */
+  private async resolveOwnTransport(
+    userId: number,
+    payload: CreateDailyEntryInput,
+  ) {
+    const mode = payload.transportMode;
+
+    if (mode !== "PERSONAL_VEHICLE" && mode !== "PUBLIC_TRANSPORT") {
+      throw new AppError(
+        "Bu gün sana atanmış şirket aracı yok. Sahaya nasıl çıktığını seç: şahsi araç ya da toplu taşıma.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "TRANSPORT_REQUIRED",
+          errors: [{ field: "transportMode", message: "Ulaşım şeklini seç." }],
+        },
+      );
+    }
+
+    if (mode === "PUBLIC_TRANSPORT") {
+      return { transportMode: mode, vehicleId: null, personalPlate: null };
+    }
+
+    const profile = await this.dailyEntryRepository.findPersonalVehicle(userId);
+    const raw = payload.personalPlate?.trim() || profile?.personalVehiclePlate;
+
+    if (!raw) {
+      throw new AppError("Şahsi aracının plakasını gir.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "PERSONAL_PLATE_REQUIRED",
+        errors: [{ field: "personalPlate", message: "Plaka zorunludur." }],
+      });
+    }
+
+    const plate = normalizePlate(raw);
+
+    if (!isValidPlate(plate)) {
+      throw new AppError("Plaka 34 ABC 123 biçiminde olmalı.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "INVALID_PLATE",
+        errors: [{ field: "personalPlate", message: "Geçersiz plaka." }],
+      });
+    }
+
+    if (!profile?.personalVehiclePlate) {
+      await this.dailyEntryRepository.savePersonalPlate(userId, plate);
+    }
+
+    return { transportMode: mode, vehicleId: null, personalPlate: plate };
+  }
+
+  private toPersonalVehicle(
+    profile: {
+      personalVehiclePlate: string | null;
+      personalVehicleModel: string | null;
+    } | null,
+  ): PersonalVehicle | null {
+    if (!profile?.personalVehiclePlate) return null;
+
+    return {
+      plate: profile.personalVehiclePlate,
+      model: profile.personalVehicleModel,
+    };
   }
 
   /**
@@ -193,7 +268,9 @@ export class DailyEntryService {
       isLocked: entryDate < today,
       createdAt: entry.createdAt.toISOString(),
       updatedAt: entry.updatedAt.toISOString(),
+      transportMode: entry.transportMode,
       vehicle: entry.vehicle,
+      personalPlate: entry.personalPlate,
     };
   }
 }

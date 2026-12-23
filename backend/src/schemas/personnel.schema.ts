@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isValidPlate, normalizePlate } from "../utils/normalize-plate.js";
+
 /*
  * NOT: Bu dosya, validate() middleware'inin { params, body } biçiminde
  * bir Zod şeması beklediği varsayımıyla yazıldı. user.schema.ts farklı
@@ -11,6 +13,16 @@ import { z } from "zod";
 const id = z.coerce.number().int().positive();
 
 const userParams = z.object({ id });
+
+/** Şahsi araç plakası: "34abc123" → "34 ABC 123"; "" → null */
+const optionalPlate = z
+    .string()
+    .trim()
+    .max(15, "Plaka en fazla 15 karakter olabilir.")
+    .transform((v) => (v === "" ? null : normalizePlate(v)))
+    .refine((v) => v === null || isValidPlate(v), "Plaka 34 ABC 123 biçiminde olmalı.")
+    .nullable()
+    .optional();
 
 /** "" → null, boşluklar kırpılır */
 const optionalText = (max: number) =>
@@ -162,6 +174,8 @@ export const updateProfileSchema = z.object({
             maritalStatus: maritalStatus.nullable().optional(),
             personalEmails: personalEmailList,
             personalPhone: optionalPhone,
+            personalVehiclePlate: optionalPlate,
+            personalVehicleModel: optionalText(60),
             officialStartDate: optionalDate,
             leaveDate: optionalDate,
             leaveReason: optionalText(500),

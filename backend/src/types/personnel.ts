@@ -93,6 +93,9 @@ export type PersonnelSensitiveItem = {
     maritalStatus: MaritalStatusValue | null;
     personalEmails: string[];
     personalPhone: string | null;
+    /** Şahsi araç (günlük kayıtta "Şahsi araç" seçilince plaka buradan önerilir) */
+    personalVehiclePlate: string | null;
+    personalVehicleModel: string | null;
     officialStartDate: DateString | null;
     leaveDate: DateString | null;
     leaveReason: string | null;
@@ -160,6 +163,9 @@ export type UpdateProfileInput = Partial<{
     /** Tam liste gönderilir; boş liste = hepsini sil */
     personalEmails: string[];
     personalPhone: string | null;
+    /** Şahsi araç (günlük kayıtta "Şahsi araç" seçilince plaka buradan önerilir) */
+    personalVehiclePlate: string | null;
+    personalVehicleModel: string | null;
     officialStartDate: DateString | null;
     leaveDate: DateString | null;
     leaveReason: string | null;

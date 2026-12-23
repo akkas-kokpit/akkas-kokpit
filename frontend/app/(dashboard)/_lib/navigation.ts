@@ -480,7 +480,7 @@ export const navigationItems = [
     href: "/gorev-yonetimi/gorev-raporlari",
     icon: ChartColumnBig,
     permission: "task-reports:view",
-    permissionLabel: "Görev raporları (ekip yöneticisi kendi ekibini görür)",
+    permissionLabel: "Görev Raporları: kendi işleri",
     permissionGroup: "Görev Yönetimi",
     group: "workTasks",
   },
