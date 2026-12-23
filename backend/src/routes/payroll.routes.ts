@@ -645,7 +645,7 @@ payrollRouter.post("/kidem-ihbar/hesapla", manage, validate(severancePreviewSche
   previewSeverance(req.body as SeveranceCalcInput & { userId?: number | null }),
 ));
 payrollRouter.post("/kidem-ihbar/delete", manage, validate(severanceDeleteSchema), handle((req) =>
-  deleteSeverances((req.body as { ids: number[] }).ids),
+  deleteSeverances((req.body as { ids: number[] }).ids, req.user!.id),
 ));
 payrollRouter.get("/kidem-ihbar/:id/bordro", manage, validate(severanceIdSchema), handle((req) =>
   severanceSlip(Number(req.params.id), req.user!.id),

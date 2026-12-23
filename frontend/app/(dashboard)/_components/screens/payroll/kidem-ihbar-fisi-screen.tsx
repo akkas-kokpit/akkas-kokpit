@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Printer, Save, X, Zap } from "lucide-react";
 
@@ -151,6 +152,8 @@ export function KidemIhbarFisiScreen() {
   const [preview, setPreview] = useState<SeverancePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  /** Kişiye daha önce açılmış fişler (bu fiş hariç) */
+  const [others, setOthers] = useState<{ id: number; endDate: string; totalNet: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -211,6 +214,7 @@ export function KidemIhbarFisiScreen() {
     try {
       const d = await fetchSeveranceDefaults(userId, useEndDate ? form?.endDate : undefined);
       setDepartment(d.department);
+      setOthers(d.existing.filter((e) => e.id !== id));
       set({
         userId,
         startDate: d.startDate ?? form?.startDate ?? today(),
@@ -499,6 +503,20 @@ export function KidemIhbarFisiScreen() {
           </fieldset>
         </div>
 
+        {others.length > 0 && !readOnly && (
+          <Notice tone="info">
+            Bu kişiye daha önce kıdem-ihbar fişi açılmış:{" "}
+            {others.map((e, i) => (
+              <span key={e.id}>
+                {i > 0 && ", "}
+                <Link href={`/bordrolama/kidem-ihbar/${e.id}?incele=1`} className="underline">
+                  {e.endDate.split("-").reverse().join(".")} çıkışlı, net {formatAmount(e.totalNet)} TL
+                </Link>
+              </span>
+            ))}
+            . Aynı çıkış için ikinci fiş açılamaz; düzeltme gerekiyorsa o fişi değiştirin.
+          </Notice>
+        )}
         {error && <Notice tone="error">{error}</Notice>}
         {row && (
           <p className="text-xs text-muted-foreground">
