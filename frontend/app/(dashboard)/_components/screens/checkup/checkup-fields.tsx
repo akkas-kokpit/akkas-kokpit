@@ -11,7 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { YesNo } from "@/lib/checkups";
 
-const inputClass =
+export const inputClass =
   "w-full scroll-mt-28 rounded-lg border border-input bg-background px-3 text-sm outline-none transition-colors placeholder:text-subtle focus-visible:border-ring disabled:opacity-60 aria-[invalid=true]:border-red-500 aria-[invalid=true]:ring-2 aria-[invalid=true]:ring-red-100";
 
 export function FormSection({
