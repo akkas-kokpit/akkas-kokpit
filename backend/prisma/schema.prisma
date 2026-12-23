@@ -4852,9 +4852,9 @@ model PayrollTimesheet {
   weekendWorkMinutes      Int                    @default(0)
   /// Resmi tatilde çalışılan gün
   holidayWorkDays         Int                    @default(0)
-  /// Fazla sürelerle çalışma (haftalık 45 saate kadar, ×1,25)
+  /// Fazla mesai 2 (ör. fazla sürelerle çalışma); katsayı Personel Parametreleri'nden
   overtime2Minutes        Int                    @default(0)
-  /// Gece mesaisi (×1,5)
+  /// Gece mesaisi; katsayı Personel Parametreleri'nden
   nightWorkMinutes        Int                    @default(0)
   /// İstirahatin işverence ücreti ödenen günleri (prim gününü değiştirmez)
   employerPaidSickDays    Int                    @default(0)

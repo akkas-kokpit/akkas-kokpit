@@ -9,10 +9,11 @@
  * Bordro kalemleri:
  * - Esas ücret: Brüt'ten nete = aylık brüt × prim günü / 30.
  *   Net'ten brüte = net × prim günü / 30 hedefine göre bulunan brüt.
- * - Saatlik ücret = aylık brüt (net'ten brüte ise karşılığı) / 225
- * - Fazla mesai 1, hafta tatili ve gece mesaisi: saatlik × 1,5
- * - Fazla mesai 2 (fazla sürelerle çalışma): saatlik × 1,25
- * - Resmi tatil mesaisi: her gün için bir günlük ücret ilave
+ * - Saatlik ücret = aylık brüt (net'ten brüte ise karşılığı) / (ay gün sayısı × günlük saat);
+ *   gün sayısı, saat ve katsayılar Personel Parametreleri'nden (2026 GENEL: 30 × 7,5 = 225)
+ * - Fazla mesai 1, fazla mesai 2 ve gece mesaisi: saatlik × katsayı
+ * - Hafta tatili mesaisi: saatlik × (katsayı − 1); resmi tatil: günlük × (katsayı − 1) ilave
+ *   (bu iki katsayı aylık ücretin içindeki günü de kapsar)
  * - İşverenin ödediği rapor günü: günlük ücret × gün (brüte eklenir)
  * - Geç kalma kesintisi: saatlik × kesintiye esas dakika / 60 (brütten düşer)
  * - B sekmesi (ek kazanç) brüte eklenir; D (sosyal yardım) vergisiz nete
@@ -26,7 +27,7 @@ import { AppError } from "../../errors/app-error.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { HTTP_STATUS } from "../../utils/http-status.js";
 import { max, min, money, ratio, round2, toFixed2, ZERO, type Money } from "./money.js";
-import { getPayrollParams, type ParameterScope } from "../../constants/payroll-params.js";
+import { getPayrollParams, type ParameterScope, type PayrollYearParams } from "../../constants/payroll-params.js";
 import { parameterScopes } from "./payroll-parameters.service.js";
 import { calculateMonthlyPayroll, minimumWageTaxBase, proratedSalary, solveGrossForNet } from "./payroll-engine.js";
 import { garnishmentLines, type GarnishmentFile } from "./garnishment-rules.js";
@@ -47,9 +48,51 @@ type BulkExtraFields = {
   authCode?: string | null;
 };
 
-const MONTHLY_HOURS = 225;
-/** Günlük çalışma saati (puantaj kartında gün → saat) */
-export const DAILY_HOURS = 7.5;
+/** Puantaj ayarı yoksa (parametre tanımı girilmemiş yıl): DİA varsayılanı */
+const DEFAULT_TIMESHEET = { monthDays: 30, dailyHours: 7.5 };
+
+/** Puantajın sayısal ayarları: ay gün sayısı, günlük saat ve katsayılar (Personel Parametreleri) */
+export function timesheetSettings(params: PayrollYearParams) {
+  const t = params.timesheet;
+  const days = Number(t.monthDays);
+  const hours = Number(t.dailyWorkHours);
+  /** Katsayı → tam sayı (×10000) */
+  const f = (value: string) => Math.round(Number(value) * 10_000);
+  return {
+    monthDays: days,
+    dailyHours: hours,
+    monthlyHours: Math.round(days * hours * 100) / 100,
+    /** Saat × 100 (7,5 → 750) */
+    hours100: Math.round(hours * 100),
+    overtime1: f(t.overtime1Factor),
+    overtime2: f(t.overtime2Factor),
+    night: f(t.nightFactor),
+    /** Hafta tatili ve resmi tatil: aylık ücrette 1 gün zaten var */
+    weekendExtra: f(t.weekendFactor) - 10_000,
+    holidayExtra: f(t.holidayFactor) - 10_000,
+    rates: {
+      monthDays: days,
+      overtime1: Number(t.overtime1Factor),
+      overtime2: Number(t.overtime2Factor),
+      night: Number(t.nightFactor),
+      weekend: Number(t.weekendFactor),
+      holiday: Number(t.holidayFactor),
+    },
+  };
+}
+
+/** Kişinin puantaj ayarı; o yıl parametre yoksa varsayılan (ekranlarda gösterim için) */
+function timesheetSettingsOr(year: number, month: number, scope?: ParameterScope | null) {
+  try {
+    return timesheetSettings(getPayrollParams(year, month, scope));
+  } catch {
+    return {
+      ...DEFAULT_TIMESHEET,
+      monthlyHours: DEFAULT_TIMESHEET.monthDays * DEFAULT_TIMESHEET.dailyHours,
+      rates: { monthDays: 30, overtime1: 1.5, overtime2: 1.25, night: 1.5, weekend: 2.5, holiday: 2 },
+    };
+  }
+}
 
 type Decimalish = { toFixed(digits: number): string } | null | undefined;
 type Method = "GROSS" | "NET";
@@ -708,13 +751,20 @@ export async function getTimesheetCard(id: number) {
   ]);
   const index = neighbours.findIndex((item) => item.id === id);
   const group = personnelCard?.insuranceGroup ?? "SIGORTALI";
+  const settings = timesheetSettingsOr(
+    row.period.year,
+    row.period.month,
+    (await parameterScopes([row.userId])).get(row.userId),
+  );
   return {
     timesheet: serializeTimesheet(row),
     /** Personel Kartı'ndaki sigorta grubu (Emekli → SGDP ile hesaplanır) */
     insuranceGroup: INSURANCE_LABELS[group] ?? group,
     monthDays: monthDays(row.period.year, row.period.month),
-    dailyHours: DAILY_HOURS,
-    monthlyHours: MONTHLY_HOURS,
+    dailyHours: settings.dailyHours,
+    monthlyHours: settings.monthlyHours,
+    /** Personel Parametreleri: ücret gün sayısı ve katsayılar (ekrandaki tahmini tutarlar için) */
+    rates: settings.rates,
     wageCard: card ? serializeCard(card) : null,
     adjustments: adjustments
       .filter((item) => (CARD_KINDS as readonly string[]).includes(item.kind) && item.includeInPayroll)
@@ -850,6 +900,8 @@ export async function getBulkScreen(year: number, month: number) {
 
   return {
     period: { year, month, status: period.status },
+    /** Personel Parametreleri (GENEL): gün ↔ saat çevirisi için günlük çalışma saati */
+    dailyHours: timesheetSettingsOr(year, month).dailyHours,
     stats: {
       sixMonthAverage,
       monthStart: employedAt(first),
@@ -1175,24 +1227,25 @@ type SheetForPay = {
 };
 
 /** Puantaj ve aylık brütten (ya da net'ten brüte bulunan karşılığından) ek brüt kalemler */
-export function extraItems(monthlyGross: Money, sheet: SheetForPay) {
-  const hourDivisor = MONTHLY_HOURS * 60;
-  const at = (minutes: number, numerator: number, denominator: number) =>
-    round2(ratio(monthlyGross, numerator * minutes, hourDivisor * denominator));
-  const overtimePay = at(sheet.overtimeMinutes, 3, 2);
-  const overtime2Pay = at(sheet.overtime2Minutes, 5, 4);
-  const nightWorkPay = at(sheet.nightWorkMinutes, 3, 2);
-  const weekendPay = at(sheet.weekendWorkMinutes, 3, 2);
-  const holidayPay = round2(ratio(monthlyGross, sheet.holidayWorkDays, 30));
-  const employerSickPay = round2(ratio(monthlyGross, sheet.employerPaidSickDays, 30));
-  const lateDeduction = round2(ratio(monthlyGross, sheet.lateDeductionMinutes, hourDivisor));
+export function extraItems(monthlyGross: Money, sheet: SheetForPay, params: PayrollYearParams) {
+  const t = timesheetSettings(params);
+  // Saat ücreti = aylık brüt / (gün × saat); dakika × katsayı (×10000) / (gün × saat×100 × 60 × 100)
+  const minuteDivisor = t.monthDays * t.hours100 * 60 * 100;
+  const at = (minutes: number, factor: number) => round2(ratio(monthlyGross, minutes * factor, minuteDivisor));
+  const overtimePay = at(sheet.overtimeMinutes, t.overtime1);
+  const overtime2Pay = at(sheet.overtime2Minutes, t.overtime2);
+  const nightWorkPay = at(sheet.nightWorkMinutes, t.night);
+  const weekendPay = at(sheet.weekendWorkMinutes, t.weekendExtra);
+  const holidayPay = round2(ratio(monthlyGross, sheet.holidayWorkDays * t.holidayExtra, t.monthDays * 10_000));
+  const employerSickPay = round2(ratio(monthlyGross, sheet.employerPaidSickDays, t.monthDays));
+  const lateDeduction = at(sheet.lateDeductionMinutes, 10_000);
   return { overtimePay, overtime2Pay, nightWorkPay, weekendPay, holidayPay, employerSickPay, lateDeduction };
 }
 
 /** Eski adıyla: brüt'ten nete kalemler (testler ve geriye uyum için) */
-export function grossItems(monthlyGross: Money, sheet: SheetForPay, grossAdjustments: Money) {
+export function grossItems(monthlyGross: Money, sheet: SheetForPay, grossAdjustments: Money, params: PayrollYearParams) {
   const baseSalary = proratedSalary(monthlyGross, sheet.premiumDays);
-  const extra = extraItems(monthlyGross, sheet);
+  const extra = extraItems(monthlyGross, sheet, params);
   const grossEarnings = max(
     ZERO,
     baseSalary + extra.overtimePay + extra.overtime2Pay + extra.nightWorkPay + extra.weekendPay +
@@ -1260,12 +1313,18 @@ function computeSlip(
   const active = adjustments.filter((row) => row.includeInPayroll !== false);
   // Tutarı boş, birimi (gün/saat) girilmiş fiş: ücretten hesaplanır (aşağıda aylık brüt bulununca)
   let unitBase: Money = ZERO;
+  // Kişiye uyan Personel Parametresi (firma / şube / departman; yoksa GENEL)
+  const params = getPayrollParams(year, month, card.paramsScope);
+  const unitSettings = timesheetSettings(params);
   const amountOf = (row: AdjustmentRow) => {
     const amount = m(row.amount);
     if (amount > ZERO || !row.quantity) return amount;
     const qty = Number(row.quantity.toFixed(2));
-    if (row.paymentUnit === "GUN") return round2(ratio(unitBase, Math.round(qty * 100), 3000));
-    if (row.paymentUnit === "SAAT") return round2(ratio(unitBase, Math.round(qty * 100), MONTHLY_HOURS * 100));
+    // Günlük ücret = aylık / ay gün sayısı; saat ücreti = aylık / (gün × günlük saat) (Personel Parametreleri)
+    if (row.paymentUnit === "GUN") return round2(ratio(unitBase, Math.round(qty * 100), unitSettings.monthDays * 100));
+    if (row.paymentUnit === "SAAT") {
+      return round2(ratio(unitBase, Math.round(qty * 100), unitSettings.monthDays * unitSettings.hours100));
+    }
     return amount;
   };
   const sum = (kind: string) =>
@@ -1276,8 +1335,7 @@ function computeSlip(
     premiumDays: sheet.premiumDays,
     cumulativeTaxBaseBefore: cumulativeBefore,
     ...engineOptions(card),
-    // Kişiye uyan Personel Parametresi (firma / şube / departman; yoksa GENEL)
-    params: getPayrollParams(year, month, card.paramsScope),
+    params,
   };
 
   // Esas ücret ve saatlik ücrete esas aylık brüt
@@ -1296,7 +1354,7 @@ function computeSlip(
   let grossAdjustments = sum("GROSS_EARNING") - grossDeductions;
   const netGrossUp = sum("NET_GROSSUP_EARNING");
 
-  const extra = extraItems(monthlyGross, sheet);
+  const extra = extraItems(monthlyGross, sheet, base.params);
   const grossWithout = max(
     ZERO,
     baseSalary + extra.overtimePay + extra.overtime2Pay + extra.nightWorkPay + extra.weekendPay +
