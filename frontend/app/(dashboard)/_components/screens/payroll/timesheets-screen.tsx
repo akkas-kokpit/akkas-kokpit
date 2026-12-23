@@ -101,7 +101,26 @@ const COLUMNS: Column[] = [
         "-"
       ),
   },
-  { key: "flagE", label: "[E]", group: "kimlik", center: true, title: "E-Bildirge'ye aktarıldı", text: () => "-" },
+  {
+    key: "flagE",
+    label: "[E]",
+    group: "kimlik",
+    center: true,
+    title: "E-Bildirge'ye aktarıldı (✓ SGK'ya verildi ya da tahakkuk etti, K: dosyası kaydedildi)",
+    text: (r) =>
+      !r.sgk ? (
+        "-"
+      ) : r.sgk.status === "SAVED" ? (
+        <span className="font-semibold text-sky-700 dark:text-sky-300" title="E-Bildirge dosyası kaydedildi, SGK'ya verildi olarak işaretlenmedi">K</span>
+      ) : (
+        <span
+          className="font-semibold text-emerald-700 dark:text-emerald-300"
+          title={r.sgk.status === "ACCRUED" ? "Tahakkuk etti" : "SGK'ya verildi"}
+        >
+          ✓
+        </span>
+      ),
+  },
   {
     key: "flagM",
     label: "M",

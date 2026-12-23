@@ -759,6 +759,8 @@ export function PuantajKartiScreen() {
                   <Field label="Geç kalma kesintisi (dakika)">
                     <NumberInput label="Geç kalma kesintisi" value={form.lateDeductionMinutes} onChange={(value) => update((f) => ({ ...f, lateDeductionMinutes: value }))} />
                     <span>
+                      Puantajda kendiliğinden dolar: geç kalınan günlerde 8 sa 40 dk tamamlanmadıysa eksik kalan süre (en fazla geç kalınan kadar).
+                      <br />
                       ÇSYS toplam geç kalma: {formatMinutes(t.lateMinutes)}
                       {t.lateMinutes > 0 && (
                         <button
