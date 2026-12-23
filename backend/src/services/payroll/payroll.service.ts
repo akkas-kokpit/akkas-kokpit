@@ -991,6 +991,35 @@ export async function bulkDeleteTimesheets(year: number, month: number, userIds:
 // Personel Puantaj Listesi (yıl ya da ay)
 // ---------------------------------------------------------------------------
 
+const SGK_STATUS_RANK: Record<string, number> = { SAVED: 1, SUBMITTED: 2, ACCRUED: 3 };
+
+/**
+ * Puantaj listesinin E sütunu: kişi o ay E-Bildirge (aylık prim ve hizmet belgesi) dosyasına alındı mı.
+ * İptal belgeleri düşülür (Asıl + Ek − İptal). Durum, kişinin girdiği belgelerin en ilerisidir.
+ */
+async function sgkFiledStatus(year: number, month: number | null) {
+  const docs = await prisma.payrollSgkDocument.findMany({
+    where: { year, ...(month ? { month } : {}) },
+    select: { month: true, documentType: true, status: true, rows: true },
+    orderBy: { id: "asc" },
+  });
+  const days = new Map<string, number>();
+  const status = new Map<string, string>();
+  for (const doc of docs) {
+    const sign = doc.documentType === "IPTAL" ? -1 : 1;
+    for (const line of (doc.rows as unknown as Array<{ userId: number; days: number }>) ?? []) {
+      const key = `${doc.month}|${line.userId}`;
+      days.set(key, (days.get(key) ?? 0) + sign * Number(line.days ?? 0));
+      if (sign > 0 && (SGK_STATUS_RANK[doc.status] ?? 0) > (SGK_STATUS_RANK[status.get(key) ?? ""] ?? 0)) {
+        status.set(key, doc.status);
+      }
+    }
+  }
+  const result = new Map<string, { status: string }>();
+  for (const [key, total] of days) if (total > 0) result.set(key, { status: status.get(key) ?? "SAVED" });
+  return result;
+}
+
 export async function listPuantajFisleri(year: number, month: number | null) {
   const periods = await prisma.payrollPeriod.findMany({
     where: { year, ...(month ? { month } : {}) },
@@ -1019,6 +1048,8 @@ export async function listPuantajFisleri(year: number, month: number | null) {
     mealOf.set(key, current);
   }
   const slipOf = new Map(slips.map((slip) => [`${slip.periodId}|${slip.userId}`, slip]));
+  const monthOf = new Map(periods.map((period) => [period.id, period.month]));
+  const sgkOf = await sgkFiledStatus(year, month);
 
   const rows = sheets
     .map((sheet) => {
@@ -1033,11 +1064,12 @@ export async function listPuantajFisleri(year: number, month: number | null) {
         // GVK 63/3: ücretin %15'ine kadar istisna (yıllık asgari ücret sınırı ayrıca izlenmeli)
         healthInsuranceExempt: toFixed2(slip ? min(health, round2(ratio(m(slip.grossEarnings), 15, 100))) : ZERO),
       };
-      if (!slip) return { timesheet: serializeTimesheet(sheet), slip: null, extras };
+      const sgk = sgkOf.get(`${monthOf.get(sheet.periodId)}|${sheet.userId}`) ?? null;
+      if (!slip) return { timesheet: serializeTimesheet(sheet), slip: null, extras, sgk };
       // DİA'daki "G.V. Matrahı": asgari ücretin (gün oranında) matrahı düşülmüş kısım
       const exemptBase = ratio(minimumWageTaxBase(getPayrollParams(year, sheet.period.month)), slip.premiumDays, 30);
       const taxBaseAboveMinimum = toFixed2(max(ZERO, m(slip.incomeTaxBase) - exemptBase));
-      return { timesheet: serializeTimesheet(sheet), slip: { ...serializeSlip(slip), taxBaseAboveMinimum }, extras };
+      return { timesheet: serializeTimesheet(sheet), slip: { ...serializeSlip(slip), taxBaseAboveMinimum }, extras, sgk };
     })
     .sort(
       (a, b) =>
