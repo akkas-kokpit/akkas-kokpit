@@ -14,6 +14,9 @@
  */
 
 import { prisma } from "../../config/env.js";
+import { AppError } from "../../errors/app-error.js";
+import { auditJoin, writeAudit } from "../../utils/audit.js";
+import { HTTP_STATUS } from "../../utils/http-status.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { decryptOptional } from "../../utils/crypto.js";
 import { todayInIstanbul } from "../../utils/istanbul-date.js";
@@ -231,6 +234,11 @@ export async function severanceDefaults(userId: number, endDateInput?: string) {
     orderBy: { period: { month: "desc" } },
     select: { cumulativeTaxBaseAfter: true },
   });
+  const existing = await prisma.payrollSeverancePayment.findMany({
+    where: { userId },
+    orderBy: { endDate: "desc" },
+    select: { id: true, endDate: true, severanceNet: true, noticeNet: true },
+  });
   const opening = user.payrollWageCard?.openingYear === endYear ? m(user.payrollWageCard.openingTaxBase) : ZERO;
   const exitCode = card?.exitReasonSgk ?? null;
   return {
@@ -246,6 +254,8 @@ export async function severanceDefaults(userId: number, endDateInput?: string) {
     otherPaymentTitles: recurring.map((r) => r.title),
     cumulativeTaxBase: toFixed2(slip ? m(slip.cumulativeTaxBaseAfter) : opening),
     unpaidLeaveDays: startDate ? unpaidDays(user.leaves, startDate, endDate) : 0,
+    /** Kişinin daha önce açılmış fişleri: formda "ikinci fiş" uyarısı için */
+    existing: existing.map((e) => ({ id: e.id, endDate: iso(e.endDate), totalNet: toFixed2(m(e.severanceNet) + m(e.noticeNet)) })),
   };
 }
 
@@ -382,22 +392,84 @@ async function dataOf(input: SeveranceInput) {
   };
 }
 
+const trDate = (value: string) => value.split("-").reverse().join(".");
+const trAmount = (value: string) => Number(value).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** İşlem kaydındaki kısa tanım: kişi · çıkış tarihi · net */
+function auditLabel(row: ReturnType<typeof serialize>) {
+  return `${row.person.firstName} ${row.person.lastName} · çıkış ${trDate(row.endDate)} · net ${trAmount(row.totalNet)} TL`;
+}
+
+/**
+ * Aynı kişiye aynı çıkış tarihiyle ikinci fiş açılamaz (iki kez ödeme hazırlanmasın).
+ * Farklı çıkış tarihi (işe yeniden giriş, sonra tekrar çıkış) serbest.
+ */
+async function rejectDuplicate(userId: number, endDate: string, exceptId?: number) {
+  const same = await prisma.payrollSeverancePayment.findFirst({
+    where: { userId, endDate: new Date(`${endDate}T00:00:00Z`), ...(exceptId ? { id: { not: exceptId } } : {}) },
+    select: { id: true },
+  });
+  if (same) {
+    throw new AppError(`Bu kişiye ${trDate(endDate)} çıkış tarihli bir kıdem-ihbar fişi zaten var (fiş ${same.id}). Onu açıp düzeltin.`, {
+      statusCode: HTTP_STATUS.CONFLICT,
+      code: "PAYROLL_SEVERANCE_DUPLICATE",
+    });
+  }
+}
+
+/** Değişikliği işlem kaydında göstermek için alanlar */
+const AUDIT_FIELDS: [keyof ReturnType<typeof serialize>, string][] = [
+  ["startDate", "İşe başlama"],
+  ["endDate", "İşten ayrılış"],
+  ["localGross", "Aylık brüt"],
+  ["otherPayments", "Diğer ödemeler"],
+  ["cumulativeTaxBase", "Kümülatif matrah"],
+  ["includeSeverance", "Kıdem"],
+  ["includeNotice", "İhbar"],
+  ["totalNet", "Toplam net"],
+];
+
 export async function createSeverance(input: SeveranceInput, actorId: number) {
   const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { id: true } });
   if (!user) notFound("Personel bulunamadı.", "EMPLOYEE_NOT_FOUND");
-  const row = await prisma.payrollSeverancePayment.create({ data: { ...(await dataOf(input)), createdById: actorId, updatedById: actorId }, include });
-  return serialize(row);
+  await rejectDuplicate(input.userId, input.endDate);
+  const row = serialize(
+    await prisma.payrollSeverancePayment.create({ data: { ...(await dataOf(input)), createdById: actorId, updatedById: actorId }, include }),
+  );
+  await writeAudit({ userId: actorId, action: "CREATE", module: "PAYROLL", entityId: row.id, details: `Kıdem-İhbar fişi eklendi: ${auditLabel(row)}` });
+  return row;
 }
 
 export async function updateSeverance(id: number, input: SeveranceInput, actorId: number) {
-  await find(id);
-  const row = await prisma.payrollSeverancePayment.update({ where: { id }, data: { ...(await dataOf(input)), updatedById: actorId }, include });
-  return serialize(row);
+  const before = serialize(await find(id));
+  await rejectDuplicate(input.userId, input.endDate, id);
+  const row = serialize(await prisma.payrollSeverancePayment.update({ where: { id }, data: { ...(await dataOf(input)), updatedById: actorId }, include }));
+  const show = (v: unknown) =>
+    typeof v === "boolean"
+      ? v ? "Evet" : "Hayır"
+      : typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)
+        ? trDate(v)
+        : typeof v === "string" && /^-?\d+\.\d{2}$/.test(v)
+          ? trAmount(v)
+          : String(v ?? "—");
+  const diff = AUDIT_FIELDS.filter(([key]) => before[key] !== row[key]).map(([key, label]) => `${label}: ${show(before[key])} → ${show(row[key])}`);
+  await writeAudit({
+    userId: actorId,
+    action: "UPDATE",
+    module: "PAYROLL",
+    entityId: id,
+    details: `Kıdem-İhbar fişi değişti: ${auditLabel(row)}${diff.length ? ` — ${auditJoin(diff)}` : ""}`,
+  });
+  return row;
 }
 
-export async function deleteSeverances(ids: number[]) {
-  const result = await prisma.payrollSeverancePayment.deleteMany({ where: { id: { in: ids } } });
-  return { deleted: result.count };
+export async function deleteSeverances(ids: number[], actorId: number) {
+  const rows = (await prisma.payrollSeverancePayment.findMany({ where: { id: { in: ids } }, include })).map(serialize);
+  await prisma.payrollSeverancePayment.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
+  for (const row of rows) {
+    await writeAudit({ userId: actorId, action: "DELETE", module: "PAYROLL", entityId: row.id, details: `Kıdem-İhbar fişi silindi: ${auditLabel(row)}` });
+  }
+  return { deleted: rows.length };
 }
 
 // ---------------------------------------------------------------------------

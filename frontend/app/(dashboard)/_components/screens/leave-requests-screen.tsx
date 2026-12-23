@@ -1131,9 +1131,9 @@ function PendingRow({
           {leave.managerApprovedBy.fullName}
         </span>
       )}
-      {leave.note && (
+            {leave.note && (
         <span
-          className="min-w-0 max-w-[260px] flex-1 truncate text-xs text-muted-foreground"
+          className="min-w-0 basis-[260px] flex-1 text-xs whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]"
           title={leave.note}
         >
           “{leave.note}”

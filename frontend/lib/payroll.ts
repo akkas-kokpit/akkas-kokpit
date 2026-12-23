@@ -1289,6 +1289,8 @@ export type SeveranceDefaults = {
   otherPaymentTitles: string[];
   cumulativeTaxBase: string;
   unpaidLeaveDays: number;
+  /** Kişinin daha önce açılmış kıdem-ihbar fişleri */
+  existing: { id: number; endDate: string; totalNet: string }[];
 };
 export type Severance = Omit<SeveranceInput, "userId"> & {
   id: number;
