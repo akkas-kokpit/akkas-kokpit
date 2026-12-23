@@ -34,6 +34,10 @@ const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString
 /* Personel tablosu sütunları (DİA PER2100 sırası)                           */
 /* ------------------------------------------------------------------------ */
 
+/** Sigorta grubu etiketinden (Personel Kartı) */
+const isRetired = (p: { insuranceGroup: string }) => p.insuranceGroup.startsWith("Emekli");
+const isTrainee = (p: { insuranceGroup: string }) => p.insuranceGroup.startsWith("Çırak") || p.insuranceGroup.startsWith("Stajyer");
+
 const COLUMNS: GridColumn<BulkPerson>[] = [
   { key: "sicil", label: "Sicil No", value: (p) => p.sicilNo },
   { key: "name", label: "Adı Soyadı", className: "min-w-40 font-medium", value: (p) => personName(p) },
@@ -58,9 +62,14 @@ const COLUMNS: GridColumn<BulkPerson>[] = [
   { key: "lastPayroll", label: "Son Bordro", value: (p) => p.lastPayroll ?? "" },
   { key: "disability", label: "Sakatlık Derecesi", value: (p) => p.disability },
   { key: "agi", label: "A.G.İ.", title: "Asgari geçim indirimi 2022'den beri uygulanmıyor", value: () => "Hayır" },
-  { key: "unemployment", label: "İşsizlik", value: () => "Evet" },
-  { key: "incomeTax", label: "Gelir Vergisi", value: () => "Evet" },
-  { key: "stampTax", label: "Damga Vergisi", value: () => "Evet" },
+  { key: "unemployment", label: "İşsizlik", value: (p) => (isRetired(p) || isTrainee(p) ? "Hayır" : "Evet") },
+  {
+    key: "incomeTax",
+    label: "Gelir Vergisi",
+    title: "Çırak / stajyer: asgari ücreti aşmayan ücret istisna",
+    value: (p) => (isTrainee(p) ? "İstisna" : "Evet"),
+  },
+  { key: "stampTax", label: "Damga Vergisi", value: (p) => (isTrainee(p) ? "İstisna" : "Evet") },
   { key: "law", label: "Kanun No", title: "5510: hazine yardımı (ücret kartındaki hazine indirimi)", value: (p) => p.lawNo },
   { key: "insurance", label: "Sigorta Grubu", value: (p) => p.insuranceGroup },
   { key: "branch", label: "Şube", value: (p) => p.branch ?? "MERKEZ" },

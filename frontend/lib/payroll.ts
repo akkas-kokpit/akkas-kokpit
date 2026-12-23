@@ -309,6 +309,8 @@ export type Slip = {
   bankExportId?: number | null;
   /** Emekli çalışan: SGK yerine SGDP kesildi (işçi %7,5, işveren %24,75) */
   sgdp?: boolean;
+  /** Çırak / stajyer (3308): SGK primi yok */
+  trainee?: boolean;
   /** Bankadan gelen sonuç: PAID ödendi, RETURNED döndü */
   paymentStatus?: "PAID" | "RETURNED" | null;
   /** Muhasebe fişine alındıysa */

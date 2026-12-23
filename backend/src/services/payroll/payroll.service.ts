@@ -751,8 +751,8 @@ const MARITAL_LABELS: Record<string, string> = { SINGLE: "Bekar", MARRIED: "Evli
 export const INSURANCE_LABELS: Record<string, string> = {
   SIGORTALI: "Sigortalı",
   EMEKLI: "Emekli (SGDP)",
-  CIRAK: "Çırak",
-  STAJYER: "Stajyer",
+  CIRAK: "Çırak (MESEM)",
+  STAJYER: "Stajyer (3308)",
   YABANCI: "Yabancı",
   KISMI: "Kısmi süreli",
 };
