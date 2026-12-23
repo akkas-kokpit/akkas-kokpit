@@ -222,7 +222,11 @@ export function EBildirgeScreen() {
     const already = (screen?.documents ?? []).filter((doc) => doc.documentType === params.belgeTipi && String(doc.workplaceId ?? "") === params.workplaceId);
     if (
       already.length &&
-      !window.confirm(`${MONTH_NAMES[month - 1]} ${year} için ${already.length} ${SGK_BELGE_TIPLERI[params.belgeTipi].toLocaleLowerCase("tr")} belge zaten kaydedilmiş. Yine de yeni belge kaydedilsin mi?`)
+      !window.confirm(
+        params.belgeTipi === "ASIL"
+          ? `${MONTH_NAMES[month - 1]} ${year} için asıl belge zaten kaydedilmiş. Yeniden kaydedilirse öncekinin yerine geçer (aynı belgenin Excel ve XML hâli için sorun değil). Devam edilsin mi?`
+          : `${MONTH_NAMES[month - 1]} ${year} için ${already.length} ${SGK_BELGE_TIPLERI[params.belgeTipi].toLocaleLowerCase("tr")} belge zaten kaydedilmiş. Yine de yeni belge kaydedilsin mi?`,
+      )
     ) {
       return;
     }

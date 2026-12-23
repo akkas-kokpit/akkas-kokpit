@@ -89,7 +89,7 @@ function dayIn(date: Date | null | undefined, year: number, month: number) {
 }
 
 /** Sıralama için bordrodan gelen, belgeye yazılmayan bilgiler */
-type SortInfo = { group: string; salary: Money; gross: Money; net: Money };
+type SortInfo = { group: string; workplace: string; salary: Money; gross: Money; net: Money };
 
 /** Bordrolardan güncel satırlar (belge türü + kanun gruplarıyla) */
 async function currentLines(input: SgkInput) {
@@ -103,7 +103,7 @@ async function currentLines(input: SgkInput) {
       unassigned: [] as string[],
     };
   }
-  const [slips, sheets] = await Promise.all([
+  const [slips, sheets, workplaceRows] = await Promise.all([
     prisma.payrollSlip.findMany({
       where: { periodId: period.id },
       include: {
@@ -119,7 +119,9 @@ async function currentLines(input: SgkInput) {
       },
     }),
     prisma.payrollTimesheet.findMany({ where: { periodId: period.id } }),
+    prisma.payrollSgkWorkplace.findMany({ select: { id: true, name: true } }),
   ]);
+  const workplaceName = new Map(workplaceRows.map((w) => [w.id, w.name]));
   const sheetOf = new Map(sheets.map((sheet) => [sheet.userId, sheet]));
   const workplaceOf = await resolveSgkWorkplaces(slips.map((slip) => slip.userId));
   /** SGK işyeri bulunamayan kişiler: hiçbir belgeye girmez */
@@ -141,7 +143,7 @@ async function currentLines(input: SgkInput) {
     }
     if (input.workplaceId !== null && workplaceId !== input.workplaceId) continue;
     people.set(p.id, p);
-    sortInfo.set(p.id, { group, salary: m(slip.monthlyGross), gross: m(slip.grossEarnings), net: m(slip.netPay) });
+    sortInfo.set(p.id, { group, workplace: workplaceName.get(workplaceId) ?? "", salary: m(slip.monthlyGross), gross: m(slip.grossEarnings), net: m(slip.netPay) });
 
     const sheet = sheetOf.get(slip.userId);
     const pek = m(slip.sgkBase);
@@ -194,6 +196,8 @@ async function filedLines(input: SgkInput, belgeTuru: string, kanunNo: string) {
   });
   const filed = new Map<number, Line>();
   for (const doc of docs) {
+    // Yeni asıl belge öncekinin yerine geçer (aynı belge Excel ve XML olarak iki kez kaydedilmiş olabilir)
+    if (doc.documentType === "ASIL") filed.clear();
     const sign = doc.documentType === "IPTAL" ? -1n : 1n;
     for (const raw of doc.rows as unknown as StoredLine[]) {
       const line = load(raw);
@@ -304,7 +308,7 @@ function issuesOf(groups: { lines: Line[] }[], people: People) {
 function sorter(sort: SgkSort, people: People, sortInfo: Map<number, SortInfo>, tc?: Map<number, string | null>) {
   const text = (a: string, b: string) => a.localeCompare(b, "tr");
   const num = (a: Money | number, b: Money | number) => (a < b ? -1 : a > b ? 1 : 0);
-  const zero = { group: "", salary: ZERO, gross: ZERO, net: ZERO };
+  const zero = { group: "", workplace: "", salary: ZERO, gross: ZERO, net: ZERO };
   return (a: Line, b: Line) => {
     const pa = people.get(a.userId);
     const pb = people.get(b.userId);
@@ -315,7 +319,8 @@ function sorter(sort: SgkSort, people: People, sortInfo: Map<number, SortInfo>, 
     else if (sort === "tc") result = tc ? text(tc.get(a.userId) ?? "", tc.get(b.userId) ?? "") : 0;
     else if (sort === "group") result = text(ia.group, ib.group);
     else if (sort === "start") result = text(pa?.startDate ?? "9999", pb?.startDate ?? "9999");
-    else if (sort === "branch") result = text(pa?.branch ?? "MERKEZ", pb?.branch ?? "MERKEZ");
+    // Şube = SGK işyeri (ekip değil)
+    else if (sort === "branch") result = text(ia.workplace, ib.workplace);
     else if (sort === "salary") result = num(ia.salary, ib.salary);
     else if (sort === "days") result = num(a.days, b.days);
     else if (sort === "gross") result = num(ia.gross, ib.gross);
@@ -432,7 +437,30 @@ export async function exportSgk(input: SgkInput, actorId: number) {
   });
   const tc = new Map(profiles.map((profile) => [profile.userId, decryptOptional(profile.tcNoEnc)]));
 
+  // Asıl belge yeniden kaydedilirse (ör. önce Excel, sonra XML) öncekinin yerine geçer.
+  // SGK'ya verilmiş asıl belge değiştirilmez: düzeltme Ek ya da İptal belgesiyle yapılır.
+  const previousAsil =
+    input.belgeTipi === "ASIL"
+      ? await prisma.payrollSgkDocument.findMany({
+          where: {
+            year: input.year,
+            month: input.month,
+            workplaceId: workplace.id,
+            documentType: "ASIL",
+            OR: groups.map((group) => ({ belgeTuru: group.belgeTuru, kanunNo: group.kanunNo })),
+          },
+          select: { id: true, status: true },
+        })
+      : [];
+  if (previousAsil.some((doc) => doc.status !== "SAVED")) {
+    badRequest(
+      "Bu ayın asıl belgesi SGK'ya verildi olarak işaretli; yeniden asıl belge kaydedilmez. Düzeltmek için Ek ya da İptal belgesi hazırlayın.",
+      "PAYROLL_SGK_ASIL_SUBMITTED",
+    );
+  }
+
   await prisma.$transaction(async (tx) => {
+    if (previousAsil.length) await tx.payrollSgkDocument.deleteMany({ where: { id: { in: previousAsil.map((doc) => doc.id) } } });
     for (const group of groups) {
       await tx.payrollSgkDocument.create({
         data: {

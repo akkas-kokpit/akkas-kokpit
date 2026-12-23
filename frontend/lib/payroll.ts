@@ -1093,6 +1093,249 @@ export const fetchGarnishmentPayments = (year: number, month: number) =>
 export const createGarnishmentPaymentList = (body: { year: number; month: number; ids: number[]; paymentDate: string }) =>
   apiFetch<GarnishmentPaymentResult>("/payroll/icra/payments", post(body));
 
+// ---------------------------------------------------------------------------
+// Personel Parametreleri (DİA PER3000 / PER3001; backend: payroll-parameters.service.ts)
+// Sayılar metin: tutarlar "33030.00", yüzdeler "3" (yüzde 3), oranlar "0.00759"
+// ---------------------------------------------------------------------------
+
+export type ParameterValues = {
+  dailyWorkHours: string;
+  monthDays: string;
+  overtimeLimitHours: string;
+  hazardClass: string;
+  minimumWageH1: string;
+  minimumWageH2: string;
+  minimumWageUnder16: string;
+  stampTaxRate: string;
+  employerPaidSickDays: string;
+  sgkCeilingH1: string;
+  severanceCeilingH1: string;
+  holidayOvertimeFactor: string;
+  weekendOvertimeFactor: string;
+  nightOvertimeFactor: string;
+  overtime1Factor: string;
+  argeMinimumWageMultiple: string;
+  holidayOvertimeAddsToOvertime: boolean;
+  shortTermRateFromBranch: boolean;
+  sgkCeilingH2: string;
+  severanceCeilingH2: string;
+  besRate: string;
+  yearlyOvertimeLimitHours: string;
+  overtimeBy4691: boolean;
+  overtime2Factor: string;
+  weekendAddsToOvertime: boolean;
+  nightAddsToOvertime: boolean;
+  minimumWageExemptionByArgeDays: boolean;
+  treasuryDiscountRate: string;
+  treasuryDiscountRateManufacturing: string;
+};
+export type IncomeTaxRow = { label: string; from: string; to: string | null; rate: string };
+export const INSURANCE_GROUP_LABELS = {
+  SIGORTA_YOK: "Sigorta Yok",
+  SIGORTALI: "Sigortalı",
+  EMEKLI: "Emekli",
+  STAJYER_CIRAK: "Stajyer Veya Çırak",
+  YABANCI: "Yabancı",
+  DIGER: "Diğer",
+} as const;
+export type InsuranceGroup = keyof typeof INSURANCE_GROUP_LABELS;
+export type InsuranceRow = {
+  group: InsuranceGroup;
+  employeeUnemployment: string | null;
+  employerUnemployment: string | null;
+  shortTerm: string | null;
+  longTermEmployer: string | null;
+  longTermEmployee: string | null;
+  longTermState: string | null;
+  gssEmployer: string | null;
+  gssEmployee: string | null;
+  gssState: string | null;
+  stateIncentive: string | null;
+};
+export type NoticePeriod = { fromMonth: number; toMonth: number; days: number };
+export type AllowanceValues = {
+  agiSelf: string;
+  agiSpouse: string;
+  agiFirstTwoChildren: string;
+  agiThirdChild: string;
+  agiFourthChild: string;
+  disability1: string;
+  disability2: string;
+  disability3: string;
+  educationAllowanceCeiling: string;
+};
+export type SocialValues = {
+  mealSgkDaily: string;
+  mealGvDaily: string;
+  mealDvDaily: string;
+  childSgkMonthly: string;
+  childGvUnderSix: string;
+  childGvMonthly: string;
+  familySgkMonthly: string;
+  familyGvMonthly: string;
+  besGvPercent: string;
+  lifeInsuranceGvPercent: string;
+  healthInsuranceGvPercent: string;
+  employerHealthInsuranceGvPercent: string;
+};
+export type ParameterSetInput = {
+  year: number;
+  companyId: number | null;
+  workplaceId: number | null;
+  department: string | null;
+  description: string;
+  isActive: boolean;
+  values: ParameterValues;
+  incomeTax: IncomeTaxRow[];
+  insurance: InsuranceRow[];
+  notice: NoticePeriod[];
+  allowances: AllowanceValues;
+  social: SocialValues;
+};
+export type ParameterSet = ParameterSetInput & {
+  id: number;
+  company: string | null;
+  workplace: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+export type ParameterListData = {
+  rows: ParameterSet[];
+  companies: { id: number; name: string }[];
+  workplaces: { id: number; companyId: number | null; label: string }[];
+  departments: string[];
+};
+
+export const fetchParameterSets = (query: { companyId: string; status: "active" | "passive" | "all"; year?: number }) => {
+  const params = new URLSearchParams({ status: query.status });
+  if (query.companyId !== "all") params.set("companyId", query.companyId);
+  if (query.year) params.set("year", String(query.year));
+  return apiFetch<ParameterListData>(`/payroll/parametreler?${params}`);
+};
+export const fetchParameterSet = (id: number) => apiFetch<ParameterSet>(`/payroll/parametreler/${id}`);
+export const createParameterSet = (body: ParameterSetInput) => apiFetch<ParameterSet>("/payroll/parametreler", post(body));
+export const updateParameterSet = (id: number, body: ParameterSetInput) => apiFetch<ParameterSet>(`/payroll/parametreler/${id}`, put(body));
+export const deleteParameterSets = (ids: number[]) => apiFetch<{ deleted: number }>("/payroll/parametreler/delete", post({ ids }));
+
+// ---------------------------------------------------------------------------
+// Kıdem, İhbar Tazminatı Fişleri (DİA PER1030 / PER1031; backend: payroll-severance.service.ts)
+// ---------------------------------------------------------------------------
+
+export const MUHSGK_PERIODS = { EXIT: "Çıkış Tarihi", LEDGER: "Cari Fiş Tarihi", ACCOUNTING: "Muhasebeleştirme Tarihi" } as const;
+export type MuhsgkPeriod = keyof typeof MUHSGK_PERIODS;
+
+export const SEVERANCE_CURRENCIES = ["TL", "USD", "EUR", "GBP"] as const;
+export type SeveranceCurrency = (typeof SEVERANCE_CURRENCIES)[number];
+
+/** Hesap girdileri (tutarlar "36000.00" biçiminde) */
+export type SeveranceCalcInput = {
+  startDate: string;
+  endDate: string;
+  /** Döviz cinsinden aylık brüt (TL'de yerel) */
+  monthlyGross: string;
+  currency: SeveranceCurrency;
+  exchangeRate: string;
+  otherPayments: string;
+  cumulativeTaxBase: string;
+  unpaidLeaveDays: number;
+  extraDays: number;
+  includeNotice: boolean;
+  includeSeverance: boolean;
+};
+export type SeveranceInput = SeveranceCalcInput & {
+  userId: number;
+  ledgerDate: string | null;
+  accountingDate: string | null;
+  muhsgkPeriod: MuhsgkPeriod;
+  includeInMuhsgk: boolean;
+};
+export type SeverancePreview = {
+  summary: string;
+  localGross: string;
+  entitledSeverance: boolean;
+  entitledNoticeDays: number;
+  years: number;
+  months: number;
+  days: number;
+  totalDays: number;
+  severanceEligible: boolean;
+  ceiling: string;
+  dressedWage: string;
+  severanceBase: string;
+  severanceGross: string;
+  severanceStampTax: string;
+  severanceNet: string;
+  noticeWeeks: number;
+  noticeDays: number;
+  noticeGross: string;
+  noticeIncomeTax: string;
+  noticeStampTax: string;
+  noticeNet: string;
+  totalNet: string;
+};
+export type SeveranceDefaults = {
+  person: PayrollPerson;
+  department: string | null;
+  exitCode: string | null;
+  rights: { severance: boolean; notice: boolean } | null;
+  startDate: string | null;
+  endDate: string;
+  monthlyGross: string | null;
+  otherPayments: string;
+  otherPaymentTitles: string[];
+  cumulativeTaxBase: string;
+  unpaidLeaveDays: number;
+};
+export type Severance = Omit<SeveranceInput, "userId"> & {
+  id: number;
+  person: PayrollPerson;
+  department: string | null;
+  localGross: string;
+  workplace?: string | null;
+  years: number;
+  months: number;
+  days: number;
+  totalDays: number;
+  noticeDays: number;
+  severanceBase: string;
+  severanceGross: string;
+  severanceStampTax: string;
+  severanceNet: string;
+  noticeGross: string;
+  noticeIncomeTax: string;
+  noticeStampTax: string;
+  noticeNet: string;
+  totalNet: string;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+export type SeveranceSlip = Severance & {
+  employer: { title: string | null; sicil: string | null; taxNumber: string | null; taxOffice: string | null; address: string | null; branch: string | null };
+  tcNo: string | null;
+  sgkNumber: string | null;
+  department: string | null;
+  severanceInWords: string;
+  noticeInWords: string;
+};
+
+export const fetchSeverances = (year: number, companyId: string) =>
+  apiFetch<{ rows: Severance[]; companies: { id: number; name: string }[] }>(
+    `/payroll/kidem-ihbar?year=${year}${companyId === "all" ? "" : `&companyId=${companyId}`}`,
+  );
+export const fetchSeverance = (id: number) => apiFetch<Severance>(`/payroll/kidem-ihbar/${id}`);
+export const fetchSeveranceDefaults = (userId: number, endDate?: string) =>
+  apiFetch<SeveranceDefaults>(`/payroll/kidem-ihbar/bilgiler/${userId}${endDate ? `?endDate=${endDate}` : ""}`);
+export const previewSeverance = (body: SeveranceCalcInput & { userId?: number | null }) => apiFetch<SeverancePreview>("/payroll/kidem-ihbar/hesapla", post(body));
+export const createSeverance = (body: SeveranceInput) => apiFetch<Severance>("/payroll/kidem-ihbar", post(body));
+export const updateSeverance = (id: number, body: SeveranceInput) => apiFetch<Severance>(`/payroll/kidem-ihbar/${id}`, put(body));
+export const deleteSeverances = (ids: number[]) => apiFetch<{ deleted: number }>("/payroll/kidem-ihbar/delete", post({ ids }));
+/** Bordro çıktısı: TC kimlik no çözülür, erişim kayda geçer */
+export const fetchSeveranceSlip = (id: number) => apiFetch<SeveranceSlip>(`/payroll/kidem-ihbar/${id}/bordro`);
+
 export const fetchGarnishments = (status: "active" | "closed" | "all") =>
   apiFetch<{ garnishments: Garnishment[] }>(`/payroll/icra?status=${status}`).then((r) => r.garnishments);
 export const fetchGarnishment = (id: number) => apiFetch<Garnishment>(`/payroll/icra/${id}`);
