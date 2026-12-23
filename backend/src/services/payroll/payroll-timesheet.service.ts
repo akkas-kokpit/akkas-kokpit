@@ -65,8 +65,21 @@ export type TimesheetFigures = {
   weekendWorkMinutes: number;
   holidayWorkDays: number;
   lateMinutes: number;
+  /** Kesintiye esas geç kalma: geç kalınan gün hedef tamamlanmadıysa eksik süre (en fazla o günkü geç kalma) */
+  lateDeductionMinutes: number;
   noAttendanceData: boolean;
 };
+
+/**
+ * Bir günün kesintiye esas geç kalması. Geç kalan kişi günlük hedefini (molalar düşülmüş net süre)
+ * tamamladıysa kesinti yok; tamamlamadıysa eksik kalan süre kesilir, en fazla o gün geç kaldığı kadar.
+ * Bugün henüz bitmediği için sayılmaz.
+ */
+export function lateDeductionFor(lateMinutes: number, targetMinutes: number, netSeconds: number, isToday: boolean): number {
+  if (lateMinutes <= 0 || isToday) return 0;
+  const shortfall = Math.max(0, targetMinutes - Math.floor(netSeconds / 60));
+  return Math.min(lateMinutes, shortfall);
+}
 
 /** Prim günü: 30 üstü kırpılır, eksik günler düşülür */
 export function premiumDaysFor(
@@ -164,6 +177,7 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
       weekendWorkMinutes: 0,
       holidayWorkDays: 0,
       lateMinutes: 0,
+      lateDeductionMinutes: 0,
       noAttendanceData: !tracked,
     };
     const add = (bucket: LeaveBucket, days: number) => {
@@ -235,10 +249,12 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
       }
 
       figures.workedDays += 1;
-      figures.lateMinutes += lateMinutesFor(date, shift, daySessions[0]?.startedAt, dayLeaves);
+      const late = lateMinutesFor(date, shift, daySessions[0]?.startedAt, dayLeaves);
+      figures.lateMinutes += late;
+      const targetMinutes = leaveAdjustedTargetMinutes(shift, dayLeaves);
+      figures.lateDeductionMinutes += lateDeductionFor(late, targetMinutes, netSeconds, date === today);
       if (overtimeDays.has(`${userId}|${date}`)) {
-        const target = leaveAdjustedTargetMinutes(shift, dayLeaves) * 60;
-        figures.overtimeMinutes += Math.max(0, Math.floor((netSeconds - target) / 60));
+        figures.overtimeMinutes += Math.max(0, Math.floor((netSeconds - targetMinutes * 60) / 60));
       }
     }
 
