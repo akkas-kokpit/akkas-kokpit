@@ -36,8 +36,8 @@ import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from 
 const INSURANCE_GROUPS: [string, string][] = [
   ["SIGORTALI", "Sigortalı"],
   ["EMEKLI", "Emekli (SGDP)"],
-  ["CIRAK", "Çırak"],
-  ["STAJYER", "Stajyer"],
+  ["CIRAK", "Çırak (MESEM)"],
+  ["STAJYER", "Stajyer (3308)"],
   ["YABANCI", "Yabancı"],
   ["KISMI", "Kısmi süreli"],
 ];
@@ -622,6 +622,13 @@ export function PersonelKartiScreen() {
                   <Row label="Sigorta Grubu">
                     <Select value={form.insuranceGroup} onChange={(v) => set("insuranceGroup")(v ?? "SIGORTALI")} options={INSURANCE_GROUPS} />
                   </Row>
+                  {(form.insuranceGroup === "CIRAK" || form.insuranceGroup === "STAJYER") && (
+                    <p className="text-xs text-muted-foreground">
+                      3308 sayılı Kanun: işyeri SGK primi ödemez (okul / MEB öder), ücretin brüt asgari ücreti aşmayan
+                      kısmından vergi kesilmez. Ücret en az net asgari ücretin %30&apos;u olmalı (kalfa %50; 20&apos;den az
+                      çalışanlı işyerinde stajyer %15). Ücret Kartı&apos;na net tutar girilir.
+                    </p>
+                  )}
                   <Row label="İ.G. Bildirgesi Barkod No"><Text value={form.entryBarcode} onChange={set("entryBarcode")} maxLength={40} /></Row>
                 </div>
                 <div className="flex flex-col gap-2">

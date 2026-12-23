@@ -47,7 +47,7 @@ export const CARSAF_COLUMNS: Column[] = [
   { group: "PERSONEL", label: "Adı Soyadı", width: 24, kind: "text", value: (d) => personName(d.slip.person), always: true },
   { group: "PERSONEL", label: "Görevi", width: 18, kind: "text", value: (d) => d.identity?.jobTitle ?? d.slip.person.jobTitle ?? "", always: true },
   { group: "PERSONEL", label: "İşe Giriş", width: 11, kind: "text", value: (d) => trDay(d.slip.person.startDate), always: true },
-  { group: "PERSONEL", label: "Sigorta", width: 9, kind: "text", value: (d) => (d.slip.sgdp ? "Emekli (SGDP)" : "Normal"), always: true },
+  { group: "PERSONEL", label: "Sigorta", width: 9, kind: "text", value: (d) => (d.slip.sgdp ? "Emekli (SGDP)" : d.slip.trainee ? "Çırak/Stajyer (3308)" : "Normal"), always: true },
   { group: "PERSONEL", label: "Gün", width: 6, kind: "number", value: (d) => d.slip.premiumDays, always: true, sum: true },
   { group: "PERSONEL", label: "Aylık Ücret", width: 13, kind: "money", value: field("monthlyGross"), always: true },
 

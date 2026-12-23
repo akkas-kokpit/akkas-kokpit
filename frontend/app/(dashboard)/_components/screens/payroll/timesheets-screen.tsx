@@ -190,8 +190,6 @@ const COLUMNS: Column[] = [
     title: "Ücretin %15'ine kadar gelir vergisi istisnası",
     money: (r) => r.extras.healthInsuranceExempt,
   },
-  { key: "files", label: "Ek Dosya Sayısı", group: "diger", center: true, text: () => "0" },
-  { key: "voucher", label: "Cari Fiş No", group: "diger", text: () => "" },
   { key: "mealExempt", label: "Yemek Yardımı (İstisna)", group: "diger", title: "D sekmesindeki yemek kalemleri", money: (r) => r.extras.mealExempt },
   { key: "mealTaxable", label: "Yemek Yardımı (Vergili)", group: "diger", title: "B sekmesindeki yemek kalemleri", money: (r) => r.extras.mealTaxable },
   { key: "createdBy", label: "Ekleyen", group: "diger", text: (r) => r.timesheet.createdBy ?? "ÇSYS" },

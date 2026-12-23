@@ -217,7 +217,7 @@ function PayslipPage({ detail, printedAt, font }: { detail: SlipDetail; printedA
         <Box
           title="İŞVEREN PAYLARI (BİLGİ)"
           items={[
-            { label: slip.sgdp ? "SGDP işveren payı (%24,75)" : "SGK işveren payı", value: slip.employerSgk },
+            { label: slip.sgdp ? "SGDP işveren payı (%24,75)" : slip.trainee ? "SGK primi (3308: okul / MEB öder)" : "SGK işveren payı", value: slip.employerSgk },
             { label: "İşsizlik işveren payı", value: slip.employerUnemployment },
             { label: "Hazine yardımı (indirim)", value: slip.treasuryDiscount, minus: true },
             { label: "Toplam işveren maliyeti", value: slip.employerCost, strong: true },
