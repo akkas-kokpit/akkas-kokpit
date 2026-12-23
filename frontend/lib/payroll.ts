@@ -890,7 +890,11 @@ export type AccountingVoucher = {
   /** Daha önce muhasebe fişine alınmış bordro sayısı */
   exportedBefore: number;
   slipCount: number;
+  /** Bu ay muhasebeleşen Kıdem-İhbar Fişi sayısı */
+  severanceCount?: number;
   vouchers: {
+    /** PAYROLL: maaş tahakkuku, SEVERANCE: kıdem-ihbar tazminatı */
+    kind?: "PAYROLL" | "SEVERANCE";
     company: string | null;
     date: string;
     description: string;
