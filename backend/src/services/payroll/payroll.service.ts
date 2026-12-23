@@ -26,7 +26,8 @@ import { AppError } from "../../errors/app-error.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { HTTP_STATUS } from "../../utils/http-status.js";
 import { max, min, money, ratio, round2, toFixed2, ZERO, type Money } from "./money.js";
-import { getPayrollParams } from "../../constants/payroll-params.js";
+import { getPayrollParams, type ParameterScope } from "../../constants/payroll-params.js";
+import { parameterScopes } from "./payroll-parameters.service.js";
 import { calculateMonthlyPayroll, minimumWageTaxBase, proratedSalary, solveGrossForNet } from "./payroll-engine.js";
 import { garnishmentLines, type GarnishmentFile } from "./garnishment-rules.js";
 import { applyRecurringAdjustments } from "./payroll-personnel.service.js";
@@ -1034,7 +1035,7 @@ export async function listPuantajFisleri(year: number, month: number | null) {
       };
       if (!slip) return { timesheet: serializeTimesheet(sheet), slip: null, extras };
       // DİA'daki "G.V. Matrahı": asgari ücretin (gün oranında) matrahı düşülmüş kısım
-      const exemptBase = ratio(minimumWageTaxBase(getPayrollParams(year)), slip.premiumDays, 30);
+      const exemptBase = ratio(minimumWageTaxBase(getPayrollParams(year, sheet.period.month)), slip.premiumDays, 30);
       const taxBaseAboveMinimum = toFixed2(max(ZERO, m(slip.incomeTaxBase) - exemptBase));
       return { timesheet: serializeTimesheet(sheet), slip: { ...serializeSlip(slip), taxBaseAboveMinimum }, extras };
     })
@@ -1169,7 +1170,11 @@ export function grossItems(monthlyGross: Money, sheet: SheetForPay, grossAdjustm
 }
 
 /** Ücret kartı + Personel Kartı'ndaki sigorta grubundan "emekli mi" (SGDP) */
-type CardForPay = NonNullable<Awaited<ReturnType<typeof prisma.payrollWageCard.findUnique>>> & { sgdp?: boolean };
+type CardForPay = NonNullable<Awaited<ReturnType<typeof prisma.payrollWageCard.findUnique>>> & {
+  sgdp?: boolean;
+  /** Personel Parametreleri'nde kişiye uyan tanım için firma / şube / departman */
+  paramsScope?: ParameterScope;
+};
 
 /** Personel Kartı'nda sigorta grubu "Emekli (SGDP)" olanlar */
 async function sgdpUsers(userIds: number[]) {
@@ -1221,7 +1226,15 @@ function computeSlip(
   };
   const sum = (kind: string) =>
     active.filter((row) => row.kind === kind).reduce((total, row) => total + amountOf(row), ZERO);
-  const base = { year, month, premiumDays: sheet.premiumDays, cumulativeTaxBaseBefore: cumulativeBefore, ...engineOptions(card) };
+  const base = {
+    year,
+    month,
+    premiumDays: sheet.premiumDays,
+    cumulativeTaxBaseBefore: cumulativeBefore,
+    ...engineOptions(card),
+    // Kişiye uyan Personel Parametresi (firma / şube / departman; yoksa GENEL)
+    params: getPayrollParams(year, month, card.paramsScope),
+  };
 
   // Esas ücret ve saatlik ücrete esas aylık brüt
   let baseSalary: Money;
@@ -1361,8 +1374,10 @@ export async function recalculateUsers(year: number, fromMonth: number, userIds:
       select: { userId: true, cumulativeTaxBaseAfter: true, period: { select: { month: true } } },
     }),
   ]);
-  const retired = await sgdpUsers(userIds);
-  const cardOf = new Map(cards.map((card) => [card.userId, { ...card, sgdp: retired.has(card.userId) }]));
+  const [retired, scopes] = await Promise.all([sgdpUsers(userIds), parameterScopes(userIds)]);
+  const cardOf = new Map(
+    cards.map((card) => [card.userId, { ...card, sgdp: retired.has(card.userId), paramsScope: scopes.get(card.userId) }]),
+  );
   const garnish = await loadGarnishments(userIds, year, fromMonth);
   const cumulative = new Map<number, { month: number; value: Money }>();
   for (const slip of previousSlips) {
@@ -1450,7 +1465,11 @@ export async function previewTimesheet(id: number, input: TimesheetInput) {
   if (!row) notFound("Puantaj bulunamadı.", "PAYROLL_TIMESHEET_NOT_FOUND");
   const wageCard = await prisma.payrollWageCard.findUnique({ where: { userId: row.userId } });
   if (!wageCard) badRequest("Bu kişinin ücret kartı yok.", "PAYROLL_NO_WAGE_CARD");
-  const card = { ...wageCard, sgdp: (await sgdpUsers([row.userId])).has(row.userId) };
+  const card = {
+    ...wageCard,
+    sgdp: (await sgdpUsers([row.userId])).has(row.userId),
+    paramsScope: (await parameterScopes([row.userId])).get(row.userId),
+  };
   const { year, month } = row.period;
   const total = monthDays(year, month);
   const previous = await prisma.payrollSlip.findFirst({

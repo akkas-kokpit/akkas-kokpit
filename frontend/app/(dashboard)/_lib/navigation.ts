@@ -1,5 +1,6 @@
 import {
   MapPin,
+  SlidersHorizontal,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
@@ -713,6 +714,17 @@ export const navigationItems = [
     group: "payroll",
   },
   {
+    // Kıdem, İhbar Tazminatı Fişleri (DİA PER1030). Kurallar:
+    // backend/src/services/payroll/payroll-severance.service.ts
+    label: "Kıdem-İhbar Listesi",
+    href: "/bordrolama/kidem-ihbar",
+    icon: HandCoins,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
     label: "Personel İcra/Nafaka Takibi",
     href: "/bordrolama/icra-nafaka",
     icon: Gavel,
@@ -743,6 +755,17 @@ export const navigationItems = [
     label: "Ücret Kartları",
     href: "/bordrolama/ucret-kartlari",
     icon: IdCard,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    // Personel Parametreleri (DİA PER3000/PER3001): bordronun yasal rakamları, firma/şube/departman
+    // bazında yıl yıl. Kurallar: backend/src/services/payroll/payroll-parameters.service.ts
+    label: "Personel Parametreleri",
+    href: "/bordrolama/parametreler",
+    icon: SlidersHorizontal,
     permission: "payroll:manage",
     permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
     permissionGroup: "Bordro",

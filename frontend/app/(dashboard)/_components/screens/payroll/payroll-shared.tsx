@@ -99,10 +99,12 @@ const TABS = [
   { href: "/bordrolama/banka-maas", label: "Banka Maaş Ödeme Listesi" },
   { href: "/bordrolama/muhasebe", label: "Muhasebe Fişi" },
   { href: "/bordrolama/ek-odeme", label: "Ek Ödeme ve Kesinti Fişleri" },
+  { href: "/bordrolama/kidem-ihbar", label: "Kıdem-İhbar Listesi" },
   { href: "/bordrolama/icra-nafaka", label: "Personel İcra/Nafaka Takibi" },
   { href: "/bordrolama/e-bildirge", label: "E-Bildirge Hazırlama" },
   { href: "/bordrolama/rapor-sorgulama", label: "Personel Rapor Sorgulama" },
   { href: "/bordrolama/ucret-kartlari", label: "Ücret Kartları" },
+  { href: "/bordrolama/parametreler", label: "Personel Parametreleri" },
 ];
 
 export function PayrollTabs() {

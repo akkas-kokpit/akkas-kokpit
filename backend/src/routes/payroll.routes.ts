@@ -1,6 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 
-import { PAYROLL_PARAMS } from "../constants/payroll-params.js";
+import { findParameterSet, toYearParams } from "../constants/payroll-params.js";
 import { AppError } from "../errors/app-error.js";
 import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
@@ -12,6 +12,18 @@ import {
   reportCreateSchema,
   reportIdsSchema,
   reportListSchema,
+  parameterCreateSchema,
+  parameterDeleteSchema,
+  parameterIdSchema,
+  parameterListSchema,
+  parameterUpdateSchema,
+  severanceCreateSchema,
+  severanceDefaultsSchema,
+  severanceDeleteSchema,
+  severanceIdSchema,
+  severanceListSchema,
+  severancePreviewSchema,
+  severanceUpdateSchema,
   reportUpdateSchema,
   sgkScreenSchema,
   sgkSchema,
@@ -167,6 +179,26 @@ import {
   solveGrossForNet,
 } from "../services/payroll/payroll-engine.js";
 import {
+  createParameterSet,
+  deleteParameterSets,
+  getParameterSet,
+  listParameterSets,
+  updateParameterSet,
+  type ParameterSetInput,
+} from "../services/payroll/payroll-parameters.service.js";
+import {
+  createSeverance,
+  deleteSeverances,
+  getSeverance,
+  listSeverances,
+  previewSeverance,
+  severanceDefaults,
+  severanceSlip,
+  updateSeverance,
+  type SeveranceCalcInput,
+  type SeveranceInput,
+} from "../services/payroll/payroll-severance.service.js";
+import {
   bulkCreateTimesheets,
   bulkDeleteTimesheets,
   calculatePeriod,
@@ -247,7 +279,8 @@ payrollRouter.get(
   "/params/:year",
   view,
   handle((req) => {
-    const p = PAYROLL_PARAMS[Number(req.params.year)];
+    const set = findParameterSet(Number(req.params.year));
+    const p = set ? toYearParams(set, 1) : null;
     if (!p) {
       throw new AppError("Bu yılın bordro parametreleri tanımlı değil.", {
         statusCode: 404,
@@ -580,6 +613,51 @@ payrollRouter.put("/sgk-personel/:userId", manage, validate(sgkPersonSchema), ha
 ));
 
 // Personel Rapor Sorgulama (DİA PER6000)
+// Personel Parametreleri (DİA PER3000 / PER3001): bordronun yasal rakamları
+payrollRouter.get("/parametreler", manage, validate(parameterListSchema), handle((req) => {
+  const q = req.query as Record<string, string | undefined>;
+  return listParameterSets({
+    companyId: q.companyId === undefined || q.companyId === "" ? undefined : Number(q.companyId),
+    status: (q.status ?? "active") as "active" | "passive" | "all",
+    year: q.year ? Number(q.year) : undefined,
+  });
+}));
+payrollRouter.post("/parametreler/delete", manage, validate(parameterDeleteSchema), handle((req) =>
+  deleteParameterSets((req.body as { ids: number[] }).ids, req.user!.id),
+));
+payrollRouter.get("/parametreler/:id", manage, validate(parameterIdSchema), handle((req) => getParameterSet(Number(req.params.id))));
+payrollRouter.post("/parametreler", manage, validate(parameterCreateSchema), handle((req) =>
+  createParameterSet(req.body as ParameterSetInput, req.user!.id),
+201));
+payrollRouter.put("/parametreler/:id", manage, validate(parameterUpdateSchema), handle((req) =>
+  updateParameterSet(Number(req.params.id), req.body as ParameterSetInput, req.user!.id),
+));
+
+// Kıdem, İhbar Tazminatı Fişleri (DİA PER1030 / PER1031)
+payrollRouter.get("/kidem-ihbar", manage, validate(severanceListSchema), handle((req) => {
+  const q = req.query as Record<string, string | undefined>;
+  return listSeverances(Number(q.year), q.companyId === undefined || q.companyId === "" ? null : Number(q.companyId));
+}));
+payrollRouter.get("/kidem-ihbar/bilgiler/:userId", manage, validate(severanceDefaultsSchema), handle((req) =>
+  severanceDefaults(Number(req.params.userId), (req.query as Record<string, string | undefined>).endDate || undefined),
+));
+payrollRouter.post("/kidem-ihbar/hesapla", manage, validate(severancePreviewSchema), handle((req) =>
+  previewSeverance(req.body as SeveranceCalcInput & { userId?: number | null }),
+));
+payrollRouter.post("/kidem-ihbar/delete", manage, validate(severanceDeleteSchema), handle((req) =>
+  deleteSeverances((req.body as { ids: number[] }).ids),
+));
+payrollRouter.get("/kidem-ihbar/:id/bordro", manage, validate(severanceIdSchema), handle((req) =>
+  severanceSlip(Number(req.params.id), req.user!.id),
+));
+payrollRouter.get("/kidem-ihbar/:id", manage, validate(severanceIdSchema), handle((req) => getSeverance(Number(req.params.id))));
+payrollRouter.post("/kidem-ihbar", manage, validate(severanceCreateSchema), handle((req) =>
+  createSeverance(req.body as SeveranceInput, req.user!.id),
+201));
+payrollRouter.put("/kidem-ihbar/:id", manage, validate(severanceUpdateSchema), handle((req) =>
+  updateSeverance(Number(req.params.id), req.body as SeveranceInput, req.user!.id),
+));
+
 payrollRouter.get("/raporlar", manage, validate(reportListSchema), handle((req) => {
   const q = req.query as Record<string, string | undefined>;
   return listReports({

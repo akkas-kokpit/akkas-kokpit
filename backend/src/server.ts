@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { app } from "./app.js";
 import { prisma } from "./config/env.js";
+import { loadPayrollParameters } from "./services/payroll/payroll-parameters.service.js";
 import { startRequestJobs } from "./modules/request/request.module.js";
 import { startProjectJobs } from "./modules/project/project.module.js";
 import { startDailyReportJobs } from "./modules/daily-report/daily-report.module.js";
@@ -21,6 +22,9 @@ async function startServer() {
   await prisma.$queryRaw`SELECT 1`;
 
   console.log("Veritabanı bağlantısı başarılı.");
+
+  // Bordro: Personel Parametreleri belleğe (hesap motoru buradan okur)
+  console.log(`Bordro parametre tanımı: ${await loadPayrollParameters()}`);
 
   const server = app.listen(port, () => {
     console.log(`Akkaş Kokpit backend: http://localhost:${port}`);
