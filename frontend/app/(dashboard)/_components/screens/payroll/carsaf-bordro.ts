@@ -52,8 +52,8 @@ export const CARSAF_COLUMNS: Column[] = [
   { group: "PERSONEL", label: "Aylık Ücret", width: 13, kind: "money", value: field("monthlyGross"), always: true },
 
   money("KAZANÇLAR", "Esas Ücret", "baseSalary", true),
-  money("KAZANÇLAR", "Fazla Mesai %50", "overtimePay", true),
-  money("KAZANÇLAR", "Fazla Mesai %25", "overtime2Pay"),
+  money("KAZANÇLAR", "Fazla Mesai 1", "overtimePay", true),
+  money("KAZANÇLAR", "Fazla Mesai 2", "overtime2Pay"),
   money("KAZANÇLAR", "Gece Mesaisi", "nightWorkPay"),
   money("KAZANÇLAR", "Hafta Tatili", "weekendPay"),
   money("KAZANÇLAR", "Resmi Tatil", "holidayPay"),

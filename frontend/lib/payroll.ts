@@ -459,6 +459,8 @@ export type TimesheetCard = {
   monthDays: number;
   dailyHours: number;
   monthlyHours: number;
+  /** Personel Parametreleri: ücret gün sayısı ve katsayılar */
+  rates?: { monthDays: number; overtime1: number; overtime2: number; night: number; weekend: number; holiday: number };
   wageCard: WageCard | null;
   adjustments: { id: number; kind: AdjustmentKind; title: string; amount: string; note: string | null; recurringId: number | null }[];
   /** Yalnız Ek Ödeme ve Kesinti Fişleri'nden düzenlenen kalemler (net ek kazanç, brüt kesinti, bordroya aktarılmayan) */
@@ -623,6 +625,8 @@ export type BulkPerson = PayrollPerson & {
 
 export type BulkScreen = {
   period: { year: number; month: number; status: PeriodStatus };
+  /** Günlük çalışma saati (Personel Parametreleri) */
+  dailyHours?: number;
   stats: { sixMonthAverage: number; monthStart: number; joined: number; left: number; monthEnd: number };
   prepared: number;
   notPrepared: number;
@@ -886,7 +890,11 @@ export type AccountingVoucher = {
   /** Daha önce muhasebe fişine alınmış bordro sayısı */
   exportedBefore: number;
   slipCount: number;
+  /** Bu ay muhasebeleşen Kıdem-İhbar Fişi sayısı */
+  severanceCount?: number;
   vouchers: {
+    /** PAYROLL: maaş tahakkuku, SEVERANCE: kıdem-ihbar tazminatı */
+    kind?: "PAYROLL" | "SEVERANCE";
     company: string | null;
     date: string;
     description: string;

@@ -786,6 +786,9 @@ const accountKey = z.enum([
   "OTHER_DEDUCTIONS",
   "NET_PAYABLE",
   "ROUNDING",
+  "SEVERANCE_EXPENSE",
+  "NOTICE_EXPENSE",
+  "SEVERANCE_PAYABLE",
 ]);
 
 export const accountingAccountsSchema = z.object({

@@ -59,7 +59,32 @@ export type PayrollYearParams = {
   severanceCeilings: SeveranceCeiling[];
   /** İhbar süreleri (İş K. md. 17): hizmet ayı [fromMonth, toMonth) → ihbar günü */
   noticePeriods: NoticePeriod[];
+  /**
+   * Puantaj (Personel Parametreleri → Tanımlama): saat ücreti = aylık brüt / (ay gün sayısı × günlük saat).
+   * Katsayılar DİA'daki gibi: fazla mesai ve gece mesaisi saat ücretinin katı olarak ödenir;
+   * hafta tatili ve resmi tatil katsayısı aylık ücretin içindeki 1 günü de kapsar (ek ödeme = katsayı − 1).
+   */
+  timesheet: {
+    monthDays: string;
+    dailyWorkHours: string;
+    overtime1Factor: string;
+    overtime2Factor: string;
+    nightFactor: string;
+    weekendFactor: string;
+    holidayFactor: string;
+  };
 };
+
+/** Eski tanımlarda boş kalan puantaj değerleri için (DİA varsayılanları) */
+const TIMESHEET_DEFAULTS = {
+  monthDays: "30",
+  dailyWorkHours: "7.5",
+  overtime1Factor: "1.5",
+  overtime2Factor: "1.25",
+  nightFactor: "1.5",
+  weekendFactor: "2.5",
+  holidayFactor: "2",
+} as const;
 
 export type NoticePeriod = { fromMonth: number; toMonth: number; days: number };
 
@@ -273,7 +298,24 @@ export function toYearParams(set: ParameterSet, month: number): PayrollYearParam
       { from: `${set.year}-07-01`, to: `${set.year}-12-31`, amount: fromUnits(toUnits(v.severanceCeilingH2), 2) },
     ],
     noticePeriods: [...set.notice].sort((a, b) => a.fromMonth - b.fromMonth),
+    timesheet: {
+      monthDays: positive(v.monthDays, TIMESHEET_DEFAULTS.monthDays),
+      dailyWorkHours: positive(v.dailyWorkHours, TIMESHEET_DEFAULTS.dailyWorkHours),
+      overtime1Factor: positive(v.overtime1Factor, TIMESHEET_DEFAULTS.overtime1Factor),
+      overtime2Factor: positive(v.overtime2Factor, TIMESHEET_DEFAULTS.overtime2Factor),
+      nightFactor: positive(v.nightOvertimeFactor, TIMESHEET_DEFAULTS.nightFactor),
+      weekendFactor: positive(v.weekendOvertimeFactor, TIMESHEET_DEFAULTS.weekendFactor),
+      holidayFactor: positive(v.holidayOvertimeFactor, TIMESHEET_DEFAULTS.holidayFactor),
+    },
   };
+}
+
+/** Boş ya da sıfır girilmiş değer yerine varsayılan */
+function positive(value: string | null | undefined, fallback: string): string {
+  const text = (value ?? "").toString().trim();
+  if (!text) return fallback;
+  const units = toUnits(text);
+  return units > 0n ? fromUnits(units) : fallback;
 }
 
 /**

@@ -40,9 +40,10 @@ async function downloadVoucher(voucher: AccountingVoucher) {
 
   for (const v of voucher.vouchers) {
     const firm = v.company ?? "Firması girilmemiş personel";
-    const sheet = workbook.addWorksheet(sheetName(`Fiş ${firm}`));
+    const severance = v.kind === "SEVERANCE";
+    const sheet = workbook.addWorksheet(sheetName(`${severance ? "Kıdem" : "Fiş"} ${firm}`));
     sheet.columns = [{ width: 14 }, { width: 38 }, { width: 46 }, { width: 16 }, { width: 16 }];
-    sheet.getCell("A1").value = "MUHASEBE FİŞİ (MAAŞ TAHAKKUKU)";
+    sheet.getCell("A1").value = severance ? "MUHASEBE FİŞİ (KIDEM-İHBAR TAZMİNATI)" : "MUHASEBE FİŞİ (MAAŞ TAHAKKUKU)";
     sheet.getCell("A1").font = { bold: true, size: 13 };
     [
       `Firma: ${firm}`,
@@ -89,7 +90,7 @@ async function downloadVoucher(voucher: AccountingVoucher) {
     sheet.pageSetup = { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
     // Kişi dökümü: fişteki toplamların kimden geldiği
-    const people = workbook.addWorksheet(sheetName(`Döküm ${firm}`));
+    const people = workbook.addWorksheet(sheetName(`${severance ? "Kıdem döküm" : "Döküm"} ${firm}`));
     const cols: Array<[string, keyof (typeof v.people)[number]]> = [
       ["Sicil No", "sicilNo"],
       ["Adı Soyadı", "name"],
@@ -220,7 +221,7 @@ export function MuhasebeScreen() {
     <div className="flex min-h-full flex-1 flex-col gap-3">
       <PayrollHeader
         title="Muhasebe Fişi"
-        description="Ayın bordrolarından maaş tahakkuk fişini (yevmiye kaydı) hazırlar. Hesap kodlarını firmanızın hesap planına göre değiştirebilirsiniz."
+        description="Ayın bordrolarından maaş tahakkuk fişini, o ay muhasebeleşen Kıdem-İhbar Fişlerinden de ayrı bir fiş hazırlar. Hesap kodlarını firmanızın hesap planına göre değiştirebilirsiniz."
       />
 
       {error && <Notice tone="error">{error}</Notice>}
@@ -239,6 +240,7 @@ export function MuhasebeScreen() {
         {voucher && (
           <span className="text-xs text-muted-foreground">
             {voucher.slipCount} bordro
+            {voucher.severanceCount ? ` · ${voucher.severanceCount} kıdem-ihbar fişi` : ""}
             {voucher.status !== "CLOSED" && " · dönem kapatılmadı, bordro değişirse fişi yeniden alın"}
             {voucher.exportedBefore > 0 && <span className="text-amber-700 dark:text-amber-300"> · daha önce muhasebe fişine alındı</span>}
           </span>
@@ -246,9 +248,12 @@ export function MuhasebeScreen() {
       </section>
 
       {voucher?.vouchers.map((v) => (
-        <section key={v.company ?? "-"} className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4">
+        <section key={`${v.kind ?? "PAYROLL"}-${v.company ?? "-"}`} className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-sm font-semibold">{v.company ?? "Firması girilmemiş personel"}</h2>
+            <h2 className="text-sm font-semibold">
+              {v.company ?? "Firması girilmemiş personel"}
+              {v.kind === "SEVERANCE" && <span className="ml-2 font-normal text-muted-foreground">· Kıdem-İhbar</span>}
+            </h2>
             <span className="text-xs text-muted-foreground">
               Fiş tarihi {trDay(v.date)} · {v.description} · {v.personCount} kişi
             </span>
