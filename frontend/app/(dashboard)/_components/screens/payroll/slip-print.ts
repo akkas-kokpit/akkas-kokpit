@@ -32,8 +32,8 @@ export function lines(detail: SlipDetail) {
 
   const earnings: Line[] = [
     { label: `Esas ücret (${slip.premiumDays} gün)`, value: slip.baseSalary },
-    { label: "Fazla mesai 1 (%50)", value: slip.overtimePay },
-    { label: "Fazla mesai 2 (%25)", value: slip.overtime2Pay },
+    { label: "Fazla mesai 1", value: slip.overtimePay },
+    { label: "Fazla mesai 2", value: slip.overtime2Pay },
     { label: "Gece mesaisi", value: slip.nightWorkPay },
     { label: "İşverenin ödediği rapor", value: slip.employerSickPay },
     { label: "Hafta sonu mesaisi", value: slip.weekendPay },

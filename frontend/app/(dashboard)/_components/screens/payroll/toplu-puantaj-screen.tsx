@@ -26,7 +26,6 @@ import { downloadGridExcel, printGrid } from "./grid-export";
 import { MenuButton } from "./menu-button";
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
 
-const DAILY_HOURS = 7.5;
 
 const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("tr-TR") : "");
 
@@ -232,6 +231,8 @@ export function TopluPuantajScreen() {
   const router = useRouter();
   const { year, month, setPeriod } = usePayrollPeriod();
   const [data, setData] = useState<BulkScreen | null>(null);
+  /** Günlük çalışma saati (Personel Parametreleri; yüklenmeden önce 7,5) */
+  const dailyHours = data?.dailyHours ?? 7.5;
   const [company, setCompany] = useState("all");
   const [branch, setBranch] = useState("all");
   const [hidePrepared, setHidePrepared] = useState(false);
@@ -442,7 +443,7 @@ export function TopluPuantajScreen() {
                         />
                       </td>
                       <td className="py-px pl-1 text-right">
-                        <NumberBox label={`${row.label} saat`} value={days && !Number.isNaN(days) ? fmt(days * DAILY_HOURS) : ""} placeholder="0,00" />
+                        <NumberBox label={`${row.label} saat`} value={days && !Number.isNaN(days) ? fmt(days * dailyHours) : ""} placeholder="0,00" />
                       </td>
                       <td className="py-px pl-2">
                         <select
@@ -476,13 +477,13 @@ export function TopluPuantajScreen() {
                   <td className="py-px pr-2 text-right whitespace-nowrap">Resmi Tatil Mesaisi</td>
                   <td className="py-px text-right"><NumberBox label="Resmi tatil mesaisi gün" value={defaults.holidayWorkDays} placeholder="0,00" onChange={set("holidayWorkDays")} /></td>
                   <td className="py-px pl-1 text-right">
-                    <NumberBox label="Resmi tatil mesaisi saat" value={parse(defaults.holidayWorkDays) ? fmt((parse(defaults.holidayWorkDays) || 0) * DAILY_HOURS) : ""} placeholder="0,00" />
+                    <NumberBox label="Resmi tatil mesaisi saat" value={parse(defaults.holidayWorkDays) ? fmt((parse(defaults.holidayWorkDays) || 0) * dailyHours) : ""} placeholder="0,00" />
                   </td>
                 </tr>
                 <tr>
                   <td className="py-px pr-2 text-right whitespace-nowrap">Hafta Sonu Mesaisi</td>
                   <td className="py-px text-right">
-                    <NumberBox label="Hafta sonu mesaisi gün" value={parse(defaults.weekendWorkHours) ? fmt((parse(defaults.weekendWorkHours) || 0) / DAILY_HOURS) : ""} placeholder="0,00" />
+                    <NumberBox label="Hafta sonu mesaisi gün" value={parse(defaults.weekendWorkHours) ? fmt((parse(defaults.weekendWorkHours) || 0) / dailyHours) : ""} placeholder="0,00" />
                   </td>
                   <td className="py-px pl-1 text-right"><NumberBox label="Hafta sonu mesaisi saat" value={defaults.weekendWorkHours} placeholder="0,00" onChange={set("weekendWorkHours")} /></td>
                 </tr>
@@ -551,7 +552,7 @@ export function TopluPuantajScreen() {
           <span className="font-semibold">Toplamlar</span>
           <label className="flex items-center gap-2">
             Sigorta Gün <NumberBox label="Sigorta günü" value={defaults.premiumDays} placeholder="oto" onChange={set("premiumDays")} />
-            <NumberBox label="Sigorta saat" value={premiumValue && !Number.isNaN(premiumValue) ? fmt(premiumValue * DAILY_HOURS) : ""} placeholder="0,00" />
+            <NumberBox label="Sigorta saat" value={premiumValue && !Number.isNaN(premiumValue) ? fmt(premiumValue * dailyHours) : ""} placeholder="0,00" />
           </label>
           <label className="flex items-center gap-2">Bordro Gün <NumberBox label="Bordro günü" value={String(monthDays)} /></label>
           <label className="flex items-center gap-2">Fazla Mesai (Saat) <NumberBox label="Fazla mesai saat" value={overtimeHours ? fmt(overtimeHours) : ""} placeholder="0,00" /></label>

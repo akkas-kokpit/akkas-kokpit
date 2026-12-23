@@ -259,6 +259,10 @@ const TABS: { key: Tab; label: string }[] = [
 ];
 
 /** Puantaj Kartı: Personel Puantaj Listesi'nde satıra çift tıklayınca açılır */
+
+/** Katsayı yazısı: 1.5 → "1,5" */
+const factorText = (value: number) => String(Math.round(value * 100) / 100).replace(".", ",");
+
 export function PuantajKartiScreen() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -313,7 +317,8 @@ export function PuantajKartiScreen() {
     }
     return shown && shown.paymentMethod === "NET" ? Number(shown.monthlyGross) : null;
   }, [form, shown]);
-  const daily = monthlyGross === null ? null : monthlyGross / 30;
+  const rates = card?.rates ?? { monthDays: 30, overtime1: 1.5, overtime2: 1.25, night: 1.5, weekend: 2.5, holiday: 2 };
+  const daily = monthlyGross === null ? null : monthlyGross / rates.monthDays;
   const hourly = monthlyGross === null || !card ? null : monthlyGross / card.monthlyHours;
 
   if (error && !card) {
@@ -350,22 +355,22 @@ export function PuantajKartiScreen() {
     {
       label: "Resmi Tatil Mesaisi",
       dayKey: "holidayWorkDays",
-      rate: 1,
-      rateText: "+1 yevmiye",
+      rate: rates.holiday - 1,
+      rateText: `×${factorText(rates.holiday)}`,
       hourText: text(Math.round(dayValue("holidayWorkDays") * dailyHours * 100) / 100),
-      amount: pay(dayValue("holidayWorkDays"), daily),
+      amount: pay(dayValue("holidayWorkDays"), daily, rates.holiday - 1),
     },
     {
       label: "Hafta Sonu Mesaisi",
       hourKey: "weekendWorkMinutes",
-      rate: 1.5,
-      rateText: "×1,5",
+      rate: rates.weekend - 1,
+      rateText: `×${factorText(rates.weekend)}`,
       dayText: text(Math.round((hourValue("weekendWorkMinutes") / dailyHours) * 100) / 100),
-      amount: pay(hourValue("weekendWorkMinutes"), hourly, 1.5),
+      amount: pay(hourValue("weekendWorkMinutes"), hourly, rates.weekend - 1),
     },
-    { label: "Gece Mesaisi", hourKey: "nightWorkMinutes", rate: 1.5, rateText: "×1,5", amount: pay(hourValue("nightWorkMinutes"), hourly, 1.5) },
-    { label: "Fazla Mesai 1", hourKey: "overtimeMinutes", rate: 1.5, rateText: "%50", amount: pay(hourValue("overtimeMinutes"), hourly, 1.5) },
-    { label: "Fazla Mesai 2", hourKey: "overtime2Minutes", rate: 1.25, rateText: "%25", amount: pay(hourValue("overtime2Minutes"), hourly, 1.25) },
+    { label: "Gece Mesaisi", hourKey: "nightWorkMinutes", rate: rates.night, rateText: `×${factorText(rates.night)}`, amount: pay(hourValue("nightWorkMinutes"), hourly, rates.night) },
+    { label: "Fazla Mesai 1", hourKey: "overtimeMinutes", rate: rates.overtime1, rateText: `×${factorText(rates.overtime1)}`, amount: pay(hourValue("overtimeMinutes"), hourly, rates.overtime1) },
+    { label: "Fazla Mesai 2", hourKey: "overtime2Minutes", rate: rates.overtime2, rateText: `×${factorText(rates.overtime2)}`, amount: pay(hourValue("overtime2Minutes"), hourly, rates.overtime2) },
   ];
   const extraTotal = extraRows.reduce((sum, row) => sum + (row.amount ?? 0), 0);
   const overtimeHours = (hourValue("overtimeMinutes") || 0) + (hourValue("overtime2Minutes") || 0);
