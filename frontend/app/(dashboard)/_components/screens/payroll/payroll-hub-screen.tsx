@@ -178,6 +178,7 @@ export function PayrollHubScreen() {
       href: "/bordrolama/rapor-sorgulama",
       status: c ? (c.pendingReports > 0 ? `${c.pendingReports} rapor onay bekliyor` : "Bekleyen rapor yok") : undefined,
     },
+    { title: "Personel Parametreleri", kind: "parametre", href: "/bordrolama/parametreler", status: "Yasal rakam ve oranlar" },
   ];
 
   return (
@@ -238,7 +239,7 @@ export function PayrollHubScreen() {
 
           <section className="rounded-2xl border border-border bg-card p-4">
             <h2 className="mb-3 text-sm font-semibold">Bordrolama İşlemleri</h2>
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               {tiles.map((tile) => (
                 <li key={tile.title}>
                   <TileLink tile={tile} />
