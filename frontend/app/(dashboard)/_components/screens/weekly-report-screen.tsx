@@ -22,7 +22,7 @@ import { PlateBadge } from "./assignments/plate-badge";
 import {
   ActivityList,
   CancellationsTable,
-  ReportPanel,
+  ReportPanels,
 } from "./car-reports/report-parts";
 import {
   OwnTransportBadge,
@@ -303,17 +303,20 @@ export function WeeklyReportView({
       </div>
 
       {/* İkincil bilgiler: kapalı gelir, istenirse açılır */}
-      <div className="grid shrink-0 gap-2 md:grid-cols-2">
-        <ReportPanel
-          title="İptal edilen atamalar"
-          count={report.totals.cancellations}
-        >
-          <CancellationsTable items={report.cancellations} />
-        </ReportPanel>
-        <ReportPanel title="Haftanın işlemleri" count={report.totals.changes}>
-          <ActivityList items={report.activity} showDate />
-        </ReportPanel>
-      </div>
+      <ReportPanels
+        items={[
+          {
+            title: "İptal edilen atamalar",
+            count: report.totals.cancellations,
+            content: <CancellationsTable items={report.cancellations} />,
+          },
+          {
+            title: "Haftanın işlemleri",
+            count: report.totals.changes,
+            content: <ActivityList items={report.activity} showDate />,
+          },
+        ]}
+      />
     </div>
   );
 }
