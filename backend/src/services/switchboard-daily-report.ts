@@ -3,8 +3,8 @@
  *
  * Her akşam belirlenen saatte (İstanbul, varsayılan 19:00) günün gelen
  * aramaları Excel yapılır; Koqpit'te saklanır (Gelen Aramalar > Akşam
- * raporları), aynı dosya e-postayla gider ve alıcının bildirimi açık
- * cihazlarına bildirim düşer.
+ * raporları), aynı dosya e-postayla gider (liste e-postanın içinde de tablo
+ * olarak yer alır) ve alıcının bildirimi açık cihazlarına bildirim düşer.
  *
  * - Rapor saatinden sonra kaydedilen aramalar ertesi raporda yer alır.
  * - Hafta sonu ve tatilde yalnız arama varsa gider; iş günü arama yoksa
@@ -23,7 +23,7 @@ import { prisma } from "../config/env.js";
 import { LEAVE_HOLIDAYS } from "../constants/leave-holidays.js";
 import { fromDateOnly, istanbulDayStart, todayInIstanbul, toDateOnly } from "../utils/istanbul-date.js";
 import { appUrl, sendMail } from "../utils/mailer.js";
-import { buildSwitchboardExcel } from "../utils/switchboard-excel.js";
+import { buildSwitchboardExcel, describeCall, type SwitchboardExcelCall } from "../utils/switchboard-excel.js";
 import { titleCaseName } from "../utils/title-case.js";
 import { sendPushToUser } from "./push.service.js";
 
@@ -32,6 +32,8 @@ const RETRY_AFTER_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 /** Koqpit'te listelenen son rapor sayısı */
 const LIST_LIMIT = 90;
+/** E-postanın içindeki tabloda gösterilen en fazla arama; fazlası ekteki Excel'de */
+const MAIL_CALL_LIMIT = 50;
 const DEFAULT_RECIPIENT_NAME = "erkan akkaş";
 const REPORTS_PATH = "/iletisim-merkezi?sekme=raporlar";
 
@@ -130,19 +132,26 @@ async function findRecipients(): Promise<Recipients> {
     };
 }
 
-/** Günün raporunu hazırlar. Zaten varsa ya da gerek yoksa null. */
-async function createReport(day: string, now: Date, recipientIds: number[]) {
+/**
+ * Rapora giren aramalar. Kayıt anına göre: önceki rapordan sonra girilenler.
+ * İlk raporda yalnız o gün.
+ */
+async function findReportCalls(day: string, cutoffAt: Date) {
     const previous = await prisma.switchboardDailyReport.findFirst({
         where: { reportDate: { lt: toDateOnly(day) } },
         orderBy: { reportDate: "desc" },
         select: { cutoffAt: true },
     });
-    // Kayıt anına göre: önceki rapordan sonra girilenler. İlk raporda yalnız bugün.
-    const calls = await prisma.switchboardCall.findMany({
-        where: { createdAt: { gt: previous?.cutoffAt ?? istanbulDayStart(day), lte: now } },
+    return prisma.switchboardCall.findMany({
+        where: { createdAt: { gt: previous?.cutoffAt ?? istanbulDayStart(day), lte: cutoffAt } },
         include: { employee: { select: { firstName: true, lastName: true } } },
         orderBy: { calledAt: "asc" },
     });
+}
+
+/** Günün raporunu hazırlar. Zaten varsa ya da gerek yoksa null. */
+async function createReport(day: string, now: Date, recipientIds: number[]) {
+    const calls = await findReportCalls(day, now);
     if (calls.length === 0 && isDayOff(day)) return null;
 
     const file = await buildSwitchboardExcel(calls, `Gelen aramalar · ${longDate(day)}`);
@@ -165,13 +174,62 @@ async function createReport(day: string, now: Date, recipientIds: number[]) {
     }
 }
 
-function mailContent(day: string, callCount: number, callbackCount: number, names: string[]) {
+/** E-postanın içindeki arama tablosu */
+function callTable(calls: SwitchboardExcelCall[]): string {
+    const head = ["Tarih", "Arayan", "Kime aktarıldı", "Sonuç", "Görüşme notu"]
+        .map(
+            (title) =>
+                `<th align="left" bgcolor="#0b3f4c" style="padding:5px 10px;border:1px solid #0b3f4c;font-size:13px;line-height:17px;mso-line-height-rule:exactly;color:#ffffff"><div style="margin:0">${title}</div></th>`,
+        )
+        .join("");
+    const cell = "padding:4px 10px;border:1px solid #d3dee2;font-size:13px;line-height:17px;mso-line-height-rule:exactly";
+    const muted = "color:#5b6b70";
+    // İçerik <div> içinde: Outlook çıplak hücre metninin altına boşluk ekliyor
+    const td = (content: string, style = "") => `<td style="${cell}${style}"><div style="margin:0">${content}</div></td>`;
+    const rows = calls.map((call) => {
+        const info = describeCall(call);
+        const caller = [
+            info.company ? `<b>${escapeHtml(info.company)}</b>` : "",
+            escapeHtml(info.caller),
+            info.phone ? `<span style="${muted};white-space:nowrap">${escapeHtml(info.phone)}</span>` : "",
+        ].filter(Boolean);
+        const result = info.waiting ? ";font-weight:600;color:#b45309;background:#fef3c7" : "";
+        return `<tr valign="top">
+${td(`${info.date}<br><span style="${muted}">${info.time}</span>`, ";white-space:nowrap")}
+${td(caller.join("<br>") || "-")}
+${td(escapeHtml(info.employee))}
+${td(info.result, result)}
+${td(escapeHtml(info.note).replace(/\r?\n/g, "<br>") || "-")}
+</tr>`;
+    });
+    return `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 18px"><tr>${head}</tr>${rows.join("\n")}</table>`;
+}
+
+/** Aynı liste, yalnız düz yazı gösteren e-posta programları için */
+function callLines(calls: SwitchboardExcelCall[]): string {
+    return calls
+        .map((call) => {
+            const info = describeCall(call);
+            const caller = [info.company, info.caller, info.phone].filter(Boolean).join(", ") || "-";
+            const line = `${info.date} ${info.time} | ${caller} | ${info.employee} | ${info.result}`;
+            return info.note ? `${line}\n  ${info.note.replace(/\r?\n/g, "\n  ")}` : line;
+        })
+        .join("\n");
+}
+
+function mailContent(
+    day: string,
+    callCount: number,
+    callbackCount: number,
+    names: string[],
+    calls: SwitchboardExcelCall[],
+) {
     const date = longDate(day);
     const greeting = names.length > 0 ? `Merhaba ${names.join(", ")},` : "Merhaba,";
     const intro =
         callCount === 0
             ? `${date} tarihinde santralde kayda alınan gelen arama bulunmamaktadır.`
-            : `${date} tarihli gelen arama raporu ekte bilgilerinize sunulmuştur.`;
+            : `${date} tarihli gelen arama raporu aşağıda bilgilerinize sunulmuştur.`;
     const totals: [string, number][] =
         callCount === 0
             ? []
@@ -180,25 +238,23 @@ function mailContent(day: string, callCount: number, callbackCount: number, name
                 ["Sonuçlanan", callCount - callbackCount],
                 ["Geri dönüş bekleyen", callbackCount],
             ];
+    const listed = calls.slice(0, MAIL_CALL_LIMIT);
     const detail =
         callCount === 0
             ? ""
-            : "Arayan, görüşen kişi ve görüşme notlarını içeren ayrıntılı liste ekteki Excel dosyasında yer almaktadır.";
+            : listed.length < calls.length
+                ? `Tabloda ilk ${listed.length} arama yer almaktadır; listenin tamamı ekteki Excel dosyasındadır.`
+                : "Aynı liste ekte Excel dosyası olarak da yer almaktadır.";
     const footer = "Bu rapor Koqpit tarafından otomatik olarak gönderilmiştir.";
     const url = appUrl(REPORTS_PATH);
-    const cell = "padding:10px 14px;border:1px solid #d3dee2;font-size:14px";
-    const rows = totals
-        .map(
-            ([label, value]) =>
-                `<tr><td style="${cell};color:#374151">${label}</td><td align="right" style="${cell};width:90px;font-weight:600">${value}</td></tr>`,
-        )
-        .join("");
+    const summary = totals.map(([label, value]) => `${label}: <b>${value}</b>`).join(" &nbsp;|&nbsp; ");
     return {
         subject: `Günlük Gelen Arama Raporu - ${date}`,
         text: [
             greeting,
             intro,
-            totals.map(([label, value]) => `${label}: ${value}`).join("\n"),
+            totals.map(([label, value]) => `${label}: ${value}`).join(" | "),
+            callLines(listed),
             detail,
             "Saygılarımızla,\nAkkaş Group",
             `${footer}\nRaporu görüntüle: ${url}`,
@@ -207,12 +263,13 @@ function mailContent(day: string, callCount: number, callbackCount: number, name
             .join("\n\n"),
         html: `<!doctype html><html lang="tr"><body style="margin:0;padding:24px;background:#f1f5f6;font-family:Segoe UI,Arial,sans-serif;color:#1f2937">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #d3dee2">
+<table role="presentation" width="760" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #d3dee2">
 <tr><td style="background:#0b3f4c;color:#ffffff;padding:18px 28px"><div style="font-size:18px;font-weight:600">Günlük Gelen Arama Raporu</div><div style="font-size:13px;color:#c9dadf;padding-top:4px">${date}</div></td></tr>
 <tr><td style="padding:28px;font-size:14px;line-height:22px">
 <p style="margin:0 0 14px">${escapeHtml(greeting)}</p>
 <p style="margin:0 0 18px">${intro}</p>
-${rows ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 18px">${rows}</table>` : ""}
+${summary ? `<p style="margin:0 0 14px">${summary}</p>` : ""}
+${listed.length > 0 ? callTable(listed) : ""}
 ${detail ? `<p style="margin:0 0 18px">${detail}</p>` : ""}
 <p style="margin:0 0 22px"><a href="${url}" style="color:#0b3f4c;font-weight:600">Raporu Koqpit'te görüntüle</a></p>
 <p style="margin:0">Saygılarımızla,<br><b>Akkaş Group</b></p>
@@ -237,13 +294,14 @@ async function deliverMail(day: string, recipients: Recipients): Promise<void> {
     if (claimed.count === 0) return;
 
     const report = await prisma.switchboardDailyReport.findUniqueOrThrow({ where: { reportDate: toDateOnly(day) } });
+    const calls = await findReportCalls(day, report.cutoffAt);
     if (recipients.emails.length === 0) {
         console.error("[gelen aramalar] Akşam raporu için alıcı bulunamadı (SWITCHBOARD_REPORT_EMAILS).");
     }
     const result = await sendMail({
         to: recipients.emails,
         cc: emailList(process.env.SWITCHBOARD_REPORT_CC),
-        ...mailContent(day, report.callCount, report.callbackCount, recipients.names),
+        ...mailContent(day, report.callCount, report.callbackCount, recipients.names, calls),
         attachments: [
             {
                 filename: report.fileName,
