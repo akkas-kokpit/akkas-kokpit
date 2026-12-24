@@ -437,7 +437,7 @@ export function ParametreScreen() {
                     Satır ekle
                   </Button>
                 )}
-                Hizmet süresi (ay) Başlama Ayı ile Bitiş Ayı arasındaysa (başlama dahil, bitiş hariç) o kadar gün ihbar verilir. Kıdem-İhbar ve Bordro Hesaplama bu tabloyu kullanır.
+                Hizmet süresi (ay) Başlama Ayı ile Bitiş Ayı arasındaysa (başlama dahil, bitiş hariç) o kadar gün ihbar verilir. Kıdem-İhbar Fişleri bu tabloyu kullanır.
               </td>
             </tr>
           </tfoot>
