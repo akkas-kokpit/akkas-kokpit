@@ -9,6 +9,7 @@ import {
   CheckCheck,
   ChevronDown,
   ExternalLink,
+  EyeOff,
   FileText,
   Info as InfoIcon,
   Loader2,
@@ -16,6 +17,7 @@ import {
   Paperclip,
   Phone,
   PhoneIncoming,
+  PhoneMissed,
   Reply,
   SendHorizontal,
   TriangleAlert,
@@ -30,6 +32,7 @@ import {
   dayPossessive,
   fetchReceivableFirm,
   recordCallOutcome,
+  markReceivableRepliesUnseen,
   fetchFirmHistory,
   fetchPaymentCalendar,
   paymentLabel,
@@ -259,6 +262,21 @@ export function FirmPanel({
     }
   }
 
+  // "Okunmadı yap": açık kalırsa hemen yeniden "gördü" sayılacağı için panel kapanır (WhatsApp gibi)
+  async function markUnread() {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await markReceivableRepliesUnseen(row.firmRef);
+      onChanged();
+      onClose();
+    } catch (err) {
+      setActionError(errorText(err, "İşaretlenemedi."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const active = firm?.reminders.filter((r) => r.status === "ACTIVE") ?? [];
   const closed = firm?.reminders.filter((r) => r.status !== "ACTIVE") ?? [];
   const pendingReplies = firm?.replies.filter((r) => !r.handledAt).length ?? 0;
@@ -480,6 +498,7 @@ export function FirmPanel({
             onReply={(text, replyTo) => run(() => sendReceivableReply(row.firmRef, text, replyTo))}
             onSendFile={(file, caption, replyTo) => run(() => sendReceivableMedia(row.firmRef, file, caption, replyTo))}
             onIncomingCall={(outcome, note) => run(() => recordCallOutcome(row.firmRef, outcome, note, true))}
+            onMarkUnread={() => void markUnread()}
             onOpenContacts={() => setTab("contacts")}
           />
         )}
@@ -1202,7 +1221,9 @@ function ChatView({
                 </div>
               ) : (
                 <span className="mx-auto flex max-w-[90%] items-center gap-1 rounded-md bg-[#fff5c4] px-2 py-1 text-center text-[11px] text-slate-700 shadow-sm">
-                  {item.l.text.startsWith("WhatsApp'tan aradı:") ? (
+                  {item.l.text.startsWith("WhatsApp'tan aradı: açılamadı") ? (
+                    <PhoneMissed className="size-3 shrink-0 text-red-600" aria-hidden />
+                  ) : item.l.text.startsWith("WhatsApp'tan aradı:") ? (
                     <PhoneIncoming className="size-3 shrink-0" aria-hidden />
                   ) : item.l.text.startsWith("Arandı:") ? (
                     <Phone className="size-3 shrink-0" aria-hidden />
@@ -1237,6 +1258,7 @@ function WhatsAppSection({
   onReply,
   onSendFile,
   onIncomingCall,
+  onMarkUnread,
 }: {
   firm: ReceivableFirmDetail;
   canSend: boolean;
@@ -1250,7 +1272,9 @@ function WhatsAppSection({
   onReply: (text: string, replyTo: string | null) => Promise<boolean>;
   onSendFile: (file: File, caption: string, replyTo: string | null) => Promise<boolean>;
   /** Müşteri WhatsApp'tan aradı (arama telefondaki WhatsApp Business'a gelir; burada kaydedilir) */
-  onIncomingCall?: (outcome: "talked" | "paid_claim", note: string) => Promise<boolean>;
+  onIncomingCall?: (outcome: IncomingOutcome, note: string) => Promise<boolean>;
+  /** "Okunmadı yap": sohbet yeniden "Görülmedi" olur (panel kapanır) */
+  onMarkUnread?: () => void;
   /** Kalan yüksekliği doldur (gelen kutusu) */
   fill?: boolean;
 }) {
@@ -1290,6 +1314,18 @@ function WhatsAppSection({
             >
               <PhoneIncoming className="mr-1 size-3.5" aria-hidden />
               WhatsApp&apos;tan aradı
+            </Button>
+          )}
+          {canSend && onMarkUnread && firm.replies.length > 0 && (
+            <Button
+              variant="outline"
+              className="h-8 px-3 text-xs"
+              disabled={busy}
+              title="WhatsApp'taki gibi: sohbet yeniden &quot;Görülmedi&quot; olur, listede yeşil görünür (herkes için)"
+              onClick={onMarkUnread}
+            >
+              <EyeOff className="mr-1 size-3.5" aria-hidden />
+              Okunmadı yap
             </Button>
           )}
           <a
@@ -1441,6 +1477,8 @@ function WhatsAppSection({
  * Müşteri WhatsApp'tan aradı: numara telefondaki WhatsApp Business'ta da açık olduğu için arama
  * Kokpit'e gelmez; açan kişi buradan yazar. Sohbette 📞 satırı olur, firma 7 gün mesaj listesine girmez.
  */
+type IncomingOutcome = "talked" | "paid_claim" | "missed";
+
 function IncomingCallForm({
   busy,
   onCancel,
@@ -1448,13 +1486,14 @@ function IncomingCallForm({
 }: {
   busy: boolean;
   onCancel: () => void;
-  onSave: (outcome: "talked" | "paid_claim", note: string) => void;
+  onSave: (outcome: IncomingOutcome, note: string) => void;
 }) {
-  const [outcome, setOutcome] = useState<"talked" | "paid_claim">("talked");
+  const [outcome, setOutcome] = useState<IncomingOutcome>("talked");
   const [note, setNote] = useState("");
-  const options = [
-    { value: "talked" as const, label: "Konuşuldu" },
-    { value: "paid_claim" as const, label: "Ödedim dedi" },
+  const options: { value: IncomingOutcome; label: string }[] = [
+    { value: "talked", label: "Konuşuldu" },
+    { value: "paid_claim", label: "Ödedim dedi" },
+    { value: "missed", label: "Açamadım, geri aranacak" },
   ];
   return (
     <form
@@ -1496,13 +1535,15 @@ function IncomingCallForm({
         onChange={(e) => setNote(e.target.value)}
         maxLength={500}
         rows={2}
-        placeholder="Ne konuşuldu? (isteğe bağlı) Örn. 15 Ocak'ta ödeyecek"
+        placeholder={outcome === "missed" ? "Not (isteğe bağlı) Örn. öğleden sonra aradı" : "Ne konuşuldu? (isteğe bağlı) Örn. 15 Ocak'ta ödeyecek"}
         className="w-full resize-none rounded-md border border-input bg-background px-2 py-1.5 text-xs"
       />
       <p className="text-[11px] text-muted-foreground">
-        {outcome === "paid_claim"
-          ? "Firma 7 gün mesaj listesine girmez; bu sürede Excel'de ödemeyi kontrol edin."
-          : "Firma 7 gün mesaj listesine girmez; bekleyen WhatsApp cevabı varsa işlenmiş sayılır."}
+        {outcome === "missed"
+          ? "Firma Bugün → Aranacaklar'a geçer (\"Geri aranacak\"); geri arayıp sonucu girene kadar orada kalır, mesaj gitmez."
+          : outcome === "paid_claim"
+            ? "Firma 7 gün mesaj listesine girmez; bu sürede Excel'de ödemeyi kontrol edin."
+            : "Firma 7 gün mesaj listesine girmez; bekleyen WhatsApp cevabı varsa işlenmiş sayılır."}
       </p>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" className="h-7 px-2.5 text-xs" disabled={busy} onClick={onCancel}>
