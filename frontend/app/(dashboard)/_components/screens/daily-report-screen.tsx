@@ -27,7 +27,7 @@ import {
   ActivityList,
   CancellationsTable,
   ErrorNote,
-  ReportPanel,
+  ReportPanels,
 } from "./car-reports/report-parts";
 import { OwnTransportBadge } from "./car-reports/own-transport-badge";
 
@@ -480,29 +480,36 @@ export function DailyReportView({
           </div>
 
           {/* İkincil bilgiler: kapalı gelir, istenirse açılır */}
-          <div className="grid shrink-0 gap-2 md:grid-cols-3">
-            <ReportPanel title="Boştaki araçlar" count={idleVehicles.length}>
-              <div className="flex flex-wrap gap-1.5">
-                {idleVehicles.map((vehicle) => (
-                  <span key={vehicle.id} title={vehicle.brandModel}>
-                    <PlateBadge plate={vehicle.plate} className="opacity-70" />
-                  </span>
-                ))}
-              </div>
-            </ReportPanel>
-            <ReportPanel
-              title="İptal edilen atamalar"
-              count={report.totals.cancellations}
-            >
-              <CancellationsTable items={report.cancellations} />
-            </ReportPanel>
-            <ReportPanel
-              title="Gün içindeki işlemler"
-              count={report.totals.changes}
-            >
-              <ActivityList items={report.activity} />
-            </ReportPanel>
-          </div>
+          <ReportPanels
+            items={[
+              {
+                title: "Boştaki araçlar",
+                count: idleVehicles.length,
+                content: (
+                  <div className="flex flex-wrap gap-1.5">
+                    {idleVehicles.map((vehicle) => (
+                      <span key={vehicle.id} title={vehicle.brandModel}>
+                        <PlateBadge
+                          plate={vehicle.plate}
+                          className="opacity-70"
+                        />
+                      </span>
+                    ))}
+                  </div>
+                ),
+              },
+              {
+                title: "İptal edilen atamalar",
+                count: report.totals.cancellations,
+                content: <CancellationsTable items={report.cancellations} />,
+              },
+              {
+                title: "Gün içindeki işlemler",
+                count: report.totals.changes,
+                content: <ActivityList items={report.activity} />,
+              },
+            ]}
+          />
         </div>
       )}
     </div>
