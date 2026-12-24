@@ -56,7 +56,7 @@ export type Decision = {
   units?: (string | null)[];
   /** Hafta sonu: gidecekti ama cumartesi/pazar gitmez, pazartesi gider */
   weekend?: boolean;
-  /** 15 günlük bekleme sürüyor; "Beklemeyi kaldır" ile elle gönderilebilir */
+  /** Tekrar-gönderim beklemesi sürüyor (gün / yeni Excel); "Beklemeyi kaldır" ile elle gönderilebilir */
   canForce?: boolean;
 };
 
@@ -67,6 +67,8 @@ export type RuleSettings = {
   minAmount: number;
   minMonths: number;
   resendDays: number;
+  /** Mesaj gittikten sonra yeni Excel yüklenmeden tekrar gitmez */
+  resendAfterImport: boolean;
   maxUnanswered: number;
   /** Son 24 saatte en fazla bu kadar farklı numaraya şablon (WhatsApp numara sınırı) */
   dailyLimit: number;
@@ -74,6 +76,10 @@ export type RuleSettings = {
   maxBalanceAge: number;
   /** Bu tutarın altındaki bakiyeye (kuruş farkı, küçük artık) hiç mesaj gitmez */
   minBalance: number;
+  /** Düzenli ödeyen: son bu kadar günde ödeme geldiyse (0 = kapalı) … */
+  regularDays: number;
+  /** … ve kalan borç gelen ödemenin bu katını geçmiyorsa (ya da tek fatura açıksa) mesaj gitmez */
+  regularRatio: number;
 };
 
 /** Yüklemeler boyunca bakiye: ne zamandan beri ödeme görülmedi */
@@ -710,6 +716,21 @@ export function cancelReceivableReminder(id: number, note?: string) {
 
 export function updateReceivableRules(rules: RuleSettings) {
   return apiFetch<{ rules: RuleSettings }>("/receivables/rules", json("PUT", rules)).then((d) => d.rules);
+}
+
+/** Kural önizlemesi: kaydetmeden, bu ayarlarla bugün kaç firmaya mesaj gider (şu ankiyle karşılaştırmalı) */
+export type RulePreviewCounts = { send: number; regular: number; small: number; recent: number; call: number };
+export function previewReceivableRules(rules: RuleSettings) {
+  return apiFetch<{ current: RulePreviewCounts; proposed: RulePreviewCounts }>(
+    "/receivables/rules/preview",
+    json("POST", rules),
+  );
+}
+
+/** Kural değişiklik geçmişi: kim, ne zaman, neyi değiştirdi (en yeni önce) */
+export type RuleChange = { at: string; by: string | null; changes: string[] };
+export function fetchRuleHistory() {
+  return apiFetch<{ items: RuleChange[] }>("/receivables/rules/history").then((d) => d.items);
 }
 
 /* ---------- WhatsApp (Kapso) ---------- */

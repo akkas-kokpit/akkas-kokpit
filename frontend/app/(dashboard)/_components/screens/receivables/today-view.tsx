@@ -61,7 +61,7 @@ const GROUP_HINTS: Record<Group, string> = {
   stale: "Kurala uyuyor ama bakiyesi eski Excel'den: güncel Excel'i yükleyince mesaj gidebilir (Kural'daki gün sınırı).",
   nomobile: "Mesaj gidecekti ama cep numarası yok ya da mesaj iletilemedi: \"Numara\" ile doğru cep numarasını girin (sonraki Excel'lerde de kullanılır) ya da arayın.",
   notice:
-    "\"Mesaj gönderme\" ayarlı firmalar: WhatsApp gitmez, ama borcu kurala uyuyor. Gerekirse arayın; \"Gördüm\" deyince tekrar gönderim süresi (15 gün) kadar listeye gelmez.",
+    "\"Mesaj gönderme\" ayarlı firmalar: WhatsApp gitmez, ama borcu kurala uyuyor. Gerekirse arayın; \"Gördüm\" deyince tekrar gönderim süresi (Kural: tekrar mesaj süresi) kadar listeye gelmez.",
   done: "Bugün sonucu girilen firmalar.",
 };
 const TONES: Record<Group, string> = {
