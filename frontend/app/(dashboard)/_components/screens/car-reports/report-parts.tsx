@@ -1,7 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { CircleAlert, Download, UserPlus } from "lucide-react";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { ChevronDown, CircleAlert, Download, UserPlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { END_REASON_LABELS, formatShort, fullName } from "@/lib/assignments";
@@ -111,6 +117,97 @@ export function ExportButton({
         {isBusy ? "Hazırlanıyor..." : label}
       </Button>
       {error && <span className="text-xs text-warning">{error}</span>}
+    </div>
+  );
+}
+
+/* ---------- Tablonun altındaki kapalı paneller ---------- */
+
+export type ReportPanelItem = {
+  title: string;
+  count: number;
+  content: ReactNode;
+};
+
+/**
+ * İkincil bilgiler alt alta, kapalı gelir. Aynı anda yalnız biri açılır;
+ * içerik aşağı doğru açılır, üstteki tabloyu kısaltmaz (geniş ekranda
+ * yalnız kapalı başlıkların yüksekliği kadar yer ayrılır).
+ */
+export function ReportPanels({ items }: { items: ReportPanelItem[] }) {
+  const [openTitle, setOpenTitle] = useState<string | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  // Açılan içerik ekranın altında kalmasın
+  useEffect(() => {
+    if (!openTitle) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    contentRef.current?.scrollIntoView({
+      block: "nearest",
+      behavior: calm ? "auto" : "smooth",
+    });
+  }, [openTitle]);
+
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 flex-col gap-2",
+        // Başlık 26px, ara 8px
+        items.length === 3 ? "md:h-[94px]" : "md:h-[60px]",
+      )}
+    >
+      {items.map(({ title, count, content }) => {
+        const isEmpty = count === 0;
+        const isOpen = openTitle === title && !isEmpty;
+        return (
+          <Fragment key={title}>
+            <button
+              type="button"
+              disabled={isEmpty}
+              aria-expanded={isOpen}
+              onClick={() => setOpenTitle(isOpen ? null : title)}
+              className={cn(
+                "flex h-[26px] shrink-0 items-center justify-between rounded-lg border border-border bg-card px-3 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                isEmpty
+                  ? "text-muted-foreground"
+                  : "font-medium hover:bg-secondary",
+                isOpen && "bg-secondary",
+              )}
+            >
+              {title}
+              {isEmpty ? (
+                <span className="text-[11px]">Yok</span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-muted-foreground">
+                  <span className="rounded-full bg-secondary px-1.5 text-[11px] leading-4 tabular-nums">
+                    {count}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      "size-3.5 transition-transform",
+                      isOpen && "rotate-180",
+                    )}
+                    aria-hidden
+                  />
+                </span>
+              )}
+            </button>
+
+            {isOpen && (
+              <div
+                ref={contentRef}
+                className="relative shrink-0 rounded-lg border border-border bg-card p-2 md:max-h-80 md:overflow-auto"
+              >
+                {content}
+              </div>
+            )}
+          </Fragment>
+        );
+      })}
+      {/* Açıkken sayfanın altında boşluk kalsın */}
+      {items.some((i) => i.title === openTitle && i.count > 0) && (
+        <div className="hidden h-6 shrink-0 md:block" aria-hidden />
+      )}
     </div>
   );
 }

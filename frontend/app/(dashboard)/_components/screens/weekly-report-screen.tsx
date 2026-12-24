@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, StickyNote, UserPlus } from "lucide-react";
+import { StickyNote, UserPlus } from "lucide-react";
 
 import { PersonAvatar } from "@/components/person-avatar";
 import { fullName } from "@/lib/assignments";
@@ -19,8 +19,15 @@ import {
 import { cn } from "@/lib/utils";
 
 import { PlateBadge } from "./assignments/plate-badge";
-import { ActivityList, CancellationsTable } from "./car-reports/report-parts";
-import { OwnTransportBadge, OwnTransportDays } from "./car-reports/own-transport-badge";
+import {
+  ActivityList,
+  CancellationsTable,
+  ReportPanels,
+} from "./car-reports/report-parts";
+import {
+  OwnTransportBadge,
+  OwnTransportDays,
+} from "./car-reports/own-transport-badge";
 
 /** Kişinin bir gün kullandığı bir araç */
 type DayUsage = { vehicle: ReportVehicle; segment: UsageSegment };
@@ -145,9 +152,7 @@ export function WeeklyReportView({
     matchesReportSearch(
       person.name,
       [
-        ...[...person.days.values()]
-          .flat()
-          .map((usage) => usage.vehicle.plate),
+        ...[...person.days.values()].flat().map((usage) => usage.vehicle.plate),
         ...[...person.own.values()]
           .flat()
           .map((item) => item.plate ?? "Toplu taşıma"),
@@ -160,12 +165,12 @@ export function WeeklyReportView({
       aria-busy={isLoading}
       className={cn(
         // @container: kart/tablo seçimi pencereye değil, alanın gerçek genişliğine göre
-        "@container flex flex-col gap-3 transition-opacity",
+        "@container flex min-h-0 flex-col gap-3 transition-opacity md:flex-1",
         isLoading && "opacity-60",
       )}
     >
-      {/* Kişi × gün */}
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
+      {/* Kişi × gün. Yalnız bu kutu kayar; başlık yerinde kalır, sayfa kaymaz */}
+      <div className="relative min-h-0 rounded-xl border border-border bg-card max-md:overflow-hidden md:overflow-auto">
         {/* Dar alan (telefon, tablet): kişi başına kart */}
         <ul className="divide-y divide-secondary @5xl:hidden">
           {filtered.length === 0 ? (
@@ -187,7 +192,7 @@ export function WeeklyReportView({
         </ul>
 
         {/* Geniş alan: kişi × gün tablosu */}
-        <div className="hidden max-h-[max(360px,calc(100dvh-345px))] overflow-auto @5xl:block">
+        <div className="hidden @5xl:block">
           <table className="w-full min-w-[1180px] table-fixed border-collapse text-[13px]">
             <thead>
               <tr className="text-left text-xs text-subtle">
@@ -213,7 +218,7 @@ export function WeeklyReportView({
                       className={cn(
                         "inline-flex items-center gap-1 rounded-md hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                         day === today &&
-                        "rounded-md bg-accent px-1.5 text-accent-foreground",
+                          "rounded-md bg-accent px-1.5 text-accent-foreground",
                       )}
                     >
                       {formatWeekdayShort(day)} {dayOfMonth(day)}
@@ -298,15 +303,20 @@ export function WeeklyReportView({
       </div>
 
       {/* İkincil bilgiler: kapalı gelir, istenirse açılır */}
-      <Collapsible
-        title="İptal edilen atamalar"
-        count={report.totals.cancellations}
-      >
-        <CancellationsTable items={report.cancellations} />
-      </Collapsible>
-      <Collapsible title="Haftanın işlemleri" count={report.totals.changes}>
-        <ActivityList items={report.activity} showDate />
-      </Collapsible>
+      <ReportPanels
+        items={[
+          {
+            title: "İptal edilen atamalar",
+            count: report.totals.cancellations,
+            content: <CancellationsTable items={report.cancellations} />,
+          },
+          {
+            title: "Haftanın işlemleri",
+            count: report.totals.changes,
+            content: <ActivityList items={report.activity} showDate />,
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -364,9 +374,9 @@ function PersonWeekCard({
                   ? "bg-primary font-medium text-primary-foreground"
                   : person.own.has(day)
                     ? "bg-accent font-medium text-accent-foreground"
-                  : isWeekend(day)
-                    ? "bg-secondary/60 text-subtle"
-                    : "bg-secondary/30 text-subtle",
+                    : isWeekend(day)
+                      ? "bg-secondary/60 text-subtle"
+                      : "bg-secondary/30 text-subtle",
                 day === today && "ring-2 ring-ring ring-offset-1",
               )}
             >
@@ -462,11 +472,12 @@ function DayCell({
               <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
                 {rangeInDay(segment, date)}
               </span>
-              {vehicle.usageType === "POOL" && runsIntoEvening(segment, date) && (
-                <span className="rounded bg-violet-100 px-1 text-[10px] leading-4 text-violet-800 dark:bg-violet-950 dark:text-violet-300">
-                  akşam
-                </span>
-              )}
+              {vehicle.usageType === "POOL" &&
+                runsIntoEvening(segment, date) && (
+                  <span className="rounded bg-violet-100 px-1 text-[10px] leading-4 text-violet-800 dark:bg-violet-950 dark:text-violet-300">
+                    akşam
+                  </span>
+                )}
               {segment.kind === "TEMPORARY" && (
                 <span className="rounded border border-border px-1 text-[10px] leading-4 text-subtle">
                   geçici
@@ -489,7 +500,10 @@ function DayCell({
             {/* O güne ait yönetici notu */}
             {managerNote && (
               <span className="flex w-full min-w-0 items-center gap-1 text-[11px] italic leading-4 text-muted-foreground">
-                <StickyNote className="size-3 shrink-0 not-italic" aria-hidden />
+                <StickyNote
+                  className="size-3 shrink-0 not-italic"
+                  aria-hidden
+                />
                 <span className="truncate">{managerNote}</span>
               </span>
             )}
@@ -511,42 +525,5 @@ function DayCell({
         </li>
       ))}
     </ul>
-  );
-}
-
-function Collapsible({
-  title,
-  count,
-  children,
-}: {
-  title: string;
-  count: number;
-  children: React.ReactNode;
-}) {
-  if (count === 0) {
-    return (
-      <div className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
-        {title}
-        <span className="text-[11px]">Yok</span>
-      </div>
-    );
-  }
-
-  return (
-    <details className="group rounded-lg border border-border bg-card">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-1 text-xs font-medium [&::-webkit-details-marker]:hidden">
-        {title}
-        <span className="flex items-center gap-1.5 text-muted-foreground">
-          <span className="rounded-full bg-secondary px-1.5 text-[11px] leading-4 tabular-nums">
-            {count}
-          </span>
-          <ChevronDown
-            className="size-3.5 transition-transform group-open:rotate-180"
-            aria-hidden
-          />
-        </span>
-      </summary>
-      <div className="border-t border-border p-2">{children}</div>
-    </details>
   );
 }
