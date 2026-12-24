@@ -11,7 +11,9 @@
  *      günü geldiyse "bugün hatırlatılacak" (kural rakamlarına ve 15 güne bakılmaz,
  *      müşteri istedi; aynı gün ikinci kez gitmez),
  *      gelmediyse o güne kadar hiçbir mesaj gitmez ("bekliyor").
- * 5. Son resendDays (15) gün içinde mesaj gittiyse → "Gönderildi: tarih", tekrar gitmez.
+ * 5. Mesaj gittikten sonra: resendDays (10) gün dolmadan ve (resendAfterImport) yeni Excel yüklenip
+ *    firmanın bakiyesi yeniden okunmadan tekrar gitmez → "Gönderildi: tarih". Yeni Excel'de kural
+ *    yine "gider" diyorsa gider (karar 24 Aralık; eskiden yalnız 15 gün).
  * 5b. Son cevaptan ya da telefonda görüşmeden (konuşuldu / ödedi dedi) beri art arda
  *     maxUnanswered (3) şablona dönüş yoksa → "Aranmalı"
  *    (kademe: mesaj durur, telefonla takip). Firma cevap verince sayaç sıfırlanır.
@@ -114,8 +116,16 @@ export type RuleSettings = {
   minAmount: number;
   /** Bu tutarın altındaki bakiyeye (kuruş farkı, küçük artık) kaç aylık olursa olsun mesaj gitmez */
   minBalance: number;
+  /**
+   * Düzenli ödeyen: son bu kadar günde ödeme geldiyse ve açıkta tek fatura kaldıysa ya da kalan borç
+   * gelen ödemenin regularRatio katını geçmiyorsa mesaj gitmez (karar 24 Aralık). 0 = kapalı.
+   */
+  regularDays: number;
+  regularRatio: number;
   minMonths: number;
   resendDays: number;
+  /** Mesaj gittikten sonra yeni Excel yüklenmeden (bakiye yeniden okunmadan) tekrar gitmez (karar 24 Aralık) */
+  resendAfterImport: boolean;
   maxUnanswered: number;
   /** Son 24 saatte en fazla bu kadar farklı numaraya şablon (WhatsApp numara sınırı) */
   dailyLimit: number;
@@ -129,27 +139,50 @@ export async function getRuleSettings(db: Db): Promise<RuleSettings> {
     ? {
         minAmount: Number(row.minAmount),
         minBalance: Number(row.minBalance),
+        regularDays: row.regularDays,
+        regularRatio: Number(row.regularRatio),
         minMonths: row.minMonths,
         resendDays: row.resendDays,
+        resendAfterImport: row.resendAfterImport,
         maxUnanswered: row.maxUnanswered,
         dailyLimit: row.dailyLimit,
         maxBalanceAge: row.maxBalanceAge,
       }
-    : { minAmount: 5000, minBalance: 1000, minMonths: 3, resendDays: 15, maxUnanswered: 3, dailyLimit: 250, maxBalanceAge: 14 };
+    : { minAmount: 5000, minBalance: 1000, regularDays: 30, regularRatio: 2, minMonths: 3, resendDays: 10, resendAfterImport: true, maxUnanswered: 3, dailyLimit: 250, maxBalanceAge: 14 };
 }
 
 export async function updateRuleSettings(db: Db, input: RuleSettings, userId: number) {
+  validateRuleSettings(input);
+  await db.receivableRuleSetting.upsert({
+    where: { id: 1 },
+    create: { id: 1, ...input, updatedById: userId },
+    update: { ...input, updatedById: userId },
+  });
+  return getRuleSettings(db);
+}
+
+/** Kural ayarları geçerli mi (kaydetmede ve önizlemede) */
+export function validateRuleSettings(input: RuleSettings) {
   if (!Number.isFinite(input.minAmount) || input.minAmount < 0 || input.minAmount > 100_000_000) {
     throw badRequest("En az tutar geçerli değil.");
   }
   if (!Number.isFinite(input.minBalance) || input.minBalance < 0 || input.minBalance > input.minAmount) {
     throw badRequest("Küçük bakiye sınırı 0 ile en az borç tutarı arasında olmalı.");
   }
+  if (!Number.isInteger(input.regularDays) || input.regularDays < 0 || input.regularDays > 120) {
+    throw badRequest("Düzenli ödeme süresi 0 ile 120 gün arasında olmalı (0 = kapalı).");
+  }
+  if (!Number.isFinite(input.regularRatio) || input.regularRatio < 0 || input.regularRatio > 20) {
+    throw badRequest("Düzenli ödemede kalan borç oranı 0 ile 20 kat arasında olmalı.");
+  }
   if (!Number.isInteger(input.minMonths) || input.minMonths < 1 || input.minMonths > 36) {
     throw badRequest("Ay sayısı 1 ile 36 arasında olmalı.");
   }
   if (!Number.isInteger(input.maxUnanswered) || input.maxUnanswered < 1 || input.maxUnanswered > 10) {
     throw badRequest("Dönüşsüz mesaj sınırı 1 ile 10 arasında olmalı.");
+  }
+  if (typeof input.resendAfterImport !== "boolean") {
+    throw badRequest("\"Yeni Excel yüklenmeden tekrar gitmesin\" ayarı geçerli değil.");
   }
   if (!Number.isInteger(input.resendDays) || input.resendDays < 1 || input.resendDays > 180) {
     throw badRequest("Tekrar gönderim aralığı 1 ile 180 gün arasında olmalı.");
@@ -160,12 +193,6 @@ export async function updateRuleSettings(db: Db, input: RuleSettings, userId: nu
   if (!Number.isInteger(input.maxBalanceAge) || input.maxBalanceAge < 1 || input.maxBalanceAge > 90) {
     throw badRequest("Bakiyenin en fazla kaç günlük olacağı 1 ile 90 gün arasında olmalı.");
   }
-  await db.receivableRuleSetting.upsert({
-    where: { id: 1 },
-    create: { id: 1, ...input, updatedById: userId },
-    update: { ...input, updatedById: userId },
-  });
-  return getRuleSettings(db);
 }
 
 /* =================================================================
@@ -263,6 +290,8 @@ export type FirmState = {
   reminders: ReminderLike[];
   /** Son başarılı (iletilemeyenler hariç) mesajın günü, YYYY-MM-DD (İstanbul) */
   lastSentDay: string | null;
+  /** Son başarılı şablonun anı (ISO): sonra yeni Excel okundu mu */
+  lastSentAt?: string | null;
   /** "İşlendi" denmemiş en yeni cevap */
   pendingReply: { action: ReplyAction | null; at: string; id?: number; seenBy?: ReplySeen[] } | null;
   /** Son mesaj iletilemediyse gönderildiği numara */
@@ -336,9 +365,13 @@ export function effectiveBalance(
     invoiceMonthly?: number | { toString(): string } | null;
     /** Bir önceki yüklemedeki bakiye: düştüyse son Excel'de ödeme geldi */
     prevBalance?: number | { toString(): string } | null;
+    /** Açık faturalar (DİA ayrıntılı liste): [{ left, … }] */
+    invoices?: unknown;
   }[],
   /** Bu ay gelen ödeme, grup şirketine göre (paymentsThisMonth) */
   monthPaid?: Map<string, number>,
+  /** Son N günde gelen ödeme, grup şirketine göre (paymentsRecent; düzenli ödeme kuralı) */
+  recentPaid?: Map<string, number>,
 ) {
   let unconfirmed = 0;
   const byUnit = new Map<string | null, number>();
@@ -346,6 +379,7 @@ export function effectiveBalance(
   const oldestByUnit = new Map<string | null, Date>();
   const monthlyByUnit = new Map<string | null, number>();
   const paidByUnit = new Map<string | null, number>();
+  const leftsByUnit = new Map<string | null, number[]>();
   for (const r of rows) {
     const b = Number(r.balance);
     if (r.missing && !r.confirmedAt) {
@@ -357,6 +391,10 @@ export function effectiveBalance(
       if (r.oldestUnpaid && (!oldestByUnit.has(u) || oldestByUnit.get(u)! > r.oldestUnpaid)) oldestByUnit.set(u, r.oldestUnpaid);
       if (r.invoiceMonthly !== null && r.invoiceMonthly !== undefined) {
         monthlyByUnit.set(u, (monthlyByUnit.get(u) ?? 0) + Number(r.invoiceMonthly));
+      }
+      if (Array.isArray(r.invoices)) {
+        const lefts = (r.invoices as { left?: unknown }[]).map((i) => Number(i.left) || 0).filter((l) => l > 0);
+        leftsByUnit.set(u, [...(leftsByUnit.get(u) ?? []), ...lefts]);
       }
       // Son Excel'de ödeme: önceki bakiyeden düşüş (yalnız listede okunan satır)
       if (!r.missing && r.prevBalance !== null && r.prevBalance !== undefined) {
@@ -373,8 +411,15 @@ export function effectiveBalance(
     invoiceMonthly: monthlyByUnit.has(unit) ? round2(monthlyByUnit.get(unit)!) : null,
     paidInLast: paidByUnit.has(unit) ? round2(paidByUnit.get(unit)!) : null,
     paidThisMonth: monthPaid?.get(unit ?? "") ?? null,
+    paidRecent: recentPaid?.get(unit ?? "") ?? null,
+    openLefts: leftsByUnit.get(unit) ?? null,
   }));
+  const lastRead = rows
+    .filter((r) => !r.missing && r.seenAt)
+    .reduce<Date | null>((m, r) => (!m || r.seenAt! > m ? r.seenAt! : m), null);
   return {
+    /** Bakiyenin Excel'den en son okunduğu an (ISO): mesajdan sonra yeni Excel geldi mi */
+    lastReadAt: lastRead ? lastRead.toISOString() : null,
     balance: round2(units.reduce((t, u) => t + Math.max(0, u.balance), 0)),
     credit: round2(units.reduce((t, u) => t + Math.max(0, -u.balance), 0)),
     unconfirmed: round2(unconfirmed),
@@ -397,6 +442,10 @@ export type UnitBalance = {
   paidInLast?: number | null;
   /** Bu ay yüklenen Excel'ler arasında gelen ödeme (takvimde bu ay yeşil/sarı) */
   paidThisMonth?: number | null;
+  /** Son N günde (Kural: düzenli ödeme süresi) gelen ödeme */
+  paidRecent?: number | null;
+  /** Açık faturaların kalan tutarları; fatura bilgisi yoksa null */
+  openLefts?: number[] | null;
 };
 
 /** İki gün arasındaki tam ay sayısı (2026-01-01 → 2026-12-08: 11) */
@@ -417,8 +466,18 @@ export function fullMonthsBetween(from: string, to: string) {
  * bu ayın kutusuyla aynı hesap. Bu ay hiç yükleme yoksa boş.
  */
 export async function paymentsThisMonth(db: Db, refs: string[] | null, today: string = todayInIstanbul()) {
+  return paymentsSince(db, refs, new Date(`${today.slice(0, 7)}-01T00:00:00+03:00`));
+}
+
+/** Son `days` günde yüklenen Excel'ler arasında gelen ödeme (düzenli ödeme kuralı); 0 gün = boş */
+export async function paymentsRecent(db: Db, refs: string[] | null, days: number, today: string = todayInIstanbul()) {
+  if (days <= 0) return new Map<string, Map<string, number>>();
+  return paymentsSince(db, refs, new Date(new Date(`${today}T00:00:00+03:00`).getTime() - days * 86_400_000));
+}
+
+/** Bir tarihten sonra yüklenen Excel'ler arasında gelen ödeme (bakiye düşüşleri), firma → grup şirketi → tutar */
+async function paymentsSince(db: Db, refs: string[] | null, monthStart: Date) {
   const result = new Map<string, Map<string, number>>();
-  const monthStart = new Date(`${today.slice(0, 7)}-01T00:00:00+03:00`);
   const inMonth = await db.receivableImport.findMany({
     where: { createdAt: { gte: monthStart } },
     orderBy: { id: "asc" },
@@ -470,6 +529,28 @@ export async function paymentsThisMonth(db: Db, refs: string[] | null, today: st
 /** Bu ay ya da son Excel'de gelen ödeme (hangisi büyükse) */
 export const recentPayment = (u: UnitBalance) => Math.max(u.paidThisMonth ?? 0, u.paidInLast ?? 0);
 
+/**
+ * Düzenli ödüyor (karar 24 Aralık): son `regularDays` günde ödeme geldi ve
+ * - açıkta tek fatura kaldı (küçük bakiye sınırının altındaki artıklar sayılmaz), ya da
+ * - kalan borç gelen ödemenin `regularRatio` katını geçmiyor.
+ * Örn. her ay faturayı bir sonraki ay ödeyen firma: elinde hep bir aylık fatura açık durur.
+ */
+export function regularPayer(u: UnitBalance, settings: RuleSettings): string | null {
+  if (settings.regularDays <= 0 || u.balance <= 0) return null;
+  const paid = Math.max(u.paidRecent ?? 0, u.paidInLast ?? 0);
+  if (paid <= 0.5) return null;
+  const open = u.openLefts ? u.openLefts.filter((l) => l >= settings.minBalance).length : null;
+  if (open !== null && open <= 1) {
+    return `son ${settings.regularDays} günde ${money(paid)} ödeme geldi, açıkta tek fatura var`;
+  }
+  if (settings.regularRatio > 0 && u.balance <= paid * settings.regularRatio + 0.5) {
+    return `son ${settings.regularDays} günde ${money(paid)} ödeme geldi, kalan borç bunun ${(
+      Math.round((u.balance / paid) * 10) / 10
+    ).toLocaleString("tr-TR")} katı`;
+  }
+  return null;
+}
+
 export function unitRuleReason(
   u: UnitBalance,
   monthlyAmount: number | null,
@@ -480,6 +561,8 @@ export function unitRuleReason(
   if (balance <= 0) return null;
   // Kuruş farkı / küçük artık: kaç aylık olursa olsun mesaj gitmez (karar 24 Aralık)
   if (balance < settings.minBalance) return null;
+  // Düzenli ödeyen firma: borç en az tutarı geçse de mesaj gitmez
+  if (regularPayer(u, settings)) return null;
   const unpaidMonths = u.oldestUnpaid ? fullMonthsBetween(u.oldestUnpaid, today) : null;
   const monthsText = unpaidMonths !== null && unpaidMonths >= settings.minMonths ? `${unpaidMonths} aydır ödenmiyor` : null;
   if (balance >= settings.minAmount) return [`${money(settings.minAmount)} üzeri`, monthsText].filter(Boolean).join(", ");
@@ -517,6 +600,8 @@ function decideRules(
     unconfirmed?: number;
     /** Grup şirketi bakiyeleri; yoksa tüm borç tek şirket sayılır */
     units?: UnitBalance[];
+    /** Bakiyenin Excel'den en son okunduğu an (ISO) */
+    lastReadAt?: string | null;
   },
   firm: FirmState,
   settings: RuleSettings,
@@ -596,12 +681,20 @@ function decideRules(
     );
   }
 
-  if (!callMode && firm.lastSentDay && daysBetween(firm.lastSentDay, today) < settings.resendDays) {
+  // Mesajdan sonra: en az resendDays gün ve (ayarlıysa) yeni Excel yüklenip bakiye yeniden okunmalı
+  const tooSoon = !!firm.lastSentDay && daysBetween(firm.lastSentDay, today) < settings.resendDays;
+  const noNewExcel =
+    settings.resendAfterImport &&
+    !!firm.lastSentAt &&
+    !(input.lastReadAt && input.lastReadAt > firm.lastSentAt);
+  if (!callMode && firm.lastSentDay && (tooSoon || noNewExcel)) {
     return {
       ...result(
         "recent",
         `Gönderildi: ${trFormat(firm.lastSentDay)}`,
-        `${settings.resendDays} gün dolmadan tekrar gitmez`,
+        tooSoon
+          ? `${settings.resendDays} gün dolmadan tekrar gitmez`
+          : "Yeni Excel yüklenince kurala yeniden bakılır; o zamana kadar tekrar gitmez",
       ),
       // Aynı gün ikinci mesaj hiçbir zaman gitmez
       canForce: firm.lastSentDay !== today,
@@ -663,6 +756,17 @@ function decideRules(
     const owed = units.filter((u) => u.balance > 0).length;
     if (callMode) return result(firm.mode === "NO_MESSAGE" ? "no_message" : "below", `${modeName} · kurala uymuyor`, firm.modeNote);
     const paidHold = units.some((u) => u.balance > 0 && u.balance < settings.minAmount && recentPayment(u) > 0);
+    // Düzenli ödüyor: ödeme geliyor, elde hep bir aylık fatura açık (karar 24 Aralık)
+    const regular = units
+      .map((u) => ({ u, why: regularPayer(u, settings) }))
+      .filter((x): x is { u: UnitBalance; why: string } => !!x.why);
+    if (regular.length) {
+      return result(
+        "below",
+        "Düzenli ödüyor · mesaj gitmez",
+        regular.map(({ u, why }) => (named && u.unit ? `${u.unit}: ${why}` : why)).join(" · "),
+      );
+    }
     // Bütün borcu küçük artık (ör. ₺0,40 kuruş farkı, ₺12): mesaj gitmez
     const tiny = owed > 0 && units.every((u) => u.balance <= 0 || u.balance < settings.minBalance);
     if (tiny && !paidHold) {
@@ -839,6 +943,7 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
       snooze: f.snoozeUntil ? { until: dateOnly(f.snoozeUntil)!, reason: f.snoozeReason } : null,
       actedToday: acted.has(f.id),
       lastSentDay: ok ? istanbulDay(ok) : null,
+      lastSentAt: ok ? ok.toISOString() : null,
       pendingReply: reply ? { action: reply.action, at: reply.receivedAt.toISOString(), id: reply.id } : null,
       failedPhone: m?.status === "FAILED" ? m.phone : null,
       ...(() => {
@@ -1112,6 +1217,7 @@ async function currentFirmBalance(db: Db, firmRef: string) {
     ...effectiveBalance(
       rows.map((r) => ({ ...r, seenAt: r.seenAt ?? last.createdAt })),
       (await paymentsThisMonth(db, [firmRef])).get(firmRef),
+      (await paymentsRecent(db, [firmRef], (await getRuleSettings(db)).regularDays)).get(firmRef),
     ),
     title: rows[0]?.title ?? null,
     hasMobile: rows.some((r) => !!r.mobile),
