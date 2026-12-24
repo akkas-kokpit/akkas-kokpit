@@ -77,11 +77,28 @@ export type VehicleUsageRow = {
   utilization: number | null;
 };
 
+/**
+ * Kişinin bir gün şahsi araçla ya da toplu taşımayla girdiği kayıtlar.
+ * Aynı gün aynı ulaşımla birden çok kayıt varsa açıklamalar birleştirilir.
+ */
+export type OwnTransportItem = {
+  date: string;
+  user: PersonSummary;
+  mode: "PERSONAL_VEHICLE" | "PUBLIC_TRANSPORT";
+  /** Şahsi aracın plakası (toplu taşımada boş) */
+  plate: string | null;
+  description: string | null;
+  /** O gün atanmış ama kullanılmamış şirket aracının plakası */
+  unusedPlate: string | null;
+};
+
 export type DailyVehicleReport = {
   date: string;
   generatedAt: string;
   vehicles: VehicleUsageRow[];
   unusedVehicles: ReportVehicle[];
+  /** Şahsi araç ve toplu taşımayla girilen kayıtlar */
+  ownTransport: OwnTransportItem[];
   cancellations: CancelledItem[];
   activity: ActivityItem[];
   totals: {
@@ -111,6 +128,8 @@ export type WeeklyVehicleReport = {
   generatedAt: string;
   vehicles: WeeklyVehicleRow[];
   people: WeeklyPersonRow[];
+  /** Şahsi araç ve toplu taşımayla girilen kayıtlar */
+  ownTransport: OwnTransportItem[];
   cancellations: CancelledItem[];
   activity: ActivityItem[];
   totals: {

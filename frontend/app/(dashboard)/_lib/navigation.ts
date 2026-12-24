@@ -4,7 +4,6 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarDays,
-  CalendarRange,
   Car,
   CarFront,
   ClipboardCheck,
@@ -335,18 +334,10 @@ export const navigationItems = [
     group: "vehicles",
   },
   {
-    label: "Günlük araç raporu",
-    href: "/car-reports/daily",
+    // Günlük ve haftalık rapor tek ekranda; eski adresler buraya yönlenir
+    label: "Araç raporu",
+    href: "/car-reports",
     icon: ClipboardList,
-    permission: "reports:view",
-    permissionLabel: "Araç raporlarını görüntüle",
-    permissionGroup: "Araç Yönetimi",
-    group: "vehicles",
-  },
-  {
-    label: "Haftalık araç raporu",
-    href: "/car-reports/weekly",
-    icon: CalendarRange,
     permission: "reports:view",
     permissionLabel: "Araç raporlarını görüntüle",
     permissionGroup: "Araç Yönetimi",
@@ -550,7 +541,7 @@ export const navigationItems = [
 
   /* ---------- Müşteri Ziyaretleri ---------- */
   {
-    label: "Müşteri Ziyaret Raporum",
+    label: "Müşteri Görüşme Kaydı",
     href: "/satis-ziyaretlerim",
     icon: Handshake,
     permission: "sales-visits:write",

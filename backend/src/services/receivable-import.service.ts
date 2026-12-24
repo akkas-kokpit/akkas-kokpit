@@ -38,10 +38,12 @@ import {
   applyInferences,
   decide,
   effectiveBalance,
+  paymentsRecent,
   paymentsThisMonth,
   DEFAULT_FIRM_STATE,
   firmRefOf,
   getRuleSettings,
+  type RuleSettings,
   inferFromImport,
   loadFirmStates,
   summarizeFirm,
@@ -1612,7 +1614,7 @@ const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
  * önceki yüklemedeki bakiyesi eklenir: arada ödeme yapılmış mı görülsün.
  * Filtreleme ve sıralama ekranda yapılır (3-6 bin satır).
  */
-export async function listReceivables(db: Db, importId?: number) {
+export async function listReceivables(db: Db, importId?: number, settingsOverride?: RuleSettings) {
   const current = await db.receivableImport.findFirst({
     where: importId ? { id: importId } : undefined,
     orderBy: { id: "desc" },
@@ -1665,6 +1667,7 @@ export async function listReceivables(db: Db, importId?: number) {
         openInvoices: true,
         invoiceMonthly: true,
         carryOver: true,
+        invoices: true,
         dia: true,
       },
     }),
@@ -1690,7 +1693,11 @@ export async function listReceivables(db: Db, importId?: number) {
     firmRows.set(ref, [...(firmRows.get(ref) ?? []), b]);
   }
   // Bu ay gelen ödeme (takvimdeki bu ayın kutusu): küçük borçta mesaj kuralı
-  const monthPaid = current.id === (await latestImport(db))?.id ? await paymentsThisMonth(db, null) : new Map();
+  const isLatest = current.id === (await latestImport(db))?.id;
+  const ruleSettings = settingsOverride ?? (await getRuleSettings(db));
+  const [monthPaid, recentPaid] = isLatest
+    ? await Promise.all([paymentsThisMonth(db, null), paymentsRecent(db, null, ruleSettings.regularDays)])
+    : [new Map<string, Map<string, number>>(), new Map<string, Map<string, number>>()];
   const firmTotals = new Map(
     [...firmRows].map(([ref, list]) => [
       ref,
@@ -1698,6 +1705,7 @@ export async function listReceivables(db: Db, importId?: number) {
         ...effectiveBalance(
           list.map((b) => ({ ...b, seenAt: b.seenAt ?? current.createdAt })),
           monthPaid.get(ref),
+          recentPaid.get(ref),
         ),
         hasMobile: list.some((b) => !!b.mobile),
         mobile: list.find((b) => b.mobile)?.mobile ?? null,
@@ -1712,7 +1720,8 @@ export async function listReceivables(db: Db, importId?: number) {
     const name = b.unit ?? "";
     if (!unitDates.has(name) || unitDates.get(name)! < seen) unitDates.set(name, seen);
   }
-  const [settings, states] = await Promise.all([getRuleSettings(db), loadFirmStates(db, [...firmTotals.keys()])]);
+  const settings = ruleSettings;
+  const states = await loadFirmStates(db, [...firmTotals.keys()]);
   const decisions = new Map(
     [...firmTotals].map(([ref, total]) => {
       const state = states.get(ref) ?? DEFAULT_FIRM_STATE;

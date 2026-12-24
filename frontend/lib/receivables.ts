@@ -56,7 +56,7 @@ export type Decision = {
   units?: (string | null)[];
   /** Hafta sonu: gidecekti ama cumartesi/pazar gitmez, pazartesi gider */
   weekend?: boolean;
-  /** 15 günlük bekleme sürüyor; "Beklemeyi kaldır" ile elle gönderilebilir */
+  /** Tekrar-gönderim beklemesi sürüyor (gün / yeni Excel); "Beklemeyi kaldır" ile elle gönderilebilir */
   canForce?: boolean;
 };
 
@@ -67,6 +67,8 @@ export type RuleSettings = {
   minAmount: number;
   minMonths: number;
   resendDays: number;
+  /** Mesaj gittikten sonra yeni Excel yüklenmeden tekrar gitmez */
+  resendAfterImport: boolean;
   maxUnanswered: number;
   /** Son 24 saatte en fazla bu kadar farklı numaraya şablon (WhatsApp numara sınırı) */
   dailyLimit: number;
@@ -74,6 +76,10 @@ export type RuleSettings = {
   maxBalanceAge: number;
   /** Bu tutarın altındaki bakiyeye (kuruş farkı, küçük artık) hiç mesaj gitmez */
   minBalance: number;
+  /** Düzenli ödeyen: son bu kadar günde ödeme geldiyse (0 = kapalı) … */
+  regularDays: number;
+  /** … ve kalan borç gelen ödemenin bu katını geçmiyorsa (ya da tek fatura açıksa) mesaj gitmez */
+  regularRatio: number;
 };
 
 /** Yüklemeler boyunca bakiye: ne zamandan beri ödeme görülmedi */
@@ -712,6 +718,21 @@ export function updateReceivableRules(rules: RuleSettings) {
   return apiFetch<{ rules: RuleSettings }>("/receivables/rules", json("PUT", rules)).then((d) => d.rules);
 }
 
+/** Kural önizlemesi: kaydetmeden, bu ayarlarla bugün kaç firmaya mesaj gider (şu ankiyle karşılaştırmalı) */
+export type RulePreviewCounts = { send: number; regular: number; small: number; recent: number; call: number };
+export function previewReceivableRules(rules: RuleSettings) {
+  return apiFetch<{ current: RulePreviewCounts; proposed: RulePreviewCounts }>(
+    "/receivables/rules/preview",
+    json("POST", rules),
+  );
+}
+
+/** Kural değişiklik geçmişi: kim, ne zaman, neyi değiştirdi (en yeni önce) */
+export type RuleChange = { at: string; by: string | null; changes: string[] };
+export function fetchRuleHistory() {
+  return apiFetch<{ items: RuleChange[] }>("/receivables/rules/history").then((d) => d.items);
+}
+
 /* ---------- WhatsApp (Kapso) ---------- */
 
 export type SendResult = {
@@ -810,6 +831,14 @@ export type InboxItem = {
   phone: string;
   /** Son hareket: gelen cevap ya da bizden giden */
   last: { dir: "in" | "out"; text: string; at: string; status: string | null };
+  /** Son 60 günde müşteri yazdı mı */
+  replied: boolean;
+  /** Bizden giden son mesaj: durumu (SENT / DELIVERED / READ / FAILED), zamanı, gönderen */
+  lastOut: { status: string; at: string; by: string | null } | null;
+  /** Son giden mesajdan sonra müşteri yazmadı */
+  noReplyAfterOut: boolean;
+  /** Müşterinin WhatsApp araması açılamadı, henüz geri aranmadı (kaydın anı) */
+  callback: string | null;
   /** İşlenmemiş cevap sayısı */
   pending: number;
   /** Bekleyen cevabı kimse açmadı */
@@ -819,7 +848,7 @@ export type InboxItem = {
   windowUntil: string | null;
 };
 
-/** Son 60 günde cevap yazan firmaların sohbetleri, son hareket üstte */
+/** Son 60 günde mesaj giden ya da cevap yazan firmaların sohbetleri, son hareket üstte */
 export function fetchReceivableInbox() {
   return apiFetch<{ items: InboxItem[] }>("/receivables/inbox").then((d) => d.items);
 }
@@ -835,17 +864,31 @@ export function markReceivableRepliesSeen(firmRef: string) {
   return apiFetch<{ count: number }>("/receivables/firm/replies-seen", json("POST", { firmRef })).then((d) => d.count);
 }
 
+/** "Okunmadı yap" (WhatsApp'taki gibi): sohbet yeniden "Görülmedi" olur, herkes için */
+export function markReceivableRepliesUnseen(firmRef: string) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/replies-unseen", json("POST", { firmRef })).then(
+    (d) => d.firm,
+  );
+}
+
 export function sendReceivableReply(firmRef: string, text: string, replyTo?: string | null) {
   return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply", json("POST", { firmRef, text, replyTo })).then(
     (d) => d.firm,
   );
 }
 
-export type CallOutcome = "unreachable" | "paid_claim" | "talked" | "seen";
+/** missed: müşterinin WhatsApp araması açılamadı (yalnız incoming), firma "Geri aranacak" olur */
+export type CallOutcome = "unreachable" | "paid_claim" | "talked" | "seen" | "missed";
 
-/** İş sırası: arama sonucu (ulaşılamadı → yarın, ödedim dedi / konuşuldu → 7 gün sonra sıraya döner) */
-export function recordCallOutcome(firmRef: string, outcome: CallOutcome, note?: string | null) {
-  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/outcome", json("POST", { firmRef, outcome, note })).then(
+/**
+ * İş sırası: arama sonucu (ulaşılamadı → yarın, ödedim dedi / konuşuldu → 7 gün sonra sıraya döner).
+ * incoming: müşteri WhatsApp'tan aradı (arama telefondaki WhatsApp Business'a gelir; yalnız konuşuldu / ödedim dedi)
+ */
+export function recordCallOutcome(firmRef: string, outcome: CallOutcome, note?: string | null, incoming = false) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>(
+    "/receivables/firm/outcome",
+    json("POST", { firmRef, outcome, note, ...(incoming ? { incoming: true } : {}) }),
+  ).then(
     (d) => d.firm,
   );
 }

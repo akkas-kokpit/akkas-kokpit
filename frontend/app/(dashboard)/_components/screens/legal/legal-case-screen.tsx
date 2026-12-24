@@ -237,7 +237,7 @@ function CaseDetail({ id }: { id: number }) {
           {item.risk && <RiskBadge risk={item.risk} />}
         </div>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm lg:grid-cols-4">
-          <Info label="Firma" value={item.company.name} sub={item.company.parentName} />
+          <Info label="Firma" value={item.company.name} />
           <Info label="Avukat / hukuk bürosu" value={item.lawyer?.name ?? "Belirlenmedi"} />
           <Info label="Mahkeme / icra dairesi" value={item.court} />
           <Info label="Dosya / esas no" value={item.fileNo} sub={item.decisionNo && `Karar: ${item.decisionNo}`} />

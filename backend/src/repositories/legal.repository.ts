@@ -28,7 +28,7 @@ const lawyerUserSelect = {
 } satisfies Prisma.UserSelect;
 
 const caseInclude = {
-    company: { select: { id: true, name: true, parentId: true, parent: { select: { name: true } } } },
+    company: { select: { id: true, name: true } },
     lawyer: { select: { id: true, name: true, user: { select: { firstName: true, lastName: true } } } },
     notes: { ...live, orderBy: [{ date: "desc" }, { id: "desc" }], take: 1 },
     hearings: { ...live, orderBy: [{ date: "asc" }, { time: "asc" }, { id: "asc" }] },
@@ -61,8 +61,7 @@ export class LegalRepository {
         return prisma.groupCompany.findMany({
             where: actor.viewAll
                 ? { isActive: true }
-                : // Kendi davalarının firmaları ve o firmaların üst firmaları
-                  { OR: [{ legalCases: { some: scope } }, { children: { some: { legalCases: { some: scope } } } }] },
+                : { legalCases: { some: scope } },
             select: {
                 id: true,
                 name: true,

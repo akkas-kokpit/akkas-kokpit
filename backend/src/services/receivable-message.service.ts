@@ -49,6 +49,7 @@ import {
   decide,
   DEFAULT_FIRM_STATE,
   effectiveBalance,
+  paymentsRecent,
   paymentsThisMonth,
   firmRefOf,
   guessMediaType,
@@ -264,6 +265,7 @@ export async function sendReceivableMessages(
       oldestUnpaid: true,
       invoiceMonthly: true,
       prevBalance: true,
+      invoices: true,
     },
   });
   type Unit = { unit: string | null; balance: number; unchecked: boolean };
@@ -310,7 +312,10 @@ export async function sendReceivableMessages(
   };
   const jobs: Job[] = [];
   // Bu ay ödeme gelen küçük borçlara mesaj gitmez (kural: unitRuleReason)
-  const monthPaid = await paymentsThisMonth(prisma, refs);
+  const [monthPaid, recentPaid] = await Promise.all([
+    paymentsThisMonth(prisma, refs),
+    paymentsRecent(prisma, refs, settings.regularDays),
+  ]);
   for (const ref of refs) {
     const f = firms.get(ref);
     if (!f) {
@@ -322,6 +327,7 @@ export async function sendReceivableMessages(
       ...effectiveBalance(
         f.rows.map((r) => ({ ...r, seenAt: r.seenAt ?? last.createdAt })),
         monthPaid.get(ref),
+        recentPaid.get(ref),
       ),
       hasMobile: !!f.mobile,
       mobile: f.mobile,

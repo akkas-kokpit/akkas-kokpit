@@ -20,11 +20,9 @@ import {
   formatMoney,
   formatMoneyShort,
   collectorOf,
-  updateReceivableRules,
   type PaymentCalendars,
   type ReceivableImportSummary,
   type ReceivableList,
-  type RuleSettings,
   type SendBlock,
   type SendJob,
   STALE_DAYS,
@@ -36,6 +34,7 @@ import { useTrainingTab } from "../training/training-context";
 import { ErrorNote } from "./offers/offer-ui";
 import { FirmPanel } from "./receivables/firm-dialog";
 import { InboxView } from "./receivables/inbox-view";
+import { RulesButton } from "./receivables/rules-panel";
 import { MessageStatsCard } from "./receivables/message-stats";
 import { playMessageSound, useReceivablesLive } from "./receivables/live";
 import { RiskView } from "./receivables/risk-view";
@@ -80,6 +79,10 @@ export function ReceivablesScreen() {
   const canImport = hasPermission(user, "receivables:import");
   const canManage = hasPermission(user, "receivables:manage");
   const canSend = hasPermission(user, "receivables:send");
+  // Genel kurallar bütün firmaları etkiler: "tüm firmaları gör" yetkisi de gerekir
+  // WhatsApp gönderim kartı (Genel durum): yalnız "tüm firmaları gör" yetkisi olanlar
+  const canSeeStats = hasPermission(user, "receivables:view-all");
+  const canEditRules = canManage && hasPermission(user, "receivables:view-all");
 
   const [mode, setMode] = useState<Mode>("list");
   const [view, setView] = useState<View>("today");
@@ -333,7 +336,7 @@ export function ReceivablesScreen() {
               Test modu · yalnız +{data.kapso.testTo}
             </span>
           )}
-          {data && <RulePopover settings={data.settings} canManage={canManage} onSaved={() => void refreshQuietly()} />}
+          {data && <RulesButton settings={data.settings} canManage={canEditRules} onSaved={() => void refreshQuietly()} />}
           <IconButton label="Yükleme geçmişi" onClick={() => setMode("imports")}>
             <History className="size-4" aria-hidden />
           </IconButton>
@@ -454,7 +457,7 @@ export function ReceivablesScreen() {
         />
       )}
 
-      {data && current && view === "risk" && <MessageStatsCard live={canSend && !importId} />}
+      {data && current && view === "risk" && canSeeStats && <MessageStatsCard live={canSend && !importId} />}
       {data && current && view === "risk" && <RiskView rows={visibleFirms} calendars={calendars} onOpen={openFirm} />}
 
       {data && current && view === "whatsapp" && canSend && (
@@ -623,156 +626,6 @@ function IconButton({
 
 
 
-function RulePopover({
-  settings,
-  canManage,
-  onSaved,
-}: {
-  settings: RuleSettings;
-  canManage: boolean;
-  onSaved: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [amount, setAmount] = useState(String(settings.minAmount));
-  const [months, setMonths] = useState(String(settings.minMonths));
-  const [resend, setResend] = useState(String(settings.resendDays));
-  const [unanswered, setUnanswered] = useState(String(settings.maxUnanswered));
-  const [daily, setDaily] = useState(String(settings.dailyLimit));
-  const [maxAge, setMaxAge] = useState(String(settings.maxBalanceAge));
-  const [minBalance, setMinBalance] = useState(String(settings.minBalance ?? 1000));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      await updateReceivableRules({
-        minAmount: Number(amount.replace(/\./g, "").replace(",", ".")),
-        minMonths: Number(months),
-        resendDays: Number(resend),
-        maxUnanswered: Number(unanswered),
-        dailyLimit: Number(daily),
-        maxBalanceAge: Number(maxAge),
-        minBalance: Number(minBalance.replace(/\./g, "").replace(",", ".")),
-      });
-      setOpen(false);
-      onSaved();
-    } catch (err) {
-      setError(errorText(err, "Kaydedilemedi."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => {
-          setAmount(String(settings.minAmount));
-          setMonths(String(settings.minMonths));
-          setResend(String(settings.resendDays));
-          setUnanswered(String(settings.maxUnanswered));
-          setDaily(String(settings.dailyLimit));
-          setMaxAge(String(settings.maxBalanceAge));
-          setMinBalance(String(settings.minBalance ?? 1000));
-          setOpen((o) => !o);
-        }}
-        className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-        title="Mesaj kuralı"
-      >
-        Kural: {formatMoneyShort(settings.minAmount)} · {settings.minMonths} ay
-      </button>
-      {open && (
-        <div className="absolute right-0 top-9 z-30 flex w-80 flex-col gap-3 rounded-xl border border-border bg-popover p-4 text-xs shadow-lg">
-          <p className="text-muted-foreground">
-            Kural her grup şirketine ayrı bakar: o şirketteki borç en az tutarı geçiyorsa <b>ya da</b> en az bu kadar
-            aylık fatura birikmişse (aylık tutarı girilen firmada) o şirketin mesajı gider; küçük bakiyeye gitmez. &quot;Mesaj gönderme&quot; ayarlı, hatırlatma bekleyen ve cevap vermiş firmalara gitmez.
-          </p>
-          <RuleInput label="En az borç (TL)" value={amount} onChange={setAmount} disabled={!canManage} decimal />
-          <RuleInput label="En az birikmiş ay" value={months} onChange={setMonths} disabled={!canManage} />
-          <RuleInput
-            label="Küçük bakiye sınırı (TL)"
-            value={minBalance}
-            onChange={setMinBalance}
-            disabled={!canManage}
-            decimal
-          />
-          <p className="-mt-2 text-[11px] text-muted-foreground">
-            Bunun altındaki borca (kuruş farkı, küçük artık) kaç aylık olursa olsun mesaj gitmez; firma &quot;Küçük
-            bakiye&quot; olarak görünür.
-          </p>
-          <RuleInput label="Aynı firmaya tekrar (gün)" value={resend} onChange={setResend} disabled={!canManage} />
-          <RuleInput
-            label="Bakiye en fazla kaç günlük olsun (gün)"
-            value={maxAge}
-            onChange={setMaxAge}
-            disabled={!canManage}
-          />
-          <p className="-mt-2 text-[11px] text-muted-foreground">
-            Bir grup şirketinin bakiyesi bundan eski Excel&apos;den geliyorsa o şirkete mesaj gitmez; firma &quot;Excel
-            bekleniyor&quot;da görünür.
-          </p>
-          <RuleInput
-            label="Günlük WhatsApp sınırı (kişi)"
-            value={daily}
-            onChange={setDaily}
-            disabled={!canManage}
-          />
-          <p className="-mt-2 text-[11px] text-muted-foreground">
-            Son 24 saatte en fazla bu kadar farklı numaraya mesaj gider (WhatsApp numaranızın sınırı; Kapso panelinde
-            görünür).
-          </p>
-          <RuleInput
-            label="Kaç mesaja dönüş yoksa aransın"
-            value={unanswered}
-            onChange={setUnanswered}
-            disabled={!canManage}
-          />
-          {error && <span className="text-destructive">{error}</span>}
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" className="h-8 px-3 text-xs" onClick={() => setOpen(false)} disabled={busy}>
-              {canManage ? "Vazgeç" : "Kapat"}
-            </Button>
-            {canManage && (
-              <Button className="h-8 px-3 text-xs" onClick={() => void save()} disabled={busy}>
-                Kaydet
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function RuleInput({
-  label,
-  value,
-  onChange,
-  disabled,
-  decimal,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  disabled?: boolean;
-  decimal?: boolean;
-}) {
-  return (
-    <label className="flex items-center justify-between gap-3">
-      <span>{label}</span>
-      <input
-        inputMode={decimal ? "decimal" : "numeric"}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value.replace(decimal ? /[^\d.,]/g : /\D/g, ""))}
-        className="h-8 w-28 rounded-lg border border-input bg-background px-2 text-right tabular-nums disabled:opacity-70"
-      />
-    </label>
-  );
-}
 
 /* =================================================================
  * Yükleme geçmişi

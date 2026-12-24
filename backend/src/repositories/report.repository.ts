@@ -118,7 +118,7 @@ export class ReportRepository {
   
   /**
    * Bir günün şirket aracıyla girilen kayıtları (açıklama / bölge sütunu için).
-   * Şahsi araç ve toplu taşıma kayıtları araç raporuna girmez.
+   * Şahsi araç ve toplu taşıma kayıtları ayrı gelir (findOwnTransportEntries).
    */
   async findEntries(entryDate: Date) {
     const entries = await prisma.dailyEntry.findMany({
@@ -128,6 +128,24 @@ export class ReportRepository {
     });
 
     return entries.map((entry) => ({ ...entry, vehicleId: entry.vehicleId! }));
+  }
+
+  /** Gün aralığında (iki uç dahil) şahsi araç ya da toplu taşımayla girilen kayıtlar */
+  findOwnTransportEntries(firstDay: Date, lastDay: Date) {
+    return prisma.dailyEntry.findMany({
+      where: {
+        entryDate: { gte: firstDay, lte: lastDay },
+        transportMode: { not: "COMPANY_VEHICLE" },
+      },
+      select: {
+        entryDate: true,
+        transportMode: true,
+        personalPlate: true,
+        description: true,
+        user: { select: personSelect },
+      },
+      orderBy: { createdAt: "asc" },
+    });
   }
 
   /** Sabit araçta belirtilen güne ait ilave kişiler */

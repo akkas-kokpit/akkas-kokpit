@@ -25,6 +25,7 @@ import {
   inboxConversations,
   inboxStamp,
   markRepliesSeen,
+  markRepliesUnseen,
   messageStats,
   getRuleSettings,
   recordCallOutcome,
@@ -33,6 +34,8 @@ import {
   guessMediaType,
   updateFirm,
   updateRuleSettings,
+  validateRuleSettings,
+  type RuleSettings,
 } from "../services/receivable-collection.service.js";
 import {
   accessFor,
@@ -97,7 +100,7 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   PUT  /api/receivables/firm               -> ayar / not / aylık fatura tutarı
  *   POST /api/receivables/firm/reminders     -> hatırlatma ya da ödeme sözü ekle
  *   POST /api/receivables/reminders/:id/cancel
- *   PUT  /api/receivables/rules
+ *   PUT  /api/receivables/rules · POST /rules/preview (ayrıca "receivables:view-all" gerekir)
  * WhatsApp ("receivables:send"):
  *   POST /api/receivables/messages/send { firmRefs } -> Kapso ile şablon gönder
  *   GET  /api/receivables/replies/:id/media          -> cevaptaki görsel / belge (Kapso'dan, sunucu üzerinden)
@@ -109,7 +112,9 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   GET  /api/receivables/messages/jobs/current · POST /messages/jobs/:id/stop
  *   GET  /api/receivables/replies/pending-count -> menü/bildirim: bekleyen WhatsApp cevabı (numara) sayısı
  *   GET  /api/receivables/replies/pending       -> bildirimler: bekleyen cevaplar (numara başına en son)
- *   POST /api/receivables/firm/outcome { firmRef, outcome, note } -> arama sonucu (iş sırası)
+ *   POST /api/receivables/firm/outcome { firmRef, outcome, note, incoming? } -> arama sonucu (iş sırası);
+ *        incoming: müşteri WhatsApp'tan aradı (konuşuldu / ödedim dedi / missed: açılamadı → geri aranacak)
+ *   POST /api/receivables/firm/replies-unseen { firmRef } -> "Okunmadı yap" (Görülmedi'ye döner)
  *   POST /api/receivables/firm/missing { firmRef, action: confirm|close, units? } -> son yüklemede
  *        olmayan bakiye: "borç devam ediyor" ya da "ödedi" (bakiye 0; firma silinmez)
  * Atamalar ("receivables:view-all"; yoksa kişi yalnız kendisine atanan firmaları görür):
@@ -150,6 +155,7 @@ const OUTCOME_LABELS: Record<string, string> = {
   paid_claim: "Ödedim dedi",
   talked: "Konuşuldu",
   seen: "Görüldü",
+  missed: "Açılamadı, geri aranacak",
 };
 
 /** Firmanın kayıt geçmişinde görünecek adı ve ayarları */
@@ -539,42 +545,112 @@ receivableRouter.get("/rules", requirePermission("receivables:view"), async (_re
   }
 });
 
-receivableRouter.put("/rules", requirePermission("receivables:manage"), async (req, res, next) => {
+/** Kural ayarlarının adları (değişiklik geçmişinde ve denetim kaydında) */
+const RULE_LABELS: Record<keyof RuleSettings, string> = {
+  minAmount: "En az borç",
+  minMonths: "En az birikmiş ay",
+  minBalance: "Küçük bakiye sınırı",
+  regularDays: "Düzenli ödeme: son kaç gün",
+  regularRatio: "Düzenli ödeme: kalan borç en fazla (kat)",
+  resendDays: "Tekrar mesaj için en az (gün)",
+  resendAfterImport: "Yeni Excel yüklenmeden tekrar gitmesin",
+  maxUnanswered: "Kaç mesaja dönüş yoksa aransın",
+  dailyLimit: "Günlük WhatsApp sınırı",
+  maxBalanceAge: "Bakiye en fazla kaç günlük",
+};
+const RULE_CHANGE_PREFIX = "Mesaj kuralları değişti";
+
+/** İstekteki kural ayarları; gönderilmeyen alan mevcut değerinde kalır */
+function rulesFromBody(body: Record<string, unknown> | undefined, current: RuleSettings): RuleSettings {
+  const num = (key: keyof RuleSettings) => optionalNumber(body?.[key], RULE_LABELS[key]) ?? (current[key] as number);
+  return {
+    minAmount: num("minAmount"),
+    minMonths: num("minMonths"),
+    minBalance: num("minBalance"),
+    regularDays: num("regularDays"),
+    regularRatio: num("regularRatio"),
+    resendDays: num("resendDays"),
+    resendAfterImport: typeof body?.resendAfterImport === "boolean" ? body.resendAfterImport : current.resendAfterImport,
+    maxUnanswered: num("maxUnanswered"),
+    dailyLimit: num("dailyLimit"),
+    maxBalanceAge: num("maxBalanceAge"),
+  };
+}
+
+/**
+ * Genel mesaj kuralları bütün firmaları etkiler: değiştirmek (ve önizleme) için hem
+ * "receivables:manage" hem "receivables:view-all" gerekir (karar 24 Aralık). Yalnız kendine
+ * atanan firmalara bakan tahsilatçı kuralları görür, değiştiremez.
+ */
+const RULE_EDIT = [requirePermission("receivables:manage"), requirePermission("receivables:view-all")];
+
+receivableRouter.put("/rules", ...RULE_EDIT, async (req, res, next) => {
   try {
-    const minAmount = optionalNumber(req.body?.minAmount, "En az tutar");
-    const minMonths = optionalNumber(req.body?.minMonths, "Ay sayısı");
-    const resendDays = optionalNumber(req.body?.resendDays, "Tekrar gönderim aralığı");
-    const maxUnanswered = optionalNumber(req.body?.maxUnanswered, "Dönüşsüz mesaj sınırı") ?? 2;
     const current = await getRuleSettings(prisma);
-    const dailyLimit = optionalNumber(req.body?.dailyLimit, "Günlük WhatsApp sınırı") ?? current.dailyLimit;
-    const maxBalanceAge = optionalNumber(req.body?.maxBalanceAge, "Bakiye en fazla kaç günlük") ?? current.maxBalanceAge;
-    const minBalance = optionalNumber(req.body?.minBalance, "Küçük bakiye sınırı") ?? current.minBalance;
-    if (minAmount == null || minMonths == null || resendDays == null) {
-      throw new AppError("Tutar, ay sayısı ve gün aralığını girin.", {
-        statusCode: HTTP_STATUS.BAD_REQUEST,
-        code: "INVALID_INPUT",
-      });
-    }
-    const rules = await updateRuleSettings(
-      prisma,
-      { minAmount, minBalance, minMonths, resendDays, maxUnanswered, dailyLimit, maxBalanceAge },
-      req.user!.id,
-    );
+    const rules = await updateRuleSettings(prisma, rulesFromBody(req.body, current), req.user!.id);
     const changes = auditFieldChanges(
       current as unknown as Record<string, unknown>,
       rules as unknown as Record<string, unknown>,
-      {
-        minAmount: "En az tutar",
-        minMonths: "Ay sayısı",
-        resendDays: "Tekrar gönderim aralığı (gün)",
-        maxUnanswered: "Dönüşsüz mesaj sınırı",
-        dailyLimit: "Günlük WhatsApp sınırı",
-        maxBalanceAge: "Bakiye en fazla kaç günlük",
-        minBalance: "Küçük bakiye sınırı",
-      },
+      RULE_LABELS,
     );
-    await auditReceivable(req, AuditAction.UPDATE, `Mesaj kuralları değişti${changes ? `: ${changes}` : ""}`);
+    if (changes) await auditReceivable(req, AuditAction.UPDATE, `${RULE_CHANGE_PREFIX}: ${changes}`);
     res.status(200).json({ rules });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * Kural önizlemesi: kaydetmeden, verilen ayarlarla bugün kaç firmaya mesaj gideceği
+ * (şu anki ayarlarla karşılaştırmalı). Kaydedilmez, kayıt yazılmaz.
+ */
+receivableRouter.post("/rules/preview", ...RULE_EDIT, async (req, res, next) => {
+  try {
+    const current = await getRuleSettings(prisma);
+    const proposed = rulesFromBody(req.body, current);
+    validateRuleSettings(proposed);
+    const count = (rows: { firmRef: string; decision: { status: string; label: string } }[]) => {
+      const firms = new Map(rows.map((r) => [r.firmRef, r.decision]));
+      const by = (fn: (d: { status: string; label: string }) => boolean) => [...firms.values()].filter(fn).length;
+      return {
+        send: by((d) => d.status === "send"),
+        regular: by((d) => d.label.startsWith("Düzenli ödüyor")),
+        small: by((d) => d.label.startsWith("Küçük bakiye")),
+        recent: by((d) => d.status === "recent"),
+        call: by((d) => d.status === "call"),
+      };
+    };
+    const [now, next_] = await Promise.all([
+      listReceivables(prisma, undefined, current),
+      listReceivables(prisma, undefined, proposed),
+    ]);
+    res.status(200).json({ current: count(now.rows), proposed: count(next_.rows) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Kural değişiklik geçmişi: kim, ne zaman, neyi değiştirdi (denetim kaydından; en yeni önce) */
+receivableRouter.get("/rules/history", requirePermission("receivables:view"), async (_req, res, next) => {
+  try {
+    const logs = await prisma.auditLog.findMany({
+      where: { module: AuditModule.RECEIVABLE, details: { startsWith: RULE_CHANGE_PREFIX } },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+      select: { createdAt: true, details: true, user: { select: { firstName: true, lastName: true } } },
+    });
+    res.status(200).json({
+      items: logs.map((l) => ({
+        at: l.createdAt.toISOString(),
+        by: l.user ? `${l.user.firstName} ${l.user.lastName}`.trim() : null,
+        // "En az borç (5000 → 6000), Günlük sınır (250 → 2000)" → tek tek
+        changes: (l.details ?? "")
+          .slice(RULE_CHANGE_PREFIX.length)
+          .replace(/^:\s*/, "")
+          .split(/(?<=\)),\s+/)
+          .filter(Boolean),
+      })),
+    });
   } catch (error) {
     next(error);
   }
@@ -582,15 +658,20 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
 
 /* ---------- WhatsApp (Kapso) ---------- */
 
-/* WhatsApp gönderim sayıları (Genel durum kartı); kendi firmalarını görenler yalnız onları sayar */
-receivableRouter.get("/message-stats", requirePermission("receivables:view"), async (req, res, next) => {
-  try {
-    const allowed = await allowedFirmRefs(prisma, await accessOf(req));
-    res.status(200).json(await messageStats(prisma, allowed));
-  } catch (error) {
-    next(error);
-  }
-});
+/* WhatsApp gönderim sayıları (Genel durum kartı): yalnız "tüm firmaları gör" yetkisi olanlar (karar 24 Aralık) */
+receivableRouter.get(
+  "/message-stats",
+  requirePermission("receivables:view"),
+  requirePermission("receivables:view-all"),
+  async (req, res, next) => {
+    try {
+      const allowed = await allowedFirmRefs(prisma, await accessOf(req));
+      res.status(200).json(await messageStats(prisma, allowed));
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 /* WhatsApp gelen kutusu: son 60 günde cevap yazan firmaların sohbetleri (son hareket üstte) */
 receivableRouter.get("/inbox", requirePermission("receivables:send"), async (req, res, next) => {
@@ -863,6 +944,24 @@ receivableRouter.post("/firm/replies-seen", requirePermission("receivables:view"
   }
 });
 
+/** "Okunmadı yap": sohbet yeniden "Görülmedi" olur (herkes için) */
+receivableRouter.post("/firm/replies-unseen", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
+    const firm = await markRepliesUnseen(prisma, firmRef, req.user!.id);
+    await auditReceivable(
+      req,
+      AuditAction.UPDATE,
+      `WhatsApp sohbeti okunmadı olarak işaretlendi: ${(await firmForAudit(firmRef))?.title ?? firmRef}`,
+      firmRef,
+    );
+    res.status(200).json({ firm: firmFor(req, firm) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 /** Kokpit'ten dosya gönder (24 saat içinde): multipart { firmRef, caption?, file } */
 receivableRouter.post("/firm/reply-media", requirePermission("receivables:send"), receivableMediaUpload, async (req, res, next) => {
   const file = req.file;
@@ -1021,17 +1120,25 @@ receivableRouter.post("/firm/missing", requirePermission("receivables:send"), as
 receivableRouter.post("/firm/outcome", requirePermission("receivables:send"), async (req, res, next) => {
   try {
     const outcome = req.body?.outcome;
-    if (outcome !== "unreachable" && outcome !== "paid_claim" && outcome !== "talked" && outcome !== "seen") {
+    if (
+      outcome !== "unreachable" &&
+      outcome !== "paid_claim" &&
+      outcome !== "talked" &&
+      outcome !== "seen" &&
+      outcome !== "missed"
+    ) {
       throw new AppError("Sonuç geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
     }
     const note = typeof req.body?.note === "string" ? req.body.note : null;
+    // Müşteri WhatsApp'tan aradı (arama telefondaki WhatsApp Business'a gelir, burada elle yazılır)
+    const incoming = req.body?.incoming === true;
     const firmRef = firmRefParam(req.body?.firmRef);
     await checkFirm(req, firmRef);
-    const firm = await recordCallOutcome(prisma, { firmRef, outcome, note }, req.user!.id);
+    const firm = await recordCallOutcome(prisma, { firmRef, outcome, note, incoming }, req.user!.id);
     await auditReceivable(
       req,
       AuditAction.UPDATE,
-      `Görüşme sonucu girildi: ${(await firmForAudit(firmRef))?.title ?? firmRef} — ${OUTCOME_LABELS[outcome]}${note ? " (not yazıldı)" : ""}`,
+      `${incoming ? "WhatsApp'tan aradı" : "Görüşme sonucu girildi"}: ${(await firmForAudit(firmRef))?.title ?? firmRef} — ${OUTCOME_LABELS[outcome]}${note ? " (not yazıldı)" : ""}`,
       firmRef,
     );
     res.status(200).json({ firm: firmFor(req, firm) });

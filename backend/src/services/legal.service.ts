@@ -107,8 +107,6 @@ function toCase(row: LegalCaseRow | LegalCaseDetailRow, today = todayString()): 
         company: {
             id: row.company.id,
             name: row.company.name,
-            parentId: row.company.parentId,
-            parentName: row.company.parent?.name ?? null,
         },
         lawyer: row.lawyer
             ? { id: row.lawyer.id, name: row.lawyer.user ? fullName(row.lawyer.user) : (row.lawyer.name ?? "") }
@@ -414,10 +412,7 @@ export class LegalService {
         const lawyer = toLawyer(row);
         if (!lawyer.selectable) throw invalid(`${lawyer.name} artık avukat listesinde değil.`, "LEGAL_LAWYER_INACTIVE");
 
-        const covers =
-            lawyer.companyIds.length === 0 ||
-            lawyer.companyIds.includes(companyId) ||
-            (company.parentId !== null && lawyer.companyIds.includes(company.parentId));
+        const covers = lawyer.companyIds.length === 0 || lawyer.companyIds.includes(companyId);
         if (!covers) throw invalid(`${lawyer.name} bu firmaya bakmıyor.`, "LEGAL_LAWYER_COMPANY");
     }
 

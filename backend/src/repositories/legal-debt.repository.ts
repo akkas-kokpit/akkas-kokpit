@@ -43,11 +43,8 @@ const customerSelect = {
     id: true,
     name: true,
     units: true,
-    contacts: {
-        select: { fullName: true, phone: true, email: true },
-        orderBy: { lastSeenAt: "desc" },
-        take: 3,
-    },
+    /** Yalnızca sıralama için: daha önce görüşülen firma öne gelir */
+    contacts: { select: { id: true }, take: 1 },
 } satisfies Prisma.CustomerSelect;
 export type LegalDebtCustomerRow = Prisma.CustomerGetPayload<{ select: typeof customerSelect }>;
 
@@ -95,7 +92,7 @@ export class LegalDebtRepository {
     listCompanies() {
         return prisma.groupCompany.findMany({
             where: { isActive: true },
-            select: { id: true, name: true, parentId: true },
+            select: { id: true, name: true },
             orderBy: { name: "asc" },
         });
     }
@@ -116,6 +113,7 @@ export class LegalDebtRepository {
         return prisma.customer.count({ where: { id } });
     }
 
+    /** Müşteri listesi: ziyaret raporundaki firma önerisiyle aynı kayıtlar (customer.routes.ts → searchRegistry) */
     searchCustomers(query: string) {
         const words = normalizeSearch(query).split(" ").filter(Boolean).slice(0, 6);
         return prisma.customer.findMany({
@@ -126,7 +124,7 @@ export class LegalDebtRepository {
             },
             select: customerSelect,
             orderBy: { name: "asc" },
-            take: 20,
+            take: 100,
         });
     }
 
