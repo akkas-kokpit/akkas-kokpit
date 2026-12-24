@@ -3397,6 +3397,8 @@ model ReceivableRuleSetting {
   id            Int      @id @default(1)
   /// Bu tutarın üzerindeki borca mesaj gider
   minAmount     Decimal  @default(5000) @db.Decimal(16, 2)
+  /// Bu tutarın altındaki bakiyeye (kuruş farkı, küçük artık) hiç mesaj gitmez
+  minBalance    Decimal  @default(1000) @db.Decimal(16, 2)
   /// Ya da en az bu kadar aylık fatura birikmişse
   minMonths     Int      @default(3)
   /// Aynı firmaya en erken kaç gün sonra yeniden mesaj gider
