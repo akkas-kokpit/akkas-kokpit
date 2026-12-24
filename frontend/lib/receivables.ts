@@ -864,9 +864,15 @@ export function sendReceivableReply(firmRef: string, text: string, replyTo?: str
 
 export type CallOutcome = "unreachable" | "paid_claim" | "talked" | "seen";
 
-/** İş sırası: arama sonucu (ulaşılamadı → yarın, ödedim dedi / konuşuldu → 7 gün sonra sıraya döner) */
-export function recordCallOutcome(firmRef: string, outcome: CallOutcome, note?: string | null) {
-  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/outcome", json("POST", { firmRef, outcome, note })).then(
+/**
+ * İş sırası: arama sonucu (ulaşılamadı → yarın, ödedim dedi / konuşuldu → 7 gün sonra sıraya döner).
+ * incoming: müşteri WhatsApp'tan aradı (arama telefondaki WhatsApp Business'a gelir; yalnız konuşuldu / ödedim dedi)
+ */
+export function recordCallOutcome(firmRef: string, outcome: CallOutcome, note?: string | null, incoming = false) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>(
+    "/receivables/firm/outcome",
+    json("POST", { firmRef, outcome, note, ...(incoming ? { incoming: true } : {}) }),
+  ).then(
     (d) => d.firm,
   );
 }

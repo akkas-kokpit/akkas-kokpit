@@ -80,6 +80,8 @@ export function ReceivablesScreen() {
   const canManage = hasPermission(user, "receivables:manage");
   const canSend = hasPermission(user, "receivables:send");
   // Genel kurallar bütün firmaları etkiler: "tüm firmaları gör" yetkisi de gerekir
+  // WhatsApp gönderim kartı (Genel durum): yalnız "tüm firmaları gör" yetkisi olanlar
+  const canSeeStats = hasPermission(user, "receivables:view-all");
   const canEditRules = canManage && hasPermission(user, "receivables:view-all");
 
   const [mode, setMode] = useState<Mode>("list");
@@ -455,7 +457,7 @@ export function ReceivablesScreen() {
         />
       )}
 
-      {data && current && view === "risk" && <MessageStatsCard live={canSend && !importId} />}
+      {data && current && view === "risk" && canSeeStats && <MessageStatsCard live={canSend && !importId} />}
       {data && current && view === "risk" && <RiskView rows={visibleFirms} calendars={calendars} onOpen={openFirm} />}
 
       {data && current && view === "whatsapp" && canSend && (

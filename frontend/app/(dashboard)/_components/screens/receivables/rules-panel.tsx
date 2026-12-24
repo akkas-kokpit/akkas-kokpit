@@ -179,7 +179,7 @@ function RulesPanel({
                 ? "Henüz değişiklik yapılmamış"
                 : "Yükleniyor…"}
             {!canManage &&
-              " · Değiştirmek için \"Tahsilat: firma ayarı, hatırlatma ve kurallar\" ve \"Tahsilat: tüm firmaları gör, ata ve taşı\" yetkileri gerekir"}
+              " · Değiştirmek için \"Tahsilat: firma ayarı, hatırlatma ve kurallar\" ve \"Tahsilat yöneticisi (tüm firmalar ve genel ayarlar)\" yetkileri gerekir"}
           </p>
         </header>
 
