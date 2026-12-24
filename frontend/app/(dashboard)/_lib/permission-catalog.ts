@@ -29,6 +29,26 @@ const ACTION_PERMISSIONS = {
     group: "İSG Takip",
     note: "Eğitim, makine, bakım ve kalibrasyon kaydı ekler, düzenler, sertifika ve belge yükler, eğitim türlerini yönetir.",
   },
+  "legal:view-all": {
+    label: "Hukuk Takip: tüm davaları görüntüle",
+    group: "Hukuk Takip",
+    note: "Bütün firmaların ve avukatların dosyalarını görür, Excel'e aktarır, değişiklik yapamaz. Sayfayı kendiliğinden açar.",
+  },
+  "legal:manage": {
+    label: "Hukuk kayıtlarını yönet",
+    group: "Hukuk Takip",
+    note: "Bütün dosyaları görür; dava, duruşma, son tarih, masraf ve belge ekler, düzenler, kaldırır; avukatların baktığı firmaları belirler. Sayfayı kendiliğinden açar.",
+  },
+  "legal-debts:view": {
+    label: "Alacak Takibi: görüntüle",
+    group: "Hukuk Takip",
+    note: "Hukuk Takip'te yalnızca Alacak Takibi sekmesini açar: bütün borçlu müşterileri görür, Excel'e aktarır. Mahkeme davalarını görmez.",
+  },
+  "legal-debts:manage": {
+    label: "Alacak Takibi: yönet",
+    group: "Hukuk Takip",
+    note: "Borçlu müşteri ekler, Excel'den yükler, aşamasını değiştirir; ödeme, not ve belge girer. Mahkeme davalarını görmez. Tahsilat ekibine bu verilir.",
+  },
   "chat:create-group": {
     label: "KİS'te grup kur",
     group: "Kokpit İletişim Sistemi (KİS)",
@@ -267,6 +287,8 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
     "Muhasebeden gelen cari listesini (Excel) yükler. Önce ne olacağı gösterilir: yeni firmalar, mevcut firmaya eklenecek birimler (OSGB, PATENT…), kontrol edilmesi gerekenler. Onaylanınca yazılır. Hiçbir firma silinmez ya da pasife alınmaz",
   "work-reports:view":
     "Sayfayı açar; kişi yalnızca kendisine gönderilen raporları görür (herkesin raporunu sadece Admin görür). Ekip yöneticileri ve kendisine rapor gönderilmiş kişiler bu izin olmadan da sayfayı görür",
+  "legal:view":
+    "Sayfayı açar; kişi yalnızca avukat olarak seçildiği dosyaları görür, değişiklik yapamaz. Avukatlara bu verilir",
   "leaves:view": "Kendi izin bakiyesini ve geçmişini görür, izin talep eder, bekleyen talebini geri çeker",
   "leaves:approve":
     "Herkesin izinlerini görür ve Excel'e aktarır; onaylanan izinler zilinde bilgi olarak görünür. İzin onaylamaz (onay ekip yöneticisinde, yöneticisi olmayanlarınki \"Yöneticisi olmayanların izinlerini onayla\" yetkisinde)",
