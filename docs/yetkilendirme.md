@@ -152,16 +152,16 @@ Sonra tarayıcıda:
 
 ## Hukuk Takip
 
-- **Sayfa:** `/hukuk`. Firma → alt firma → avukat seçilir, altında dosyalar (dava, icra takibi, arabuluculuk, ihtarname) listelenir. Satıra tıklayınca `/hukuk/<id>`: son durum notları, duruşmalar, son tarihler, masraflar, belgeler.
+- **Sayfa:** `/hukuk`. Firma ve avukat seçilir, altında dosyalar (dava, icra takibi, arabuluculuk, ihtarname) listelenir. Satıra tıklayınca `/hukuk/<id>`: son durum notları, duruşmalar, son tarihler, masraflar, belgeler.
 - **İzinler** (Yetkilendirme → Hukuk Takip):
   - **Kendi davalarını görüntüle** (`legal:view`): sayfayı açar; kişi yalnızca avukat olarak seçildiği dosyaları görür, değiştiremez.
   - **Tüm davaları görüntüle** (`legal:view-all`): bütün dosyaları görür, değiştiremez.
-  - **Hukuk kayıtlarını yönet** (`legal:manage`): bütün dosyaları görür, ekler, düzenler, kaldırır; avukatların firmalarını ve üst/alt firmaları belirler.
+  - **Hukuk kayıtlarını yönet** (`legal:manage`): bütün dosyaları görür, ekler, düzenler, kaldırır; avukatların firmalarını belirler.
   - Son ikisi sayfayı kendiliğinden açar (`IMPLIED_PERMISSIONS`). Migration üçünü de Admin rolüne ekler.
 - **Görme kuralı backend'de:** `legal.repository.ts` → `caseScope`. Başkasının dosyası adresle açılmak istenirse 404 döner; belgeler de aynı kuraldan geçer.
-- **Avukatlar:** unvanında (`JobTitle.nameTr`) "avukat" geçen aktif kişilerin kaydı liste açılınca oluşur. Unvanı farklı olan ya da dışarıdan avukat/büro "Elle ekle" ile girilir. Ad, telefon ve e-posta kişi kartından okunur. Listeden çıkarılan ya da pasif olan avukat yeni dosyada seçilemez, eski dosyalarında kalır.
-- **Avukatın baktığı firmalar:** seçilmezse bütün firmalar; üst firma seçilirse alt firmalarını da kapsar. Bu seçim yalnızca dosyada hangi avukatların çıkacağını belirler, görme yetkisi vermez.
-- **Firmalar** kişi kartı ve bordrodaki listenin kendisidir (`GroupCompany`); `parentId` ile iki kademe üst/alt firma. Hukuk Takip'teki Firmalar sekmesi 23.12.2026'da kaldırıldı: üst firma ekrandan değiştirilemez, uç nokta duruyor (`PATCH /api/legal/companies/:id`).
+- **Avukatlar:** unvanında (`JobTitle.nameTr`) "avukat" geçen aktif kişilerin kaydı liste açılınca oluşur. Unvanı farklı olan ya da dışarıdan avukat/büro "Avukat ekle" ile girilir. Ad, telefon ve e-posta kişi kartından okunur. Listeden çıkarılan ya da pasif olan avukat yeni dosyada seçilemez, eski dosyalarında kalır.
+- **Avukatın baktığı firmalar:** seçilmezse bütün firmalar. Bu seçim yalnızca dosyada hangi avukatların çıkacağını belirler, görme yetkisi vermez.
+- **Firmalar** kişi kartı ve bordrodaki listenin kendisidir (`GroupCompany`). Üst/alt firma ayrımı 24.12.2026'da kaldırıldı: bütün firmalar tek düz listedir; veritabanındaki `parentId` alanı duruyor ama Hukuk Takip onu kullanmaz.
 - **Uyarılar** yalnızca ekranda: 7 gün içindeki duruşma ve son tarih sarı, geçen son tarih kırmızı. Yasal süre hesaplanmaz, tarih elle girilir. E-posta gitmez.
 - **Silme yok:** kaldırılan kayıtta `deletedAt` dolar, dosyası saklanır. **Belgeler:** PDF, Word, JPG, PNG; en fazla 10 MB; `LEGAL_FILE_DIR` (varsayılan `uploads/legal`).
 - Bordrodaki "Personel İcra/Nafaka Takibi" ayrıdır, bağlantısı yoktur. Migration: `20261222150000_hukuk_takip`.
@@ -172,7 +172,7 @@ Sonra tarayıcıda:
 - **İzinler:** `legal-debts:view` ve `legal-debts:manage`. Tahsilat ekibine bunlar verilir; mahkeme davalarını görmezler. "Tüm davaları görüntüle" ve "Hukuk kayıtlarını yönet" bunları da kendiliğinden açar. Yalnızca "kendi davaları" izni olan avukat, avukatı olduğu alacak dosyalarını görür (`legal-debt.repository.ts` → `debtScope`).
 - **Aşamalar:** İhtar, Arabuluculuk, İcra, Kapandı. "Aşama değiştir" her geçişi tarihiyle `LegalDebtStep`'e yazar; yalnızca son aşama geri alınabilir. Kapatırken sonuç zorunludur.
 - **Güncel bakiye elle girilir** (Tahsilat Yönetimi'nden gelmez). Ödeme eklerken "Güncel bakiyeden düş" seçilebilir; ödemeyi düzenlemek ya da kaldırmak bakiyeyi değiştirmez.
-- **Borçlu** müşteri listesinden (`Customer`) seçilir, iletişim bilgisi oradan önerilir; listede yoksa yazıldığı gibi kaydedilir.
+- **Borçlu** müşteri listesinden (`Customer`, ziyaret raporundaki firma önerisiyle aynı liste) seçilir; listede yoksa yazıldığı gibi kaydedilir. İletişim bilgisi elle yazılır, hiçbir yerden önerilmez.
 - **Excel'den yükle:** sayfa adı aşamayı belirler (İHTAR, ARABULUCU, İCRA, KAPANAN). Ön izlemede tarih ve tutar hataları gösterilir, onaylanmadan kayıt yapılmaz. "Excel'e aktar" aynı düzende dosya verir. Kural: `utils/legal-debt-excel.ts`.
 - Migration: `20261223150000_hukuk_alacak_takibi`.
 

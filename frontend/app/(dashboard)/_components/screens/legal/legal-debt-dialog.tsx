@@ -80,8 +80,7 @@ export function LegalDebtDialog({
         (l.selectable &&
           (!company ||
             l.companyIds.length === 0 ||
-            l.companyIds.includes(company.id) ||
-            (company.parentId !== null && l.companyIds.includes(company.parentId)))) ||
+            l.companyIds.includes(company.id))) ||
         (l.id === item?.lawyer?.id && companyId === String(item.company.id)),
     );
   }, [options, companyId, item]);
@@ -90,8 +89,6 @@ export function LegalDebtDialog({
   function pickCustomer(customer: LegalDebtCustomer) {
     setCustomerId(customer.id);
     setDebtorName(customer.name);
-    // Yazılmış iletişim bilgisinin üstüne yazılmaz
-    if (!contact.trim() && customer.contact) setContact(customer.contact);
   }
 
   async function submit() {

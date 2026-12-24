@@ -24,7 +24,6 @@ import {
   Field,
   StatusBadge,
   SubmitButtons,
-  companyTree,
   iconButtonClass,
   nullable,
   readableError,
@@ -78,7 +77,7 @@ export function LegalLawyersTab({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-2xl text-sm text-muted-foreground">
           Kişi kartında unvanı &quot;Avukat&quot; olanlar kendiliğinden gelir. Baktığı firma seçilmemiş avukat bütün
-          firmalarda çıkar; üst firma seçilirse alt firmalarını da kapsar.
+          firmalarda çıkar.
         </p>
         <div className="flex items-center gap-3">
           {hiddenCount > 0 && (
@@ -90,7 +89,7 @@ export function LegalLawyersTab({
           {canManage && (
             <button type="button" className={primaryButtonClass} onClick={() => setEditing("new")}>
               <Plus className="size-4" aria-hidden />
-              Elle ekle
+              Avukat ekle
             </button>
           )}
         </div>
@@ -245,7 +244,6 @@ function LawyerDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const tree = useMemo(() => companyTree(companies), [companies]);
 
   useEffect(() => {
     if (lawyer) return;
@@ -271,10 +269,7 @@ function LawyerDialog({
       setError(external ? "Avukat ya da büro adı zorunludur." : "Bir kişi seçin.");
       return;
     }
-    // Üst firma seçiliyse alt firmaları ayrıca kaydedilmez, zaten kapsanır
-    const active = companies.filter(
-      (c) => selected.has(c.id) && !(c.parentId !== null && selected.has(c.parentId)),
-    );
+    const active = companies.filter((c) => selected.has(c.id));
     const input = {
       companyIds: active.map((c) => c.id),
       barNo: nullable(barNo),
@@ -369,33 +364,20 @@ function LawyerDialog({
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1.5 text-sm font-medium">Baktığı firmalar</legend>
         <p className="text-xs text-muted-foreground">
-          Hiçbiri seçilmezse avukat bütün firmalarda çıkar. Üst firma seçilince alt firmaları da kapsanır.
+          Hiçbiri seçilmezse avukat bütün firmalarda çıkar.
         </p>
         <div className="max-h-64 overflow-y-auto rounded-lg border border-border p-3">
-          {tree.length === 0 && <p className="text-sm text-muted-foreground">Henüz firma yok.</p>}
-          {tree.map(({ company, children }) => (
-            <div key={company.id}>
-              <label className="flex items-center gap-2 py-1 text-sm">
-                <input
-                  type="checkbox"
-                  checked={selected.has(company.id)}
-                  disabled={busy}
-                  onChange={() => toggle(company.id)}
-                />
-                {company.name}
-              </label>
-              {children.map((child) => (
-                <label key={child.id} className="flex items-center gap-2 py-1 pl-6 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={selected.has(company.id) || selected.has(child.id)}
-                    disabled={busy || selected.has(company.id)}
-                    onChange={() => toggle(child.id)}
-                  />
-                  {child.name}
-                </label>
-              ))}
-            </div>
+          {companies.length === 0 && <p className="text-sm text-muted-foreground">Henüz firma yok.</p>}
+          {companies.map((company) => (
+            <label key={company.id} className="flex items-center gap-2 py-1 text-sm">
+              <input
+                type="checkbox"
+                checked={selected.has(company.id)}
+                disabled={busy}
+                onChange={() => toggle(company.id)}
+              />
+              {company.name}
+            </label>
           ))}
         </div>
       </fieldset>
