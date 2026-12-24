@@ -1,6 +1,6 @@
 import { API_URL, ApiError, apiFetch } from "@/lib/api";
 import { getAccessToken } from "@/lib/auth-storage";
-import { formatPhone } from "@/lib/phone";
+import { formatPhone, isForeignNumber } from "@/lib/phone";
 
 /**
  * Cari Borçlar: DİA bakiye Excel'i ve firmaların borç listesi.
@@ -72,6 +72,8 @@ export type RuleSettings = {
   dailyLimit: number;
   /** Bakiye bu kadar günden eskiyse o grup şirketine mesaj gitmez ("Excel bekleniyor") */
   maxBalanceAge: number;
+  /** Bu tutarın altındaki bakiyeye (kuruş farkı, küçük artık) hiç mesaj gitmez */
+  minBalance: number;
 };
 
 /** Yüklemeler boyunca bakiye: ne zamandan beri ödeme görülmedi */
@@ -783,6 +785,23 @@ export function sendReceivableMedia(firmRef: string, file: File, caption: string
   );
 }
 
+/* ---------- WhatsApp gönderim sayıları (Genel durum kartı) ---------- */
+
+export type MessageStats = {
+  periods: Record<"today" | "week" | "month" | "total", { template: number; manual: number }>;
+  /** Son 30 gün, yalnız bakiye hatırlatmaları */
+  last30: { template: number; delivered: number; read: number; failed: number; phones: number; replied: number };
+  /** Son 14 gün, eskiden yeniye */
+  daily: { day: string; template: number; manual: number; failed: number }[];
+  byUser: { name: string; template: number; manual: number }[];
+  failures: { error: string; count: number }[];
+  dailyLimit: number;
+};
+
+export function fetchMessageStats() {
+  return apiFetch<MessageStats>("/receivables/message-stats");
+}
+
 /* ---------- WhatsApp gelen kutusu ---------- */
 
 export type InboxItem = {
@@ -1032,8 +1051,9 @@ const moneyShort = new Intl.NumberFormat("tr-TR", { style: "currency", currency:
 export const formatMoney = (value: number) => money.format(value);
 export const formatMoneyShort = (value: number) => moneyShort.format(value);
 
-/** 905321234567 -> 0 532 123 45 67 */
+/** 905321234567 -> 0 532 123 45 67 · yabancı 4917612345678 -> +4917612345678 */
 export function formatMobile(value: string) {
+  if (isForeignNumber(value)) return `+${value.replace(/\D/g, "")}`;
   const d = value.startsWith("90") ? value.slice(2) : value;
   return d.length === 10 ? formatPhone(d) : value;
 }

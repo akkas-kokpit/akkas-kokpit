@@ -31,6 +31,7 @@
  *
  * Firma anahtarı (firmRef): ReceivableBalance.firmKey'in "|" öncesi; birimden bağımsız.
  */
+import { foreignPhone, isForeignNumber, showForeign } from "../utils/foreign-phone.js";
 import { AppError } from "../errors/app-error.js";
 import type { CollectionMode, Prisma, ReminderKind, ReplyAction } from "../generated/prisma/client.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -78,6 +79,7 @@ export const firmRefOf = (firmKey: string) => firmKey.split("|")[0];
 
 /** 905301130153 → 0530 113 01 53 */
 export function trMobile(phone: string) {
+  if (isForeignNumber(phone)) return showForeign(phone);
   const d = phone.replace(/\D/g, "").replace(/^90/, "");
   return d.length === 10 ? `0${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}` : phone;
 }
@@ -110,6 +112,8 @@ const badRequest = (message: string, code = "INVALID_INPUT") =>
 
 export type RuleSettings = {
   minAmount: number;
+  /** Bu tutarın altındaki bakiyeye (kuruş farkı, küçük artık) kaç aylık olursa olsun mesaj gitmez */
+  minBalance: number;
   minMonths: number;
   resendDays: number;
   maxUnanswered: number;
@@ -124,18 +128,22 @@ export async function getRuleSettings(db: Db): Promise<RuleSettings> {
   return row
     ? {
         minAmount: Number(row.minAmount),
+        minBalance: Number(row.minBalance),
         minMonths: row.minMonths,
         resendDays: row.resendDays,
         maxUnanswered: row.maxUnanswered,
         dailyLimit: row.dailyLimit,
         maxBalanceAge: row.maxBalanceAge,
       }
-    : { minAmount: 5000, minMonths: 3, resendDays: 15, maxUnanswered: 3, dailyLimit: 250, maxBalanceAge: 14 };
+    : { minAmount: 5000, minBalance: 1000, minMonths: 3, resendDays: 15, maxUnanswered: 3, dailyLimit: 250, maxBalanceAge: 14 };
 }
 
 export async function updateRuleSettings(db: Db, input: RuleSettings, userId: number) {
   if (!Number.isFinite(input.minAmount) || input.minAmount < 0 || input.minAmount > 100_000_000) {
     throw badRequest("En az tutar geçerli değil.");
+  }
+  if (!Number.isFinite(input.minBalance) || input.minBalance < 0 || input.minBalance > input.minAmount) {
+    throw badRequest("Küçük bakiye sınırı 0 ile en az borç tutarı arasında olmalı.");
   }
   if (!Number.isInteger(input.minMonths) || input.minMonths < 1 || input.minMonths > 36) {
     throw badRequest("Ay sayısı 1 ile 36 arasında olmalı.");
@@ -470,6 +478,8 @@ export function unitRuleReason(
 ): string | null {
   const balance = u.balance;
   if (balance <= 0) return null;
+  // Kuruş farkı / küçük artık: kaç aylık olursa olsun mesaj gitmez (karar 24 Aralık)
+  if (balance < settings.minBalance) return null;
   const unpaidMonths = u.oldestUnpaid ? fullMonthsBetween(u.oldestUnpaid, today) : null;
   const monthsText = unpaidMonths !== null && unpaidMonths >= settings.minMonths ? `${unpaidMonths} aydır ödenmiyor` : null;
   if (balance >= settings.minAmount) return [`${money(settings.minAmount)} üzeri`, monthsText].filter(Boolean).join(", ");
@@ -653,6 +663,15 @@ function decideRules(
     const owed = units.filter((u) => u.balance > 0).length;
     if (callMode) return result(firm.mode === "NO_MESSAGE" ? "no_message" : "below", `${modeName} · kurala uymuyor`, firm.modeNote);
     const paidHold = units.some((u) => u.balance > 0 && u.balance < settings.minAmount && recentPayment(u) > 0);
+    // Bütün borcu küçük artık (ör. ₺0,40 kuruş farkı, ₺12): mesaj gitmez
+    const tiny = owed > 0 && units.every((u) => u.balance <= 0 || u.balance < settings.minBalance);
+    if (tiny && !paidHold) {
+      return result(
+        "below",
+        "Küçük bakiye · mesaj gitmez",
+        `Kalan borç ${money(settings.minBalance)} altında (kuruş farkı ya da küçük artık); kaç aylık olursa olsun mesaj gitmez`,
+      );
+    }
     return result(
       "below",
       paidHold ? "Bu ay ödeme geldi · mesaj gitmez" : "Kurala uymuyor",
@@ -1422,7 +1441,7 @@ export function normalizeMobile(text: string): string | null {
 }
 
 const showMobile = (m: string | null) =>
-  m ? `0${m.slice(2, 5)} ${m.slice(5, 8)} ${m.slice(8, 10)} ${m.slice(10)}` : "yok";
+  !m ? "yok" : isForeignNumber(m) ? showForeign(m) : `0${m.slice(2, 5)} ${m.slice(5, 8)} ${m.slice(8, 10)} ${m.slice(10)}`;
 
 /**
  * Cep numarasını Kokpit'ten güncelle. Son yüklemedeki satırlara hemen, sonraki Excel
@@ -1430,8 +1449,11 @@ const showMobile = (m: string | null) =>
  * numaraya dönülür. Numara değişince "İletilemedi" kendiliğinden kalkar (yeni numara denenir).
  */
 export async function updateFirmMobile(prisma: Db, input: { firmRef: string; mobile: string | null }, userId: number) {
-  const mobile = input.mobile === null ? null : normalizeMobile(input.mobile);
-  if (input.mobile !== null && !mobile) throw badRequest("Geçerli bir cep numarası girin (ör. 0532 123 45 67).");
+  // Türkiye cep numarası (+90 kendiliğinden) ya da ülke koduyla yazılmış yabancı numara
+  const mobile = input.mobile === null ? null : (foreignPhone(input.mobile) ?? normalizeMobile(input.mobile));
+  if (input.mobile !== null && !mobile) {
+    throw badRequest("Geçerli bir cep numarası girin (ör. 0532 123 45 67). Yabancı numarayı ülke koduyla yazın (ör. +49 176 1234 5678).");
+  }
   await applyMobileOverride(prisma, input.firmRef, mobile, userId);
   return getFirmDetail(prisma, input.firmRef);
 }
@@ -1961,5 +1983,143 @@ export async function inboxStamp(db: Db, allowed: Set<string> | null) {
     reply: lastReply?.id ?? 0,
     work: `${pending}:${t(replyAgg._max.handledAt)}:${seen._max.id ?? 0}`,
     chat: `${msg._max.id ?? 0}:${t(msg._max.deliveredAt)}:${t(msg._max.readAt)}:${t(msg._max.failedAt)}`,
+  };
+}
+
+/* =================================================================
+ * WhatsApp gönderim sayıları (Genel durum kartı): bugün / bu hafta / bu ay / toplam,
+ * son 30 günde iletilme, okunma ve cevap oranı, gün gün döküm, kim gönderdi, hata nedenleri.
+ * Türkiye saati (UTC+3, yaz saati yok) ile gün sınırları.
+ * ================================================================= */
+
+const TR_OFFSET_MS = 3 * 3_600_000;
+/** Türkiye saatine göre günün başlangıcı (UTC Date) */
+function trDayStart(d: Date) {
+  const t = new Date(d.getTime() + TR_OFFSET_MS);
+  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()) - TR_OFFSET_MS);
+}
+const trDayKey = (d: Date) => new Date(d.getTime() + TR_OFFSET_MS).toISOString().slice(0, 10);
+
+export type MessageStats = {
+  periods: Record<"today" | "week" | "month" | "total", { template: number; manual: number }>;
+  /** Son 30 gün, yalnız bakiye hatırlatmaları (şablon) */
+  last30: { template: number; delivered: number; read: number; failed: number; phones: number; replied: number };
+  /** Son 14 gün, eskiden yeniye */
+  daily: { day: string; template: number; manual: number; failed: number }[];
+  /** Son 30 gün, kim gönderdi (toplu gönderimi başlatan ya da cevabı yazan) */
+  byUser: { name: string; template: number; manual: number }[];
+  /** Son 30 gün, iletilemeyen mesajların nedenleri */
+  failures: { error: string; count: number }[];
+  /** Günlük sınır (Kural) */
+  dailyLimit: number;
+};
+
+export async function messageStats(db: Db, allowed: Set<string> | null): Promise<MessageStats> {
+  const scope = allowed ? { firm: { firmRef: { in: [...allowed] } } } : {};
+  const now = new Date();
+  const today = trDayStart(now);
+  const trNow = new Date(now.getTime() + TR_OFFSET_MS);
+  const week = new Date(today.getTime() - ((trNow.getUTCDay() + 6) % 7) * 86_400_000); // pazartesi
+  const month = new Date(Date.UTC(trNow.getUTCFullYear(), trNow.getUTCMonth(), 1) - TR_OFFSET_MS);
+  const since30 = new Date(today.getTime() - 29 * 86_400_000);
+  const since14 = new Date(today.getTime() - 13 * 86_400_000);
+
+  const count = (manual: boolean, from?: Date) =>
+    db.receivableMessage.count({ where: { ...scope, manual, ...(from ? { sentAt: { gte: from } } : {}) } });
+  const [tT, tM, wT, wM, mT, mM, aT, aM, recent, rules] = await Promise.all([
+    count(false, today),
+    count(true, today),
+    count(false, week),
+    count(true, week),
+    count(false, month),
+    count(true, month),
+    count(false),
+    count(true),
+    db.receivableMessage.findMany({
+      where: { ...scope, sentAt: { gte: since30 } },
+      select: {
+        phone: true,
+        manual: true,
+        status: true,
+        error: true,
+        sentAt: true,
+        sentBy: { select: { firstName: true, lastName: true } },
+      },
+    }),
+    getRuleSettings(db),
+  ]);
+
+  // Cevap oranı: hatırlatma gönderilen numaralardan kaçı sonraki 7 gün içinde yazdı (tepki hariç)
+  const templates = recent.filter((m) => !m.manual);
+  const firstSent = new Map<string, Date>();
+  for (const m of templates) {
+    const prev = firstSent.get(m.phone);
+    if (!prev || m.sentAt < prev) firstSent.set(m.phone, m.sentAt);
+  }
+  const replies = firstSent.size
+    ? await db.receivableReply.findMany({
+        where: {
+          phone: { in: [...firstSent.keys()] },
+          receivedAt: { gte: since30 },
+          OR: [{ mediaType: null }, { mediaType: { not: "reaction" } }],
+        },
+        select: { phone: true, receivedAt: true },
+      })
+    : [];
+  const repliedPhones = new Set(
+    replies
+      .filter((r) => {
+        const sent = firstSent.get(r.phone);
+        return sent && r.receivedAt >= sent && r.receivedAt.getTime() - sent.getTime() <= 7 * 86_400_000;
+      })
+      .map((r) => r.phone),
+  );
+
+  const daily = new Map<string, { template: number; manual: number; failed: number }>();
+  for (let i = 0; i < 14; i++) daily.set(trDayKey(new Date(since14.getTime() + i * 86_400_000)), { template: 0, manual: 0, failed: 0 });
+  const users = new Map<string, { template: number; manual: number }>();
+  const errors = new Map<string, number>();
+  for (const m of recent) {
+    const d = daily.get(trDayKey(m.sentAt));
+    if (d) {
+      if (m.manual) d.manual++;
+      else d.template++;
+      if (m.status === "FAILED") d.failed++;
+    }
+    const name = userName(m.sentBy) ?? (m.manual ? "Kapso panelinden" : "Otomatik");
+    const u = users.get(name) ?? { template: 0, manual: 0 };
+    if (m.manual) u.manual++;
+    else u.template++;
+    users.set(name, u);
+    if (m.status === "FAILED") {
+      const e = (m.error ?? "Neden bildirilmedi").slice(0, 160);
+      errors.set(e, (errors.get(e) ?? 0) + 1);
+    }
+  }
+
+  return {
+    periods: {
+      today: { template: tT, manual: tM },
+      week: { template: wT, manual: wM },
+      month: { template: mT, manual: mM },
+      total: { template: aT, manual: aM },
+    },
+    last30: {
+      template: templates.length,
+      delivered: templates.filter((m) => m.status === "DELIVERED" || m.status === "READ").length,
+      read: templates.filter((m) => m.status === "READ").length,
+      failed: templates.filter((m) => m.status === "FAILED").length,
+      phones: firstSent.size,
+      replied: repliedPhones.size,
+    },
+    daily: [...daily].map(([day, v]) => ({ day, ...v })),
+    byUser: [...users]
+      .map(([name, v]) => ({ name, ...v }))
+      .sort((a, b) => b.template + b.manual - (a.template + a.manual)),
+    failures: [...errors]
+      .map(([error, n]) => ({ error, count: n }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5),
+    dailyLimit: rules.dailyLimit,
   };
 }
