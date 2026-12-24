@@ -837,6 +837,8 @@ export type InboxItem = {
   lastOut: { status: string; at: string; by: string | null } | null;
   /** Son giden mesajdan sonra müşteri yazmadı */
   noReplyAfterOut: boolean;
+  /** Müşterinin WhatsApp araması açılamadı, henüz geri aranmadı (kaydın anı) */
+  callback: string | null;
   /** İşlenmemiş cevap sayısı */
   pending: number;
   /** Bekleyen cevabı kimse açmadı */

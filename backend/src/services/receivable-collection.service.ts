@@ -2076,6 +2076,8 @@ export type InboxItem = {
   lastOut: { status: string; at: string; by: string | null } | null;
   /** Son giden mesajdan sonra müşteri yazmadı (giden mesaj varsa) */
   noReplyAfterOut: boolean;
+  /** Müşterinin WhatsApp araması açılamadı, geri aranmadı: kaydın anı (ISO) */
+  callback: string | null;
   /** İşlenmemiş cevap sayısı */
   pending: number;
   /** Bekleyen cevabı kimse açmadı */
@@ -2092,7 +2094,7 @@ export type InboxItem = {
 export async function inboxConversations(db: Db, allowed: Set<string> | null): Promise<InboxItem[]> {
   const since = new Date(Date.now() - INBOX_DAYS * 86_400_000);
   const scope = allowed ? { firm: { firmRef: { in: [...allowed] } } } : {};
-  const [replies, outs] = await Promise.all([
+  const [replies, outs, calls] = await Promise.all([
     db.receivableReply.findMany({
       where: { firmId: { not: null }, receivedAt: { gte: since }, ...scope },
       orderBy: { receivedAt: "desc" },
@@ -2129,7 +2131,21 @@ export async function inboxConversations(db: Db, allowed: Set<string> | null): P
         firm: { select: { firmRef: true, title: true } },
       },
     }),
+    // Firma başına son arama kaydı: "açılamadı" ise geri aranacak
+    db.receivableFirmLog.findMany({
+      where: {
+        createdAt: { gte: since },
+        OR: [{ text: { startsWith: CALL_LOG_PREFIX } }, { text: { startsWith: INCOMING_CALL_PREFIX } }],
+        ...scope,
+      },
+      orderBy: [{ firmId: "asc" }, { createdAt: "desc" }],
+      distinct: ["firmId"],
+      select: { firmId: true, text: true, createdAt: true },
+    }),
   ]);
+  const callbackByFirm = new Map(
+    calls.filter((l) => l.text.startsWith(MISSED_CALL_LOG)).map((l) => [l.firmId, l.createdAt.toISOString()]),
+  );
   const byFirm = new Map<number, typeof replies>();
   for (const r of replies) {
     if (!r.firm) continue;
@@ -2162,6 +2178,7 @@ export async function inboxConversations(db: Db, allowed: Set<string> | null): P
       replied: !!lastIn,
       lastOut: out ? { status: out.status, at: out.sentAt.toISOString(), by: userName(out.sentBy) } : null,
       noReplyAfterOut: outNewer,
+      callback: callbackByFirm.get(firmId) ?? null,
       pending: pending.length,
       unseen: pending.some((r) => r.seen.length === 0),
       seenBy: (pending[0]?.seen ?? []).map((x) => ({ name: userName(x.user) ?? "", at: x.seenAt.toISOString() })),

@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, BellOff, Check, CheckCheck, MessageCircle, Search } from "lucide-react";
+import { Bell, BellOff, Check, CheckCheck, MessageCircle, PhoneMissed, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { fetchReceivableInbox, type InboxItem } from "@/lib/receivables";
@@ -17,12 +17,18 @@ import { normalize, type DisplayRow } from "./rows";
  * Süzgeçler: cevap verenler (varsayılan), tüm gönderilenler, okudu cevap yok, okumadı, iletilemedi.
  */
 
-type Filter = "replied" | "pending" | "unseen" | "sent" | "read" | "unread" | "failed";
+type Filter = "replied" | "pending" | "unseen" | "callback" | "sent" | "read" | "unread" | "failed";
 
 const FILTERS: { key: Filter; label: string; title: string; test: (i: InboxItem) => boolean }[] = [
   { key: "replied", label: "Cevap verenler", title: "Son 60 günde WhatsApp'tan yazan firmalar", test: (i) => i.replied },
   { key: "pending", label: "İşlenmemiş", title: "Cevabı henüz \"İşlendi\" yapılmamış sohbetler", test: (i) => i.pending > 0 },
   { key: "unseen", label: "Görülmedi", title: "Bekleyen cevabını kimsenin açmadığı sohbetler", test: (i) => i.unseen },
+  {
+    key: "callback",
+    label: "Geri aranacak",
+    title: "WhatsApp'tan aradı, açılamadı: geri arayıp sonucu girin",
+    test: (i) => !!i.callback,
+  },
   { key: "sent", label: "Tüm gönderilenler", title: "Son 60 günde mesaj gönderilen bütün firmalar", test: (i) => !!i.lastOut },
   {
     key: "read",
@@ -113,7 +119,8 @@ export function InboxView({
     const q = normalize(query.trim());
     // Numara: "0532 123", "532123", "90532…" hepsi bulunur (boşluksuz, baştaki 0 / 90 olmadan da)
     const qDigits = query.replace(/\D/g, "").replace(/^(90|0)/, "");
-    const test = FILTERS.find((f) => f.key === filter)!.test;
+    // Arama yazılınca seçili süzgece bakılmaz: firma / numara bütün listede aranır
+    const test = q ? () => true : FILTERS.find((f) => f.key === filter)!.test;
     return (items ?? []).filter((i) => {
       if (!test(i)) return false;
       if (!q) return true;
@@ -171,11 +178,17 @@ export function InboxView({
                 key={f.key}
                 type="button"
                 title={f.title}
-                aria-pressed={filter === f.key}
-                onClick={() => setFilter(f.key)}
+                aria-pressed={filter === f.key && !query.trim()}
+                onClick={() => {
+                  setFilter(f.key);
+                  setQuery("");
+                }}
                 className={cn(
                   "rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors",
-                  filter === f.key ? "bg-emerald-100 text-emerald-900" : "bg-background text-muted-foreground hover:text-foreground",
+                  filter === f.key && !query.trim()
+                    ? "bg-emerald-100 text-emerald-900"
+                    : "bg-background text-muted-foreground hover:text-foreground",
+                  f.key === "callback" && counts.callback > 0 && "text-red-700",
                 )}
               >
                 {f.label}
@@ -185,6 +198,11 @@ export function InboxView({
           </div>
         </div>
 
+        {query.trim() && (
+          <p className="border-b border-border bg-amber-50/60 px-3 py-1 text-[11px] text-amber-900">
+            Bütün listede aranıyor (süzgeç yok sayılır) · {shown.length} sonuç
+          </p>
+        )}
         <ul className="min-h-0 flex-1 overflow-y-auto">
           {!items && !error && <li className="p-4 text-xs text-muted-foreground">Yükleniyor…</li>}
           {error && <li className="p-4 text-xs text-red-700">{error}</li>}
@@ -225,6 +243,12 @@ export function InboxView({
                   <span className="truncate text-xs font-medium tabular-nums text-foreground/80">
                     {i.phone}
                     {i.windowUntil && <span className="font-normal text-emerald-700"> · cevap yazılabilir</span>}
+                    {i.callback && (
+                      <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-red-50 px-1 font-semibold text-red-700">
+                        <PhoneMissed className="size-3" aria-hidden />
+                        Geri aranacak
+                      </span>
+                    )}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <span className="flex min-w-0 flex-1 items-center gap-1 text-xs text-muted-foreground">

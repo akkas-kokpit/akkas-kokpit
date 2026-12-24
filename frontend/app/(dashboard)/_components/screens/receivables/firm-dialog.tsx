@@ -387,6 +387,7 @@ export function FirmPanel({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
               <DecisionBadge decision={decision} />
               {decision.reason && <span className="text-muted-foreground">{decision.reason}</span>}
+              <LastMessageInfo row={row} label={decision.label} />
             </div>
           </>
         ) : (
@@ -416,6 +417,7 @@ export function FirmPanel({
             <span title={decision.reason ?? undefined}>
               <DecisionBadge decision={decision} />
             </span>
+            <LastMessageInfo row={row} label={decision.label} />
           </div>
         )}
         {firm?.notes?.[0] && (!compact || details) && (
@@ -675,6 +677,23 @@ export function FirmPanel({
         }}
       />
     </div>
+  );
+}
+
+/**
+ * Son giden mesaj: durum etiketi başka bir şey söylerken ("Geri aranacak", "Bekliyor"…) mesajın
+ * gittiği kaybolmasın. Durum zaten "Gönderildi: …" ise tekrar yazılmaz.
+ */
+function LastMessageInfo({ row, label }: { row: ReceivableRow; label: string }) {
+  const m = row.firm.lastMessage;
+  if (!m || label.startsWith("Gönderildi")) return null;
+  return (
+    <span className="text-[11px] text-muted-foreground">
+      Son mesaj: {formatDateTime(m.sentAt)} ·{" "}
+      <span className={cn(m.status === "FAILED" ? "text-red-700" : m.status === "READ" ? "text-sky-700" : undefined)}>
+        {OUTBOUND_LABELS[m.status].toLocaleLowerCase("tr-TR")}
+      </span>
+    </span>
   );
 }
 
