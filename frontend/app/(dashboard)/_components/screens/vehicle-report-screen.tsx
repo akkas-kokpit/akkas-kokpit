@@ -102,9 +102,10 @@ export function VehicleReportScreen() {
     view === "day" ? date === today : weekStart === startOfWeek(today);
 
   return (
-    <div className="flex flex-col gap-4">
+    // Pencereye oturur: üst çubuk (81px) ve sayfa boşluğu (64px) düşülür
+    <div className="flex flex-col gap-4 md:h-[calc(100dvh-145px)] md:min-h-[440px]">
       {/* Başlık, hafta seçimi, Excel */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex shrink-0 flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">
             Araç raporu
@@ -187,7 +188,7 @@ export function VehicleReportScreen() {
       <div
         role="group"
         aria-label="Gün ya da hafta seç"
-        className="relative flex gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1.5"
+        className="relative flex shrink-0 gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1.5"
       >
         <StripButton
           label="Tüm hafta"
@@ -207,7 +208,7 @@ export function VehicleReportScreen() {
       </div>
 
       {/* Arama ve ikonların anlamı */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-3">
         <div className="flex h-10 w-full max-w-md items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring">
           <Search className="size-4 text-subtle" aria-hidden />
           <label htmlFor="vehicle-report-search" className="sr-only">

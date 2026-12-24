@@ -1,14 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ChevronDown,
-  Loader2,
-  MessageSquarePlus,
-  Trash2,
-  UserPlus,
-  X,
-} from "lucide-react";
+import { Loader2, MessageSquarePlus, Trash2, UserPlus, X } from "lucide-react";
 
 import { Th } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
@@ -34,6 +27,7 @@ import {
   ActivityList,
   CancellationsTable,
   ErrorNote,
+  ReportPanel,
 } from "./car-reports/report-parts";
 import { OwnTransportBadge } from "./car-reports/own-transport-badge";
 
@@ -271,14 +265,14 @@ export function DailyReportView({
     () =>
       report
         ? [...report.unusedVehicles].sort((a, b) =>
-          a.plate.localeCompare(b.plate, "tr"),
-        )
+            a.plate.localeCompare(b.plate, "tr"),
+          )
         : [],
     [report],
   );
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-h-0 flex-col gap-4 md:flex-1">
       {error && <ErrorNote message={error} />}
 
       {noteEditor && (
@@ -303,7 +297,8 @@ export function DailyReportView({
                   Yeni not
                 </h2>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {noteEditor.personName} · {noteEditor.plate} · {formatDayLong(noteEditor.reportDate)}
+                  {noteEditor.personName} · {noteEditor.plate} ·{" "}
+                  {formatDayLong(noteEditor.reportDate)}
                 </p>
               </div>
               <button
@@ -326,7 +321,10 @@ export function DailyReportView({
                 </p>
               </div>
             ) : null}
-            <label htmlFor="daily-manager-note" className="mb-2 block text-sm font-medium">
+            <label
+              htmlFor="daily-manager-note"
+              className="mb-2 block text-sm font-medium"
+            >
               Yeni not
             </label>
             <p className="-mt-1 mb-2 text-xs text-muted-foreground">
@@ -354,7 +352,10 @@ export function DailyReportView({
               {noteEditor.value.length}/500
             </p>
             {noteError && (
-              <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
+              <p
+                role="alert"
+                className="mt-2 text-sm text-red-600 dark:text-red-400"
+              >
                 {noteError}
               </p>
             )}
@@ -407,32 +408,37 @@ export function DailyReportView({
           aria-busy={isLoading}
           className={cn(
             // @container: kart/tablo seçimi pencereye değil, alanın gerçek genişliğine göre
-            "@container flex flex-col gap-3 transition-opacity",
+            "@container flex min-h-0 flex-col gap-3 transition-opacity md:flex-1",
             isLoading && "opacity-60",
           )}
         >
-          {/* Kişiler: dar alanda kart listesi (telefon, tablet) */}
-          <ul className="divide-y divide-secondary overflow-hidden rounded-xl border border-border bg-card @3xl:hidden">
-            {people.length === 0 ? (
-              <li className="px-4 py-10 text-center text-[13px] text-muted-foreground">
-                {emptyText}
-              </li>
-            ) : (
-              people.map((person) => (
-                <PersonCard
-                  key={person.id}
-                  person={person}
-                  date={report.date}
-                  canEdit={!isLoading && report.date === date && date >= todayInIstanbul()}
-                  onEditNote={editNote}
-                />
-              ))
-            )}
-          </ul>
+          {/* Yalnız bu kutu kayar; başlık yerinde kalır, sayfa kaymaz */}
+          <div className="relative min-h-0 rounded-xl border border-border bg-card max-md:overflow-hidden md:overflow-auto">
+            {/* Kişiler: dar alanda kart listesi (telefon, tablet) */}
+            <ul className="divide-y divide-secondary @3xl:hidden">
+              {people.length === 0 ? (
+                <li className="px-4 py-10 text-center text-[13px] text-muted-foreground">
+                  {emptyText}
+                </li>
+              ) : (
+                people.map((person) => (
+                  <PersonCard
+                    key={person.id}
+                    person={person}
+                    date={report.date}
+                    canEdit={
+                      !isLoading &&
+                      report.date === date &&
+                      date >= todayInIstanbul()
+                    }
+                    onEditNote={editNote}
+                  />
+                ))
+              )}
+            </ul>
 
-          {/* Kişiler: geniş alanda tablo */}
-          <div className="hidden overflow-hidden rounded-xl border border-border bg-card @3xl:block">
-            <div className="max-h-[max(360px,calc(100dvh-345px))] overflow-auto">
+            {/* Kişiler: geniş alanda tablo */}
+            <div className="hidden @3xl:block">
               <table className="w-full min-w-[900px] table-fixed border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
@@ -459,7 +465,11 @@ export function DailyReportView({
                         key={person.id}
                         person={person}
                         date={report.date}
-                        canEdit={!isLoading && report.date === date && date >= todayInIstanbul()}
+                        canEdit={
+                          !isLoading &&
+                          report.date === date &&
+                          date >= todayInIstanbul()
+                        }
                         onEditNote={editNote}
                       />
                     ))
@@ -469,42 +479,30 @@ export function DailyReportView({
             </div>
           </div>
 
-          {/* Boştaki araçlar: tek satırda plakalar */}
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-1.5">
-            <span className="mr-1 text-sm font-medium">
-              Boştaki araçlar
-              {idleVehicles.length > 0 && (
-                <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">
-                  {idleVehicles.length}
-                </span>
-              )}
-            </span>
-            {idleVehicles.length === 0 ? (
-              <span className="text-sm text-muted-foreground">
-                Boşta kalan araç yok
-              </span>
-            ) : (
-              idleVehicles.map((vehicle) => (
-                <span key={vehicle.id} title={vehicle.brandModel}>
-                  <PlateBadge plate={vehicle.plate} className="opacity-70" />
-                </span>
-              ))
-            )}
-          </div>
-
           {/* İkincil bilgiler: kapalı gelir, istenirse açılır */}
-          <Collapsible
-            title="İptal edilen atamalar"
-            count={report.totals.cancellations}
-          >
-            <CancellationsTable items={report.cancellations} />
-          </Collapsible>
-          <Collapsible
-            title="Gün içindeki işlemler"
-            count={report.totals.changes}
-          >
-            <ActivityList items={report.activity} />
-          </Collapsible>
+          <div className="grid shrink-0 gap-2 md:grid-cols-3">
+            <ReportPanel title="Boştaki araçlar" count={idleVehicles.length}>
+              <div className="flex flex-wrap gap-1.5">
+                {idleVehicles.map((vehicle) => (
+                  <span key={vehicle.id} title={vehicle.brandModel}>
+                    <PlateBadge plate={vehicle.plate} className="opacity-70" />
+                  </span>
+                ))}
+              </div>
+            </ReportPanel>
+            <ReportPanel
+              title="İptal edilen atamalar"
+              count={report.totals.cancellations}
+            >
+              <CancellationsTable items={report.cancellations} />
+            </ReportPanel>
+            <ReportPanel
+              title="Gün içindeki işlemler"
+              count={report.totals.changes}
+            >
+              <ActivityList items={report.activity} />
+            </ReportPanel>
+          </div>
         </div>
       )}
     </div>
@@ -636,9 +634,7 @@ function PersonRows({
               <OwnTransportBadge item={item} />
             </td>
             <td className="px-3 py-0.5" />
-            <td className="px-3 py-0.5 leading-snug">
-              {item.description}
-            </td>
+            <td className="px-3 py-0.5 leading-snug">{item.description}</td>
             <td className="px-3 py-0.5" />
           </tr>
         );
@@ -770,43 +766,5 @@ function PersonCard({
         ))}
       </ul>
     </li>
-  );
-}
-
-function Collapsible({
-  title,
-  count,
-  children,
-}: {
-  title: string;
-  count: number;
-  children: React.ReactNode;
-}) {
-  // Haftalık rapordaki gibi küçük: ikincil bilgi, dikkat çekmesin
-  if (count === 0) {
-    return (
-      <div className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
-        {title}
-        <span className="text-[11px]">Yok</span>
-      </div>
-    );
-  }
-
-  return (
-    <details className="group rounded-lg border border-border bg-card">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-1 text-xs font-medium [&::-webkit-details-marker]:hidden">
-        {title}
-        <span className="flex items-center gap-1.5 text-muted-foreground">
-          <span className="rounded-full bg-secondary px-1.5 text-[11px] leading-4 tabular-nums">
-            {count}
-          </span>
-          <ChevronDown
-            className="size-3.5 transition-transform group-open:rotate-180"
-            aria-hidden
-          />
-        </span>
-      </summary>
-      <div className="border-t border-border p-2">{children}</div>
-    </details>
   );
 }

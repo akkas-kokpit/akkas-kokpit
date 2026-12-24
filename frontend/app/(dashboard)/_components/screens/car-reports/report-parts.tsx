@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { CircleAlert, Download, UserPlus } from "lucide-react";
+import { ChevronDown, CircleAlert, Download, UserPlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { END_REASON_LABELS, formatShort, fullName } from "@/lib/assignments";
@@ -112,6 +112,51 @@ export function ExportButton({
       </Button>
       {error && <span className="text-xs text-warning">{error}</span>}
     </div>
+  );
+}
+
+/* ---------- Tablonun altındaki kapalı paneller ---------- */
+
+/**
+ * İkincil bilgi: kapalı gelir, yan yana dizilir. Açılınca satırı kaplar ve
+ * uzunsa kendi içinde kayar; sayfa uzamaz.
+ */
+export function ReportPanel({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+}) {
+  if (count === 0) {
+    return (
+      <div className="flex items-center justify-between self-start rounded-lg border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
+        {title}
+        <span className="text-[11px]">Yok</span>
+      </div>
+    );
+  }
+
+  return (
+    <details className="group self-start rounded-lg border border-border bg-card open:col-span-full">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-1 text-xs font-medium [&::-webkit-details-marker]:hidden">
+        {title}
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <span className="rounded-full bg-secondary px-1.5 text-[11px] leading-4 tabular-nums">
+            {count}
+          </span>
+          <ChevronDown
+            className="size-3.5 transition-transform group-open:rotate-180"
+            aria-hidden
+          />
+        </span>
+      </summary>
+      <div className="relative border-t border-border p-2 md:max-h-40 md:overflow-auto">
+        {children}
+      </div>
+    </details>
   );
 }
 
