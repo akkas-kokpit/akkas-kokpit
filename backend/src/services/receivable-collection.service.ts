@@ -905,9 +905,12 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
     select: { firmId: true },
   });
   const acted = new Set(actedRows.map((r) => r.firmId));
-  // Arka arkaya "ulaşılamadı" aramaları (ulaşılan arama ya da WhatsApp cevabı sayacı sıfırlar)
+  // Arka arkaya "ulaşılamadı" aramaları (ulaşılan arama, müşterinin WhatsApp'tan araması ya da WhatsApp cevabı sayacı sıfırlar)
   const callLogs = await db.receivableFirmLog.findMany({
-    where: { firm: { firmRef: { in: firmRefs } }, text: { startsWith: CALL_LOG_PREFIX } },
+    where: {
+      firm: { firmRef: { in: firmRefs } },
+      OR: [{ text: { startsWith: CALL_LOG_PREFIX } }, { text: { startsWith: INCOMING_CALL_PREFIX } }],
+    },
     orderBy: { createdAt: "desc" },
     select: { firmId: true, text: true, createdAt: true },
   });
@@ -1766,6 +1769,8 @@ export type CallOutcome = "unreachable" | "paid_claim" | "talked" | "seen";
 
 /** Arama sonucu firma geçmişine bu metinlerle yazılır ("N kez ulaşılamadı" sayacı buradan) */
 const CALL_LOG_PREFIX = "Arandı: ";
+/** Müşteri WhatsApp'tan aradı (numara telefondaki WhatsApp Business'ta da açık; arama Kokpit'e gelmez, elle yazılır) */
+const INCOMING_CALL_PREFIX = "WhatsApp'tan aradı: ";
 const SEEN_REASON = "Bakiye uyarısı görüldü";
 const UNREACHABLE_LOG = "Arandı: ulaşılamadı";
 
@@ -1847,9 +1852,13 @@ export async function resolveMissing(
 
 export async function recordCallOutcome(
   prisma: Db,
-  input: { firmRef: string; outcome: CallOutcome; note?: string | null },
+  input: { firmRef: string; outcome: CallOutcome; note?: string | null; incoming?: boolean },
   userId: number,
 ) {
+  // Müşteri WhatsApp'tan aradı: yalnız "konuşuldu" / "ödedim dedi" (açılan arama)
+  if (input.incoming && input.outcome !== "talked" && input.outcome !== "paid_claim") {
+    throw badRequest("Gelen arama için sonuç: konuşuldu ya da ödedim dedi.");
+  }
   const today = todayInIstanbul();
   const { resendDays } = await getRuleSettings(prisma);
   const plan: Record<CallOutcome, { days: number; text: string; reason: string }> = {
@@ -1858,8 +1867,15 @@ export async function recordCallOutcome(
     paid_claim: { days: 7, text: "Arandı: ödediğini söyledi", reason: "Ödediğini söyledi; Excel'de kontrol edilecek" },
     talked: { days: 7, text: "Arandı: konuşuldu", reason: "Konuşuldu" },
   };
-  const p = plan[input.outcome];
-  if (!p) throw badRequest("Sonuç geçersiz.");
+  const base = plan[input.outcome];
+  if (!base) throw badRequest("Sonuç geçersiz.");
+  const p = input.incoming
+    ? {
+        ...base,
+        text: base.text.replace(CALL_LOG_PREFIX, INCOMING_CALL_PREFIX),
+        reason: `WhatsApp'tan aradı; ${base.reason.charAt(0).toLocaleLowerCase("tr-TR")}${base.reason.slice(1)}`,
+      }
+    : base;
   const note = input.note?.trim().slice(0, 500) || null;
   const { title } = await currentFirmBalance(prisma, input.firmRef);
   const firm = await ensureFirm(prisma, input.firmRef, title ?? input.firmRef);
@@ -1997,6 +2013,12 @@ export type InboxItem = {
   phone: string;
   /** Son hareket: gelen cevap ya da bizden giden (şablon / elle yazılan / dosya) */
   last: { dir: "in" | "out"; text: string; at: string; status: string | null };
+  /** Son 60 günde müşteri yazdı mı */
+  replied: boolean;
+  /** Bizden giden son mesaj (yoksa boş): durumu, zamanı, gönderen */
+  lastOut: { status: string; at: string; by: string | null } | null;
+  /** Son giden mesajdan sonra müşteri yazmadı (giden mesaj varsa) */
+  noReplyAfterOut: boolean;
   /** İşlenmemiş cevap sayısı */
   pending: number;
   /** Bekleyen cevabı kimse açmadı */
@@ -2006,44 +2028,64 @@ export type InboxItem = {
   windowUntil: string | null;
 };
 
+/**
+ * WhatsApp sekmesi: son 60 günde mesaj giden ya da cevap yazan bütün firmalar (son hareket üstte).
+ * Ekran süzgeçleri: cevap verenler, tüm gönderilenler, okudu cevap yok, okumadı, iletilemedi.
+ */
 export async function inboxConversations(db: Db, allowed: Set<string> | null): Promise<InboxItem[]> {
   const since = new Date(Date.now() - INBOX_DAYS * 86_400_000);
-  const replies = await db.receivableReply.findMany({
-    where: { firmId: { not: null }, receivedAt: { gte: since } },
-    orderBy: { receivedAt: "desc" },
-    select: {
-      firmId: true,
-      phone: true,
-      text: true,
-      buttonText: true,
-      mediaType: true,
-      receivedAt: true,
-      handledAt: true,
-      firm: { select: { firmRef: true, title: true } },
-      seen: {
-        orderBy: { seenAt: "asc" },
-        select: { seenAt: true, user: { select: { firstName: true, lastName: true } } },
+  const scope = allowed ? { firm: { firmRef: { in: [...allowed] } } } : {};
+  const [replies, outs] = await Promise.all([
+    db.receivableReply.findMany({
+      where: { firmId: { not: null }, receivedAt: { gte: since }, ...scope },
+      orderBy: { receivedAt: "desc" },
+      select: {
+        firmId: true,
+        phone: true,
+        text: true,
+        buttonText: true,
+        mediaType: true,
+        receivedAt: true,
+        handledAt: true,
+        firm: { select: { firmRef: true, title: true } },
+        seen: {
+          orderBy: { seenAt: "asc" },
+          select: { seenAt: true, user: { select: { firstName: true, lastName: true } } },
+        },
       },
-    },
-  });
+    }),
+    // Firma başına son giden mesaj (son 60 gün)
+    db.receivableMessage.findMany({
+      where: { sentAt: { gte: since }, ...scope },
+      orderBy: [{ firmId: "asc" }, { sentAt: "desc" }],
+      distinct: ["firmId"],
+      select: {
+        firmId: true,
+        phone: true,
+        manual: true,
+        text: true,
+        mediaType: true,
+        mediaName: true,
+        sentAt: true,
+        status: true,
+        sentBy: { select: { firstName: true, lastName: true } },
+        firm: { select: { firmRef: true, title: true } },
+      },
+    }),
+  ]);
   const byFirm = new Map<number, typeof replies>();
   for (const r of replies) {
-    if (!r.firm || (allowed && !allowed.has(r.firm.firmRef))) continue;
+    if (!r.firm) continue;
     byFirm.set(r.firmId!, [...(byFirm.get(r.firmId!) ?? []), r]);
   }
-  if (!byFirm.size) return [];
-  const outs = await db.receivableMessage.findMany({
-    where: { firmId: { in: [...byFirm.keys()] } },
-    orderBy: [{ firmId: "asc" }, { sentAt: "desc" }],
-    distinct: ["firmId"],
-    select: { firmId: true, manual: true, text: true, mediaType: true, mediaName: true, sentAt: true, status: true },
-  });
   const outByFirm = new Map(outs.map((m) => [m.firmId, m]));
   const items: InboxItem[] = [];
-  for (const [firmId, list] of byFirm) {
+  for (const firmId of new Set([...byFirm.keys(), ...outByFirm.keys()])) {
+    const list = byFirm.get(firmId) ?? [];
     const lastIn = list[0];
     const pending = list.filter((r) => !r.handledAt);
     const out = outByFirm.get(firmId);
+    const firm = lastIn?.firm ?? out!.firm;
     const outText = out
       ? out.manual
         ? out.mediaType
@@ -2051,22 +2093,25 @@ export async function inboxConversations(db: Db, allowed: Set<string> | null): P
           : (out.text ?? "")
         : "Bakiye hatırlatma şablonu"
       : "";
-    const outNewer = !!out && out.sentAt > lastIn.receivedAt;
-    const windowEnd = lastIn.receivedAt.getTime() + 24 * 3_600_000;
+    const outNewer = !!out && (!lastIn || out.sentAt > lastIn.receivedAt);
+    const windowEnd = lastIn ? lastIn.receivedAt.getTime() + 24 * 3_600_000 : 0;
     items.push({
-      firmRef: lastIn.firm!.firmRef,
-      title: lastIn.firm!.title,
-      phone: trMobile(lastIn.phone),
+      firmRef: firm.firmRef,
+      title: firm.title,
+      phone: trMobile(lastIn?.phone ?? out!.phone),
       last: outNewer
         ? { dir: "out", text: outText, at: out!.sentAt.toISOString(), status: out!.status }
-        : { dir: "in", text: replySummary(lastIn) ?? "", at: lastIn.receivedAt.toISOString(), status: null },
+        : { dir: "in", text: replySummary(lastIn!) ?? "", at: lastIn!.receivedAt.toISOString(), status: null },
+      replied: !!lastIn,
+      lastOut: out ? { status: out.status, at: out.sentAt.toISOString(), by: userName(out.sentBy) } : null,
+      noReplyAfterOut: outNewer,
       pending: pending.length,
       unseen: pending.some((r) => r.seen.length === 0),
       seenBy: (pending[0]?.seen ?? []).map((x) => ({ name: userName(x.user) ?? "", at: x.seenAt.toISOString() })),
       windowUntil: windowEnd > Date.now() ? new Date(windowEnd).toISOString() : null,
     });
   }
-  return items.sort((a, b) => b.last.at.localeCompare(a.last.at)).slice(0, 300);
+  return items.sort((a, b) => b.last.at.localeCompare(a.last.at)).slice(0, 3000);
 }
 
 /**

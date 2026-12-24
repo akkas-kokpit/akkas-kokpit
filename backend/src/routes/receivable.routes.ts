@@ -111,7 +111,8 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   GET  /api/receivables/messages/jobs/current · POST /messages/jobs/:id/stop
  *   GET  /api/receivables/replies/pending-count -> menü/bildirim: bekleyen WhatsApp cevabı (numara) sayısı
  *   GET  /api/receivables/replies/pending       -> bildirimler: bekleyen cevaplar (numara başına en son)
- *   POST /api/receivables/firm/outcome { firmRef, outcome, note } -> arama sonucu (iş sırası)
+ *   POST /api/receivables/firm/outcome { firmRef, outcome, note, incoming? } -> arama sonucu (iş sırası);
+ *        incoming: müşteri WhatsApp'tan aradı (konuşuldu / ödedim dedi)
  *   POST /api/receivables/firm/missing { firmRef, action: confirm|close, units? } -> son yüklemede
  *        olmayan bakiye: "borç devam ediyor" ya da "ödedi" (bakiye 0; firma silinmez)
  * Atamalar ("receivables:view-all"; yoksa kişi yalnız kendisine atanan firmaları görür):
@@ -1102,13 +1103,15 @@ receivableRouter.post("/firm/outcome", requirePermission("receivables:send"), as
       throw new AppError("Sonuç geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
     }
     const note = typeof req.body?.note === "string" ? req.body.note : null;
+    // Müşteri WhatsApp'tan aradı (arama telefondaki WhatsApp Business'a gelir, burada elle yazılır)
+    const incoming = req.body?.incoming === true;
     const firmRef = firmRefParam(req.body?.firmRef);
     await checkFirm(req, firmRef);
-    const firm = await recordCallOutcome(prisma, { firmRef, outcome, note }, req.user!.id);
+    const firm = await recordCallOutcome(prisma, { firmRef, outcome, note, incoming }, req.user!.id);
     await auditReceivable(
       req,
       AuditAction.UPDATE,
-      `Görüşme sonucu girildi: ${(await firmForAudit(firmRef))?.title ?? firmRef} — ${OUTCOME_LABELS[outcome]}${note ? " (not yazıldı)" : ""}`,
+      `${incoming ? "WhatsApp'tan aradı" : "Görüşme sonucu girildi"}: ${(await firmForAudit(firmRef))?.title ?? firmRef} — ${OUTCOME_LABELS[outcome]}${note ? " (not yazıldı)" : ""}`,
       firmRef,
     );
     res.status(200).json({ firm: firmFor(req, firm) });
