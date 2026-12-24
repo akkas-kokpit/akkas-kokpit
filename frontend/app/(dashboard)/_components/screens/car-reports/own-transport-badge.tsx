@@ -29,7 +29,8 @@ function TransportIcon({ mode }: { mode: OwnTransportItem["mode"] }) {
     <span
       title={label}
       className={cn(
-        "inline-flex size-5 shrink-0 items-center justify-center rounded-md text-white",
+        // relative: gizli yazı (sr-only) tablo kutusundan taşıp sayfayı uzatmasın
+        "relative inline-flex size-5 shrink-0 items-center justify-center rounded-md text-white",
         box,
       )}
     >
