@@ -831,6 +831,12 @@ export type InboxItem = {
   phone: string;
   /** Son hareket: gelen cevap ya da bizden giden */
   last: { dir: "in" | "out"; text: string; at: string; status: string | null };
+  /** Son 60 günde müşteri yazdı mı */
+  replied: boolean;
+  /** Bizden giden son mesaj: durumu (SENT / DELIVERED / READ / FAILED), zamanı, gönderen */
+  lastOut: { status: string; at: string; by: string | null } | null;
+  /** Son giden mesajdan sonra müşteri yazmadı */
+  noReplyAfterOut: boolean;
   /** İşlenmemiş cevap sayısı */
   pending: number;
   /** Bekleyen cevabı kimse açmadı */
@@ -840,7 +846,7 @@ export type InboxItem = {
   windowUntil: string | null;
 };
 
-/** Son 60 günde cevap yazan firmaların sohbetleri, son hareket üstte */
+/** Son 60 günde mesaj giden ya da cevap yazan firmaların sohbetleri, son hareket üstte */
 export function fetchReceivableInbox() {
   return apiFetch<{ items: InboxItem[] }>("/receivables/inbox").then((d) => d.items);
 }
@@ -856,13 +862,21 @@ export function markReceivableRepliesSeen(firmRef: string) {
   return apiFetch<{ count: number }>("/receivables/firm/replies-seen", json("POST", { firmRef })).then((d) => d.count);
 }
 
+/** "Okunmadı yap" (WhatsApp'taki gibi): sohbet yeniden "Görülmedi" olur, herkes için */
+export function markReceivableRepliesUnseen(firmRef: string) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/replies-unseen", json("POST", { firmRef })).then(
+    (d) => d.firm,
+  );
+}
+
 export function sendReceivableReply(firmRef: string, text: string, replyTo?: string | null) {
   return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply", json("POST", { firmRef, text, replyTo })).then(
     (d) => d.firm,
   );
 }
 
-export type CallOutcome = "unreachable" | "paid_claim" | "talked" | "seen";
+/** missed: müşterinin WhatsApp araması açılamadı (yalnız incoming), firma "Geri aranacak" olur */
+export type CallOutcome = "unreachable" | "paid_claim" | "talked" | "seen" | "missed";
 
 /**
  * İş sırası: arama sonucu (ulaşılamadı → yarın, ödedim dedi / konuşuldu → 7 gün sonra sıraya döner).

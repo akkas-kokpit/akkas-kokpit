@@ -25,6 +25,7 @@ import {
   inboxConversations,
   inboxStamp,
   markRepliesSeen,
+  markRepliesUnseen,
   messageStats,
   getRuleSettings,
   recordCallOutcome,
@@ -112,7 +113,8 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   GET  /api/receivables/replies/pending-count -> menü/bildirim: bekleyen WhatsApp cevabı (numara) sayısı
  *   GET  /api/receivables/replies/pending       -> bildirimler: bekleyen cevaplar (numara başına en son)
  *   POST /api/receivables/firm/outcome { firmRef, outcome, note, incoming? } -> arama sonucu (iş sırası);
- *        incoming: müşteri WhatsApp'tan aradı (konuşuldu / ödedim dedi)
+ *        incoming: müşteri WhatsApp'tan aradı (konuşuldu / ödedim dedi / missed: açılamadı → geri aranacak)
+ *   POST /api/receivables/firm/replies-unseen { firmRef } -> "Okunmadı yap" (Görülmedi'ye döner)
  *   POST /api/receivables/firm/missing { firmRef, action: confirm|close, units? } -> son yüklemede
  *        olmayan bakiye: "borç devam ediyor" ya da "ödedi" (bakiye 0; firma silinmez)
  * Atamalar ("receivables:view-all"; yoksa kişi yalnız kendisine atanan firmaları görür):
@@ -153,6 +155,7 @@ const OUTCOME_LABELS: Record<string, string> = {
   paid_claim: "Ödedim dedi",
   talked: "Konuşuldu",
   seen: "Görüldü",
+  missed: "Açılamadı, geri aranacak",
 };
 
 /** Firmanın kayıt geçmişinde görünecek adı ve ayarları */
@@ -941,6 +944,24 @@ receivableRouter.post("/firm/replies-seen", requirePermission("receivables:view"
   }
 });
 
+/** "Okunmadı yap": sohbet yeniden "Görülmedi" olur (herkes için) */
+receivableRouter.post("/firm/replies-unseen", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
+    const firm = await markRepliesUnseen(prisma, firmRef, req.user!.id);
+    await auditReceivable(
+      req,
+      AuditAction.UPDATE,
+      `WhatsApp sohbeti okunmadı olarak işaretlendi: ${(await firmForAudit(firmRef))?.title ?? firmRef}`,
+      firmRef,
+    );
+    res.status(200).json({ firm: firmFor(req, firm) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 /** Kokpit'ten dosya gönder (24 saat içinde): multipart { firmRef, caption?, file } */
 receivableRouter.post("/firm/reply-media", requirePermission("receivables:send"), receivableMediaUpload, async (req, res, next) => {
   const file = req.file;
@@ -1099,7 +1120,13 @@ receivableRouter.post("/firm/missing", requirePermission("receivables:send"), as
 receivableRouter.post("/firm/outcome", requirePermission("receivables:send"), async (req, res, next) => {
   try {
     const outcome = req.body?.outcome;
-    if (outcome !== "unreachable" && outcome !== "paid_claim" && outcome !== "talked" && outcome !== "seen") {
+    if (
+      outcome !== "unreachable" &&
+      outcome !== "paid_claim" &&
+      outcome !== "talked" &&
+      outcome !== "seen" &&
+      outcome !== "missed"
+    ) {
       throw new AppError("Sonuç geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
     }
     const note = typeof req.body?.note === "string" ? req.body.note : null;

@@ -11,17 +11,37 @@ import { setSoundEnabled, soundEnabled, useReceivablesLive } from "./live";
 import { normalize, type DisplayRow } from "./rows";
 
 /**
- * WhatsApp gelen kutusu (WhatsApp Web gibi): solda son 60 günde cevap yazan firmalar
+ * WhatsApp sekmesi (WhatsApp Web gibi): solda son 60 günde mesaj giden ya da cevap yazan firmalar
  * (son hareket üstte), sağda seçilen firmanın sohbeti. Yeni mesaj sayfa yenilenmeden düşer.
  * Kimsenin açmadığı cevap yeşil sayıyla, görülüp işlenmeyen gri sayıyla gösterilir.
+ * Süzgeçler: cevap verenler (varsayılan), tüm gönderilenler, okudu cevap yok, okumadı, iletilemedi.
  */
 
-type Filter = "all" | "pending" | "unseen";
+type Filter = "replied" | "pending" | "unseen" | "sent" | "read" | "unread" | "failed";
 
-const FILTERS: { key: Filter; label: string; title: string }[] = [
-  { key: "all", label: "Hepsi", title: "Son 60 günde cevap yazan bütün firmalar" },
-  { key: "pending", label: "İşlenmemiş", title: "Cevabı henüz \"İşlendi\" yapılmamış sohbetler" },
-  { key: "unseen", label: "Görülmedi", title: "Bekleyen cevabını kimsenin açmadığı sohbetler" },
+const FILTERS: { key: Filter; label: string; title: string; test: (i: InboxItem) => boolean }[] = [
+  { key: "replied", label: "Cevap verenler", title: "Son 60 günde WhatsApp'tan yazan firmalar", test: (i) => i.replied },
+  { key: "pending", label: "İşlenmemiş", title: "Cevabı henüz \"İşlendi\" yapılmamış sohbetler", test: (i) => i.pending > 0 },
+  { key: "unseen", label: "Görülmedi", title: "Bekleyen cevabını kimsenin açmadığı sohbetler", test: (i) => i.unseen },
+  { key: "sent", label: "Tüm gönderilenler", title: "Son 60 günde mesaj gönderilen bütün firmalar", test: (i) => !!i.lastOut },
+  {
+    key: "read",
+    label: "Okudu, cevap yok",
+    title: "Son mesajı okudu (mavi tik) ama sonra yazmadı",
+    test: (i) => i.lastOut?.status === "READ" && i.noReplyAfterOut,
+  },
+  {
+    key: "unread",
+    label: "Okumadı",
+    title: "Son mesaj gitti ya da iletildi ama henüz okunmadı",
+    test: (i) => (i.lastOut?.status === "SENT" || i.lastOut?.status === "DELIVERED") && i.noReplyAfterOut,
+  },
+  {
+    key: "failed",
+    label: "İletilemedi",
+    title: "Son mesaj numaraya ulaşmadı (WhatsApp yok, engel, eski sürüm…)",
+    test: (i) => i.lastOut?.status === "FAILED",
+  },
 ];
 
 /** Bugün: saat; dün: "Dün"; bu hafta: gün adı; daha eski: gün.ay */
@@ -71,7 +91,7 @@ export function InboxView({
   const [items, setItems] = useState<InboxItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("replied");
   const [query, setQuery] = useState("");
   // Veri yüklendikten sonra (yalnız tarayıcıda) çizilir; tercih doğrudan okunur
   const [sound, setSound] = useState(() => (typeof window === "undefined" ? true : soundEnabled()));
@@ -91,19 +111,18 @@ export function InboxView({
   const rowByRef = useMemo(() => new Map(rows.map((r) => [r.firmRef, r])), [rows]);
   const shown = useMemo(() => {
     const q = normalize(query.trim());
+    // Numara: "0532 123", "532123", "90532…" hepsi bulunur (boşluksuz, baştaki 0 / 90 olmadan da)
+    const qDigits = query.replace(/\D/g, "").replace(/^(90|0)/, "");
+    const test = FILTERS.find((f) => f.key === filter)!.test;
     return (items ?? []).filter((i) => {
-      if (filter === "pending" && !i.pending) return false;
-      if (filter === "unseen" && !i.unseen) return false;
+      if (!test(i)) return false;
       if (!q) return true;
-      return normalize(`${i.title} ${i.phone} ${i.phone.replace(/\s/g, "")}`).includes(q);
+      if (normalize(i.title).includes(q)) return true;
+      return qDigits.length >= 3 && i.phone.replace(/\D/g, "").includes(qDigits);
     });
   }, [items, filter, query]);
   const counts = useMemo(
-    () => ({
-      all: items?.length ?? 0,
-      pending: items?.filter((i) => i.pending).length ?? 0,
-      unseen: items?.filter((i) => i.unseen).length ?? 0,
-    }),
+    () => Object.fromEntries(FILTERS.map((f) => [f.key, items?.filter(f.test).length ?? 0])) as Record<Filter, number>,
     [items],
   );
   const selectedRow = selected ? (rowByRef.get(selected) ?? null) : null;
@@ -146,7 +165,7 @@ export function InboxView({
               {sound ? <Bell className="size-4" aria-hidden /> : <BellOff className="size-4" aria-hidden />}
             </button>
           </div>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             {FILTERS.map((f) => (
               <button
                 key={f.key}
@@ -171,7 +190,7 @@ export function InboxView({
           {error && <li className="p-4 text-xs text-red-700">{error}</li>}
           {items && shown.length === 0 && (
             <li className="p-4 text-center text-xs text-muted-foreground">
-              {items.length === 0 ? "Son 60 günde WhatsApp'tan yazan firma yok." : "Bu süzgece uyan sohbet yok."}
+              {items.length === 0 ? "Son 60 günde WhatsApp mesajı giden ya da yazan firma yok." : "Bu süzgece uyan sohbet yok."}
             </li>
           )}
           {shown.map((i) => (
@@ -203,10 +222,17 @@ export function InboxView({
                       {whenLabel(i.last.at)}
                     </span>
                   </span>
+                  <span className="truncate text-xs font-medium tabular-nums text-foreground/80">
+                    {i.phone}
+                    {i.windowUntil && <span className="font-normal text-emerald-700"> · cevap yazılabilir</span>}
+                  </span>
                   <span className="flex items-center gap-1.5">
                     <span className="flex min-w-0 flex-1 items-center gap-1 text-xs text-muted-foreground">
                       {i.last.dir === "out" && <OutTick status={i.last.status} />}
-                      <span className="truncate">{i.last.text || "—"}</span>
+                      <span className="truncate">
+                        {i.last.text || "—"}
+                        {i.last.dir === "out" && i.lastOut?.by && <span className="opacity-80"> · {i.lastOut.by}</span>}
+                      </span>
                     </span>
                     {i.pending > 0 && (
                       <span
@@ -224,17 +250,13 @@ export function InboxView({
                       </span>
                     )}
                   </span>
-                  <span className="truncate text-[10px] text-muted-foreground">
-                    {i.phone}
-                    {i.windowUntil ? " · cevap yazılabilir" : ""}
-                  </span>
                 </span>
               </button>
             </li>
           ))}
         </ul>
         <p className="border-t border-border px-3 py-1.5 text-[10px] text-muted-foreground">
-          Son 60 gün · yeni mesajlar kendiliğinden gelir
+          Son 60 gün · firma adı ya da numarayla arayın · yeni mesajlar kendiliğinden gelir
         </p>
       </aside>
 
