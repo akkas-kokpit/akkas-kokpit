@@ -51,12 +51,12 @@ export type LegalDebtDetail = LegalDebtItem & {
 
 /** Formdaki seçenekler */
 export type LegalDebtOptions = {
-    companies: { id: number; name: string; parentId: number | null }[];
+    companies: { id: number; name: string }[];
     lawyers: { id: number; name: string; selectable: boolean; companyIds: number[] }[];
     collectors: { id: number; name: string }[];
 };
 
-export type LegalDebtCustomer = { id: number; name: string; units: string[]; contact: string | null };
+export type LegalDebtCustomer = { id: number; name: string; units: string[] };
 
 export type LegalDebtPreviewRow = Omit<LegalDebtImportRow, "companyId"> & {
     /** "İCRA, 3. satır" */

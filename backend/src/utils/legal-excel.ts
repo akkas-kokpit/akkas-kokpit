@@ -57,7 +57,6 @@ const BORDER: Partial<ExcelJS.Borders> = {
 
 const COLUMNS = [
     { header: "Firma", key: "company", width: 28 },
-    { header: "Üst firma", key: "parent", width: 24 },
     { header: "Tür", key: "type", width: 14 },
     { header: "Dosya no", key: "fileNo", width: 16 },
     { header: "Mahkeme / daire", key: "court", width: 30 },
@@ -110,7 +109,6 @@ export async function buildLegalCasesWorkbook(items: LegalCaseItem[]): Promise<B
     for (const item of items) {
         const row = sheet.addRow({
             company: item.company.name,
-            parent: item.company.parentName ?? "",
             type: TYPE_LABELS[item.type],
             fileNo: item.fileNo ?? "",
             court: item.court ?? "",

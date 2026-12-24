@@ -102,12 +102,12 @@ export type LegalDebtDetail = LegalDebt & {
 };
 
 export type LegalDebtOptions = {
-  companies: { id: number; name: string; parentId: number | null }[];
+  companies: { id: number; name: string }[];
   lawyers: { id: number; name: string; selectable: boolean; companyIds: number[] }[];
   collectors: { id: number; name: string }[];
 };
 
-export type LegalDebtCustomer = { id: number; name: string; units: string[]; contact: string | null };
+export type LegalDebtCustomer = { id: number; name: string; units: string[] };
 
 export type StepInput = { date: string; fileNo: string | null; note: string | null };
 

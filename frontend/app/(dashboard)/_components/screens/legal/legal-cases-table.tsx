@@ -78,9 +78,6 @@ export function LegalCasesTable({ cases, emptyText }: { cases: LegalCase[]; empt
                   </td>
                   <td className={tdClass}>
                     <p>{item.company.name}</p>
-                    {item.company.parentName && (
-                      <p className="text-xs text-muted-foreground">{item.company.parentName}</p>
-                    )}
                   </td>
                   <td className={tdClass}>
                     <p>{item.counterparty ?? "—"}</p>

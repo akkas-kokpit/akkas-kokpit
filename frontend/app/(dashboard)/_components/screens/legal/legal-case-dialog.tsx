@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { getFieldErrors } from "@/lib/api";
 import {
@@ -27,7 +27,7 @@ import {
 
 import { FormError, Modal, inputClass, textAreaClass } from "@/app/(dashboard)/_components/assets/asset-ui";
 
-import { Field, LabelOptions, SubmitButtons, companyTree, nullable, readableError } from "./legal-ui";
+import { Field, LabelOptions, SubmitButtons, nullable, readableError } from "./legal-ui";
 
 /** Dosya ekleme / düzenleme. Zorunlular: firma, tür, konu, durum. */
 export function LegalCaseDialog({
@@ -67,14 +67,11 @@ export function LegalCaseDialog({
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  const tree = useMemo(() => companyTree(companies), [companies]);
-
   /** Bu firmaya bakan avukatlar + dosyadaki avukat (listeden çıkmış olsa bile) */
   function lawyersFor(nextCompanyId: string): LegalLawyer[] {
-    const company = companies.find((c) => String(c.id) === nextCompanyId);
     return lawyers.filter(
       (l) =>
-        (l.selectable && (!company || lawyerCovers(l, company))) ||
+        (l.selectable && (!nextCompanyId || lawyerCovers(l, Number(nextCompanyId)))) ||
         (l.id === item?.lawyer?.id && nextCompanyId === String(item.company.id)),
     );
   }
@@ -138,22 +135,11 @@ export function LegalCaseDialog({
         <Field label="Firma" required error={fieldErrors.companyId}>
           <select className={inputClass} value={companyId} disabled={busy} onChange={(e) => setCompanyId(e.target.value)}>
             <option value="">Seçin</option>
-            {tree.map(({ company, children }) =>
-              children.length ? (
-                <optgroup key={company.id} label={company.name}>
-                  <option value={company.id}>{company.name} (üst firma)</option>
-                  {children.map((child) => (
-                    <option key={child.id} value={child.id}>
-                      {child.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : (
-                <option key={company.id} value={company.id}>
-                  {company.name}
-                </option>
-              ),
-            )}
+            {companies.map((company) => (
+              <option key={company.id} value={company.id}>
+                {company.name}
+              </option>
+            ))}
           </select>
         </Field>
         <Field
