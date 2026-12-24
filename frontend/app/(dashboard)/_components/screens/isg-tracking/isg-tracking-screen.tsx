@@ -159,7 +159,10 @@ export function IsgTrackingScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    // Bilgisayarda (lg ve üstü) sayfa içeriği tarayıcının %75 yakınlaştırmasındaki gibi
+    // görünür: yazı, kart, tablo ve pencereler birlikte küçülür. Menü ve üst çubuk etkilenmez;
+    // telefonda ve tablette normal boyuttadır.
+    <div className="flex flex-col gap-4 lg:[zoom:0.75]">
       <PageHeader
         title="İSG Takip"
         description="Personel eğitimleri ve sertifikaları, makineler, bakım ve kalibrasyon takibi"
