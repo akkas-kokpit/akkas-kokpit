@@ -112,8 +112,8 @@ export function ExportButton({
 
   return (
     <div className="flex flex-col items-end gap-1">
-      <Button onClick={handleClick} disabled={isBusy} className="h-10 gap-2">
-        <Download className="size-4" aria-hidden />
+      <Button onClick={handleClick} disabled={isBusy} className="h-9 gap-1.5 px-3 text-xs font-semibold sm:h-8">
+        <Download className="size-3.5" aria-hidden />
         {isBusy ? "Hazırlanıyor..." : label}
       </Button>
       {error && <span className="text-xs text-warning">{error}</span>}

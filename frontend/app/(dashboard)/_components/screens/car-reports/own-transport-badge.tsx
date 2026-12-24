@@ -30,11 +30,11 @@ function TransportIcon({ mode }: { mode: OwnTransportItem["mode"] }) {
       title={label}
       className={cn(
         // relative: gizli yazı (sr-only) tablo kutusundan taşıp sayfayı uzatmasın
-        "relative inline-flex size-5 shrink-0 items-center justify-center rounded-md text-white",
+        "relative inline-flex size-[18px] shrink-0 items-center justify-center rounded text-white",
         box,
       )}
     >
-      <Icon className="size-3.5" aria-hidden />
+      <Icon className="size-3" aria-hidden />
       <span className="sr-only">{label}</span>
     </span>
   );
@@ -47,7 +47,7 @@ function TransportIcon({ mode }: { mode: OwnTransportItem["mode"] }) {
 export function OwnTransportBadge({ item }: { item: OwnTransportItem }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      {item.plate && <PlateBadge plate={item.plate} />}
+      {item.plate && <PlateBadge plate={item.plate} size="sm" />}
       <TransportIcon mode={item.mode} />
     </span>
   );
@@ -56,7 +56,7 @@ export function OwnTransportBadge({ item }: { item: OwnTransportItem }) {
 /** Raporun üstünde ikonların anlamı */
 export function OwnTransportLegend() {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:ml-auto sm:justify-end">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
       {MODES.map((mode) => (
         <span key={mode} className="inline-flex items-center gap-1.5">
           <TransportIcon mode={mode} />
