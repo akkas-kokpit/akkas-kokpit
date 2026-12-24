@@ -306,6 +306,8 @@ export type FirmState = {
   snooze: { until: string; reason: string | null } | null;
   /** Bugün bir kullanıcı bu firma için bir şey yaptı (mesaj, arama sonucu, hatırlatma…) */
   actedToday: boolean;
+  /** Müşterinin WhatsApp araması açılamadı, henüz geri aranmadı: kaydın anı (ISO) */
+  callback?: string | null;
 };
 
 export type ContactStats = {
@@ -639,6 +641,14 @@ function decideRules(
       "Cevap yazılana (Kokpit ya da Kapso) ya da \"işlendi\" denene kadar yeni mesaj gitmez",
     );
   }
+  // Müşteri WhatsApp'tan aradı, açılamadı: geri aranana kadar aranacaklarda (mesaj gitmez)
+  if (firm.callback) {
+    return result(
+      "call",
+      "Geri aranacak",
+      `WhatsApp'tan aradı, açılamadı (${trFormat(istanbulDay(new Date(firm.callback)))}): geri arayıp sonucu girin`,
+    );
+  }
   if (firm.snooze && firm.snooze.until > today) {
     return result("waiting", `Bekliyor: ${trFormat(firm.snooze.until)}`, firm.snooze.reason);
   }
@@ -918,7 +928,8 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
   for (const l of callLogs) callsByFirm.set(l.firmId, [...(callsByFirm.get(l.firmId) ?? []), l]);
   /** Son başarılı arama (ulaşılan: konuşuldu / ödedi dedi) */
   const lastTalkOf = (firmId: number) =>
-    (callsByFirm.get(firmId) ?? []).find((l) => !l.text.startsWith(UNREACHABLE_LOG))?.createdAt ?? null;
+    (callsByFirm.get(firmId) ?? []).find((l) => !l.text.startsWith(UNREACHABLE_LOG) && !l.text.startsWith(MISSED_CALL_LOG))
+      ?.createdAt ?? null;
   const unreachableOf = (firmId: number, lastReply: Date | null) => {
     let n = 0;
     for (const l of callsByFirm.get(firmId) ?? []) {
@@ -945,6 +956,11 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
       reminders: f.reminders,
       snooze: f.snoozeUntil ? { until: dateOnly(f.snoozeUntil)!, reason: f.snoozeReason } : null,
       actedToday: acted.has(f.id),
+      // En son arama kaydı "açılamadı" ise geri aranacak (sonra girilen her arama sonucu kapatır)
+      callback: (() => {
+        const l = callsByFirm.get(f.id)?.[0];
+        return l && l.text.startsWith(MISSED_CALL_LOG) ? l.createdAt.toISOString() : null;
+      })(),
       lastSentDay: ok ? istanbulDay(ok) : null,
       lastSentAt: ok ? ok.toISOString() : null,
       pendingReply: reply ? { action: reply.action, at: reply.receivedAt.toISOString(), id: reply.id } : null,
@@ -1096,6 +1112,34 @@ export async function markRepliesSeen(db: Db, firmRef: string, userId: number) {
     });
   }
   return { count: created.count };
+}
+
+/**
+ * "Okunmadı yap" (WhatsApp'taki gibi): sohbet yeniden "Görülmedi" olur, listede yeşil görünür ve
+ * Bugün → Cevap verdi'de üste çıkar (herkes için). Bekleyen cevap varsa "gördü" kayıtları silinir;
+ * hepsi işlendiyse son 60 günde gelen en son cevap yeniden "işlenmedi" yapılır.
+ */
+export async function markRepliesUnseen(db: Db, firmRef: string, userId: number) {
+  const firm = await db.receivableFirm.findUnique({ where: { firmRef }, select: { id: true } });
+  if (!firm) throw badRequest("Bu firmadan gelen WhatsApp mesajı yok.");
+  const phones = await phonesOfFirm(db, firmRef, firm.id);
+  const where = { OR: [{ firmId: firm.id }, ...(phones.length ? [{ phone: { in: phones } }] : [])] };
+  let ids = (await db.receivableReply.findMany({ where: { ...where, handledAt: null }, select: { id: true } })).map(
+    (r) => r.id,
+  );
+  if (!ids.length) {
+    const last = await db.receivableReply.findFirst({
+      where: { ...where, receivedAt: { gte: new Date(Date.now() - INBOX_DAYS * 86_400_000) } },
+      orderBy: { receivedAt: "desc" },
+      select: { id: true },
+    });
+    if (!last) throw badRequest("Bu firmadan son 60 günde gelen WhatsApp mesajı yok.");
+    await db.receivableReply.update({ where: { id: last.id }, data: { handledAt: null, handledById: null } });
+    ids = [last.id];
+  }
+  await db.receivableReplySeen.deleteMany({ where: { replyId: { in: ids } } });
+  await db.receivableFirmLog.create({ data: { firmId: firm.id, userId, text: "WhatsApp sohbetini okunmadı olarak işaretledi" } });
+  return getFirmDetail(db, firmRef);
 }
 
 /**
@@ -1765,12 +1809,14 @@ export async function cancelReminder(prisma: Db, id: number, note: string | null
  * Bugünkü iş sırası: arama sonucu
  * ================================================================= */
 
-export type CallOutcome = "unreachable" | "paid_claim" | "talked" | "seen";
+export type CallOutcome = "unreachable" | "paid_claim" | "talked" | "seen" | "missed";
 
 /** Arama sonucu firma geçmişine bu metinlerle yazılır ("N kez ulaşılamadı" sayacı buradan) */
 const CALL_LOG_PREFIX = "Arandı: ";
 /** Müşteri WhatsApp'tan aradı (numara telefondaki WhatsApp Business'ta da açık; arama Kokpit'e gelmez, elle yazılır) */
 const INCOMING_CALL_PREFIX = "WhatsApp'tan aradı: ";
+/** Müşterinin WhatsApp araması açılamadı: geri arayıp sonuç girilene kadar "Geri aranacak" */
+const MISSED_CALL_LOG = "WhatsApp'tan aradı: açılamadı, geri aranacak";
 const SEEN_REASON = "Bakiye uyarısı görüldü";
 const UNREACHABLE_LOG = "Arandı: ulaşılamadı";
 
@@ -1856,18 +1902,29 @@ export async function recordCallOutcome(
   userId: number,
 ) {
   // Müşteri WhatsApp'tan aradı: yalnız "konuşuldu" / "ödedim dedi" (açılan arama)
-  if (input.incoming && input.outcome !== "talked" && input.outcome !== "paid_claim") {
-    throw badRequest("Gelen arama için sonuç: konuşuldu ya da ödedim dedi.");
+  if (input.incoming && input.outcome !== "talked" && input.outcome !== "paid_claim" && input.outcome !== "missed") {
+    throw badRequest("Gelen arama için sonuç: konuşuldu, ödedim dedi ya da açılamadı.");
   }
+  if (input.outcome === "missed" && !input.incoming) throw badRequest("Sonuç geçersiz.");
   const today = todayInIstanbul();
   const { resendDays } = await getRuleSettings(prisma);
-  const plan: Record<CallOutcome, { days: number; text: string; reason: string }> = {
+  // Açılamadı: bekletme yok, yalnız kayıt; firma "Geri aranacak" olur (aranacaklar)
+  if (input.outcome === "missed") {
+    const note = input.note?.trim().slice(0, 500) || null;
+    const { title } = await currentFirmBalance(prisma, input.firmRef);
+    const firm = await ensureFirm(prisma, input.firmRef, title ?? input.firmRef);
+    await prisma.receivableFirmLog.create({
+      data: { firmId: firm.id, text: `${MISSED_CALL_LOG}${note ? ` · ${note}` : ""}`, userId },
+    });
+    return getFirmDetail(prisma, input.firmRef);
+  }
+  const plan: Record<Exclude<CallOutcome, "missed">, { days: number; text: string; reason: string }> = {
     seen: { days: resendDays, text: "Bakiye uyarısı görüldü", reason: SEEN_REASON },
     unreachable: { days: 1, text: UNREACHABLE_LOG, reason: "Arandı, ulaşılamadı; yarın tekrar" },
     paid_claim: { days: 7, text: "Arandı: ödediğini söyledi", reason: "Ödediğini söyledi; Excel'de kontrol edilecek" },
     talked: { days: 7, text: "Arandı: konuşuldu", reason: "Konuşuldu" },
   };
-  const base = plan[input.outcome];
+  const base = plan[input.outcome as Exclude<CallOutcome, "missed">];
   if (!base) throw badRequest("Sonuç geçersiz.");
   const p = input.incoming
     ? {
