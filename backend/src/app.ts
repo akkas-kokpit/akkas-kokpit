@@ -44,6 +44,7 @@ import { pushRouter } from "./routes/push.routes.js";
 import { payrollRouter } from "./routes/payroll.routes.js";
 import { isgRouter } from "./routes/isg.routes.js";
 import { isgTrackingRouter } from "./routes/isg-tracking.routes.js";
+import { legalRouter } from "./routes/legal.routes.js";
 
 export const app = express();
 
@@ -94,6 +95,9 @@ app.use("/api/isg", isgRouter);
 
 // İSG Takip (personel eğitimleri, makineler, bakım ve kalibrasyon)
 app.use("/api/isg-tracking", isgTrackingRouter);
+
+// Hukuk Takip (dava, icra, arabuluculuk ve ihtarnameler)
+app.use("/api/legal", legalRouter);
 
 // Teklifler
 app.use("/api/offers", offerRouter);

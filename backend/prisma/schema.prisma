@@ -146,6 +146,10 @@ model User {
   managerNoteHistory       DailyVehicleManagerNoteHistory[] @relation("ManagerNoteHistoryActor")
   dailyEntries             DailyEntry[]
   modules                  UserModule[]
+  /// Hukuk Takip: kişi avukatsa kaydı (davalar buradan bağlanır)
+  legalLawyer              LegalLawyer?
+  /// Alacak Takibi: tahsilat sorumlusu olduğu dosyalar
+  legalDebtsCollecting     LegalDebt[]
   // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
   roleAssignments          UserRoleAssignment[]
   extraPermissions         UserPermission[]
@@ -1167,6 +1171,16 @@ model GroupCompany {
   sgkWorkplaces      PayrollSgkWorkplace[]
   payrollParameters  PayrollParameterSet[]
   payrollBankExports PayrollBankExport[]
+
+  /// Üst firma (Hukuk Takip → Firmalar). İki kademe: alt firmanın altına firma bağlanmaz.
+  parentId     Int?
+  parent       GroupCompany?        @relation("GroupCompanyParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children     GroupCompany[]       @relation("GroupCompanyParent")
+  legalCases   LegalCase[]
+  legalLawyers LegalLawyerCompany[]
+  legalDebts   LegalDebt[]
+
+  @@index([parentId])
 }
 
 /// Unvan TR + EN birlikte (Excel'deki "Unvan" ve "Title")
@@ -1746,6 +1760,7 @@ model Customer {
   receivables      ReceivableBalance[]
   switchboardCalls SwitchboardCall[]
   isgFirms         IsgFirm[]
+  legalDebts       LegalDebt[]
   codes            CustomerCode[]
   createdBy        User?               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   mergedInto       Customer?           @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
@@ -2273,6 +2288,7 @@ enum AuditModule {
   PROJECT_TASK
   WORK_TASK // Görev Yönetimi: görev, yorum ve dosya işlemleri
   ISG_TRACKING // İSG Takip: eğitim, makine, bakım ve kalibrasyon kayıtları
+  LEGAL // Hukuk Takip: dava, avukat ve firma kayıtları
   PAYROLL // Bordro: Personel Parametreleri
 }
 
@@ -5675,6 +5691,421 @@ model IsgCalibration {
 
   @@index([machineId, deletedAt])
   @@index([nextDate])
+}
+
+/* ---------------------------------------------------------------------------
+   Hukuk Takip: grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri
+   --------------------------------------------------------------------------- */
+
+enum LegalCaseType {
+  LAWSUIT // Dava
+  ENFORCEMENT // İcra takibi
+  MEDIATION // Arabuluculuk
+  NOTICE // İhtarname
+}
+
+enum LegalCaseStatus {
+  PREPARATION // Hazırlık
+  PENDING // Derdest
+  DECIDED // Karar verildi
+  APPEAL // İstinafta
+  CASSATION // Temyizde
+  FINALIZED // Kesinleşti
+  CLOSED // Kapandı
+}
+
+/// Firmamızın dosyadaki tarafı
+enum LegalPartyRole {
+  CLAIMANT // Davacı / alacaklı
+  DEFENDANT // Davalı / borçlu
+}
+
+enum LegalOutcome {
+  WON // Kazanıldı
+  LOST // Kaybedildi
+  PARTIAL // Kısmen
+  SETTLED // Sulh
+  WITHDRAWN // Feragat
+}
+
+enum LegalRisk {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum LegalExpenseType {
+  FEE // Harç
+  EXPERT // Bilirkişi
+  ATTORNEY // Vekâlet ücreti
+  NOTIFICATION // Tebligat / posta
+  OTHER // Diğer
+}
+
+enum LegalDocumentType {
+  PETITION // Dilekçe
+  DECISION // Karar
+  MINUTES // Tutanak
+  POWER_OF_ATTORNEY // Vekâletname
+  EXPERT_REPORT // Bilirkişi raporu
+  NOTICE // İhtarname
+  OTHER // Diğer
+}
+
+/// Avukat ya da hukuk bürosu. Unvanında "Avukat" geçen kişilerin kaydı liste
+/// açılınca kendiliğinden oluşur; dışarıdan avukatta userId boş, name dolu.
+model LegalLawyer {
+  id     Int  @id @default(autoincrement())
+  userId Int? @unique
+  /// Yalnızca dışarıdan avukat / büro. Kokpit kişisinin adı, telefonu ve e-postası User'dan okunur.
+  name   String?
+  phone  String?
+  email  String?
+  /// Baro sicil no
+  barNo  String?
+  /// Vekâletname bitiş tarihi
+  powerOfAttorneyEnd DateTime? @db.Date
+  /// Elle eklendi: unvanında "Avukat" geçmese de listede kalır
+  addedManually      Boolean   @default(false)
+  isActive           Boolean   @default(true)
+  updatedById        Int?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user      User?                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  companies LegalLawyerCompany[]
+  cases     LegalCase[]
+  debts     LegalDebt[]
+}
+
+/// Avukatın baktığı firmalar. Hiç kayıt yoksa avukat bütün firmalarda çıkar;
+/// üst firma seçilirse onun alt firmalarını da kapsar.
+model LegalLawyerCompany {
+  lawyerId  Int
+  companyId Int
+
+  lawyer  LegalLawyer  @relation(fields: [lawyerId], references: [id], onDelete: Cascade)
+  company GroupCompany @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([lawyerId, companyId])
+  @@index([companyId])
+}
+
+model LegalCase {
+  id        Int             @id @default(autoincrement())
+  companyId Int
+  lawyerId  Int?
+  type      LegalCaseType   @default(LAWSUIT)
+  status    LegalCaseStatus @default(PREPARATION)
+  subject   String
+  /// Mahkeme / icra dairesi / arabulucu / noter
+  court     String?
+  /// Esas no / dosya no
+  fileNo    String?
+  decisionNo         String?
+  partyRole          LegalPartyRole?
+  counterparty       String?
+  counterpartyLawyer String?
+  openedAt           DateTime?     @db.Date
+  /// Dava değeri (TL)
+  amount             Decimal?      @db.Decimal(14, 2)
+  risk               LegalRisk?
+  /// Yalnızca karar verilen, kesinleşen ve kapanan dosyada
+  outcome            LegalOutcome?
+  description        String?       @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  company   GroupCompany     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  lawyer    LegalLawyer?     @relation(fields: [lawyerId], references: [id], onDelete: Restrict)
+  notes     LegalCaseNote[]
+  hearings  LegalHearing[]
+  deadlines LegalDeadline[]
+  expenses  LegalExpense[]
+  documents LegalDocument[]
+
+  @@index([companyId, deletedAt])
+  @@index([lawyerId, deletedAt])
+}
+
+/// Son durum notları: en yenisi listede "son durum" olarak görünür
+model LegalCaseNote {
+  id     Int      @id @default(autoincrement())
+  caseId Int
+  date   DateTime @db.Date
+  text   String   @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  legalCase LegalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, deletedAt])
+}
+
+model LegalHearing {
+  id     Int      @id @default(autoincrement())
+  caseId Int
+  date   DateTime @db.Date
+  /// "10:30"
+  time   String?
+  room   String?
+  result String?  @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  legalCase LegalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, deletedAt])
+  @@index([date])
+}
+
+/// Son tarihler: cevap, itiraz, istinaf... Yasal süre hesaplanmaz, tarih elle girilir.
+model LegalDeadline {
+  id          Int       @id @default(autoincrement())
+  caseId      Int
+  title       String
+  dueDate     DateTime  @db.Date
+  isCompleted Boolean   @default(false)
+  note        String?   @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  legalCase LegalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, deletedAt])
+  @@index([dueDate])
+}
+
+model LegalExpense {
+  id     Int              @id @default(autoincrement())
+  caseId Int
+  type   LegalExpenseType
+  date   DateTime         @db.Date
+  amount Decimal          @db.Decimal(14, 2)
+  isPaid Boolean          @default(false)
+  note   String?          @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  legalCase LegalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, deletedAt])
+}
+
+model LegalDocument {
+  id         Int               @id @default(autoincrement())
+  caseId     Int
+  type       LegalDocumentType
+  fileName   String
+  storedName String            @unique
+  mimeType   String
+  size       Int
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  legalCase LegalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, deletedAt])
+}
+
+/* ---------------------------------------------------------------------------
+   Hukuk Takip → Alacak Takibi: borcunu ödemeyen müşteriler
+   (ihtar → arabuluculuk → icra → kapandı)
+   --------------------------------------------------------------------------- */
+
+enum LegalDebtStage {
+  NOTICE // İhtar
+  MEDIATION // Arabuluculuk
+  ENFORCEMENT // İcra
+  CLOSED // Kapandı
+}
+
+enum LegalDebtResult {
+  COLLECTED // Tahsil edildi
+  PARTIAL // Kısmen tahsil edildi
+  UNCOLLECTED // Tahsil edilemedi
+  DROPPED // Takipten vazgeçildi
+}
+
+/// Müşterinin bizimle çalışma durumu
+enum LegalCustomerStatus {
+  ACTIVE // Aktif
+  PASSIVE // Pasif
+  TERMINATED // Sözleşme feshedildi
+}
+
+enum LegalNoticeDelivery {
+  WAITING // Gönderildi, tebliğ bekleniyor
+  DELIVERED // Tebliğ edildi
+  RETURNED // Adrese ulaşılamadı
+}
+
+enum LegalPaymentMethod {
+  CARD // Kredi kartı
+  TRANSFER // Havale / EFT
+  CHEQUE // Çek
+  CASH // Nakit
+  OTHER // Diğer
+}
+
+model LegalDebt {
+  id         Int  @id @default(autoincrement())
+  /// Alacaklı grup firmamız (Excel "Hizmet veren")
+  companyId  Int
+  /// Kokpit firması; eşleşmediyse boş
+  customerId Int?
+  /// Borçlu ünvanı, kayıt anındaki hâli
+  debtorName String
+  lawyerId   Int?
+  /// Tahsilat sorumlusu
+  collectorId    Int?
+  /// Son aşama (LegalDebtStep'teki en yeni kayıt)
+  stage          LegalDebtStage
+  /// Yalnızca kapanan dosyada
+  result         LegalDebtResult?
+  customerStatus LegalCustomerStatus?
+  noticeDelivery LegalNoticeDelivery?
+  /// İhtar çekilen tutar (TL)
+  noticeAmount       Decimal?  @db.Decimal(14, 2)
+  /// Muacceliyet (TL): ihtar tutarının sözleşmeden doğan kısmı
+  accelerationAmount Decimal?  @db.Decimal(14, 2)
+  /// Güncel bakiye (TL): elle girilir, eksi = müşteri alacaklı
+  balance            Decimal?  @db.Decimal(14, 2)
+  balanceAt          DateTime?
+  /// Görüşülen kişiler ve telefonları
+  contact            String?   @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  company   GroupCompany        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  customer  Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  lawyer    LegalLawyer?        @relation(fields: [lawyerId], references: [id], onDelete: Restrict)
+  collector User?               @relation(fields: [collectorId], references: [id], onDelete: SetNull)
+  steps     LegalDebtStep[]
+  payments  LegalDebtPayment[]
+  notes     LegalDebtNote[]
+  documents LegalDebtDocument[]
+
+  @@index([companyId, deletedAt])
+  @@index([lawyerId, deletedAt])
+  @@index([customerId])
+}
+
+/// Aşama geçmişi: ihtar, arabuluculuk, icra, kapanış
+model LegalDebtStep {
+  id     Int            @id @default(autoincrement())
+  debtId Int
+  stage  LegalDebtStage
+  /// Excel'de tarihi yazmayan kayıtlarda boş
+  date   DateTime?      @db.Date
+  /// Arabuluculuk / icra dosya no
+  fileNo String?
+  note   String?        @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  debt LegalDebt @relation(fields: [debtId], references: [id], onDelete: Restrict)
+
+  @@index([debtId, deletedAt])
+}
+
+model LegalDebtPayment {
+  id     Int                @id @default(autoincrement())
+  debtId Int
+  date   DateTime           @db.Date
+  amount Decimal            @db.Decimal(14, 2)
+  method LegalPaymentMethod
+  note   String?            @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  debt LegalDebt @relation(fields: [debtId], references: [id], onDelete: Restrict)
+
+  @@index([debtId, deletedAt])
+}
+
+model LegalDebtNote {
+  id     Int      @id @default(autoincrement())
+  debtId Int
+  date   DateTime @db.Date
+  text   String   @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  debt LegalDebt @relation(fields: [debtId], references: [id], onDelete: Restrict)
+
+  @@index([debtId, deletedAt])
+}
+
+model LegalDebtDocument {
+  id         Int               @id @default(autoincrement())
+  debtId     Int
+  type       LegalDocumentType
+  fileName   String
+  storedName String            @unique
+  mimeType   String
+  size       Int
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  debt LegalDebt @relation(fields: [debtId], references: [id], onDelete: Restrict)
+
+  @@index([debtId, deletedAt])
 }
 
 /// Kıdem, İhbar Tazminatı Fişi (DİA PER1030 listesi, PER1031 Kıdem-İhbar Hesapla).

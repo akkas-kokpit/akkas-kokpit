@@ -60,6 +60,7 @@ import {
   HardHat,
   Building2,
   ShieldPlus,
+  Scale,
 } from "lucide-react";
 
 /**
@@ -84,6 +85,7 @@ export const PERMISSION_GROUPS = [
   "Müşteri ziyaretleri",
   "İSG",
   "İSG Takip",
+  "Hukuk Takip",
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
   "İletişim Merkezi",
@@ -626,6 +628,20 @@ export const navigationItems = [
     permission: "isg-tracking:view",
     permissionLabel: "İSG Takip sayfasını görüntüle",
     permissionGroup: "İSG Takip",
+    newUntil: "2027-03-31",
+  },
+
+  /* ---------- Hukuk Takip ---------- */
+  {
+    // Grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri. Bu izin yalnızca
+    // kişinin avukatı olduğu dosyaları gösterir; hepsi için "legal:view-all",
+    // kayıt girmek için "legal:manage" (permission-catalog.ts).
+    label: "Hukuk Takip",
+    href: "/hukuk",
+    icon: Scale,
+    permission: "legal:view",
+    permissionLabel: "Hukuk Takip: kendi davalarını görüntüle",
+    permissionGroup: "Hukuk Takip",
     newUntil: "2027-03-31",
   },
 
