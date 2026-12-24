@@ -205,7 +205,7 @@ Yetkilendirme ekranında İzinler başlığı altında iki sayfa izni ve bir iş
 | Yetki | Ne açar |
 |---|---|
 | Cari borçları görüntüle (kendine atananlar) — `receivables:view` | Sayfayı açar. Yalnız kendisine atanan firmaları (Tahsilat Takibi ataması ya da firmaya özel sorumlu) görür; iletişim kişisi / telefon girer. WhatsApp hiç görünmez. |
-| Tahsilat: tüm firmaları gör, ata ve taşı — `receivables:view-all` | Bütün firmalar; Tahsilat Takibi'ni kişilere atar, firmaya özel sorumlu seçer, firmaları başka tahsilata taşır (DİA değişmez, Kokpit'te kalıcı). |
+| Tahsilat yöneticisi (tüm firmalar ve genel ayarlar) — `receivables:view-all` | Bütün firmalar; Tahsilat Takibi'ni kişilere atar, firmaya özel sorumlu seçer, firmaları başka tahsilata taşır (DİA değişmez, Kokpit'te kalıcı). Genel durum'daki WhatsApp gönderim kartını görür. "Firma ayarı" yetkisiyle birlikte genel mesaj kurallarını değiştirir. |
 | Tahsilat: WhatsApp yazışmaları ve mesaj gönder — `receivables:send` | Görebildiği firmalarda WhatsApp sekmesi, cevaplar, bildirim, şablon gönderme, Kokpit'ten cevap, arama sonucu. Aynı numaradaki diğer firmaların cevapları da görünür (numara = sohbet). |
 | Tahsilat: firma ayarı, hatırlatma ve kurallar — `receivables:manage` | Görebildiği firmalarda tahsilat ayarı, hatırlatma, aylık tutar; kural rakamları. |
 | Tahsilat: DİA Excel'i yükle — `receivables:import` | Excel yükleme. |

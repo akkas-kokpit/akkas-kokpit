@@ -654,15 +654,20 @@ receivableRouter.get("/rules/history", requirePermission("receivables:view"), as
 
 /* ---------- WhatsApp (Kapso) ---------- */
 
-/* WhatsApp gönderim sayıları (Genel durum kartı); kendi firmalarını görenler yalnız onları sayar */
-receivableRouter.get("/message-stats", requirePermission("receivables:view"), async (req, res, next) => {
-  try {
-    const allowed = await allowedFirmRefs(prisma, await accessOf(req));
-    res.status(200).json(await messageStats(prisma, allowed));
-  } catch (error) {
-    next(error);
-  }
-});
+/* WhatsApp gönderim sayıları (Genel durum kartı): yalnız "tüm firmaları gör" yetkisi olanlar (karar 24 Aralık) */
+receivableRouter.get(
+  "/message-stats",
+  requirePermission("receivables:view"),
+  requirePermission("receivables:view-all"),
+  async (req, res, next) => {
+    try {
+      const allowed = await allowedFirmRefs(prisma, await accessOf(req));
+      res.status(200).json(await messageStats(prisma, allowed));
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 /* WhatsApp gelen kutusu: son 60 günde cevap yazan firmaların sohbetleri (son hareket üstte) */
 receivableRouter.get("/inbox", requirePermission("receivables:send"), async (req, res, next) => {

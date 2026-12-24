@@ -112,7 +112,7 @@ const ACTION_PERMISSIONS = {
   "receivables:manage": {
     label: "Tahsilat: firma ayarı, hatırlatma ve kurallar",
     group: "Tahsilat",
-    note: "Yalnız görebildiği firmalarda: mesaj gitmesin / sadece aransın ayarı, hatırlatma günü, aylık fatura tutarı. Genel mesaj kurallarını (5.000 TL, 3 ay…) değiştirmek için ayrıca \"Tahsilat: tüm firmaları gör, ata ve taşı\" de gerekir",
+    note: "Yalnız görebildiği firmalarda: mesaj gitmesin / sadece aransın ayarı, hatırlatma günü, aylık fatura tutarı. Genel mesaj kurallarını (5.000 TL, 3 ay…) değiştirmek için ayrıca \"Tahsilat yöneticisi (tüm firmalar ve genel ayarlar)\" de gerekir",
   },
   "receivables:import": {
     label: "Tahsilat: DİA Excel'i yükle",
@@ -120,9 +120,9 @@ const ACTION_PERMISSIONS = {
     note: "Cari Borçlar'da DİA bakiye Excel'ini yükleme. Sayfayı açmak için \"Cari borçları görüntüle\" de verilmeli",
   },
   "receivables:view-all": {
-    label: "Tahsilat: tüm firmaları gör, ata ve taşı",
+    label: "Tahsilat yöneticisi (tüm firmalar ve genel ayarlar)",
     group: "Tahsilat",
-    note: "Cari Borçlar'da bütün firmaları görür, Tahsilat Takibi'ni kişilere atar, firmaları başka tahsilata taşır. \"Firma ayarı\" yetkisiyle birlikte genel mesaj kurallarını da değiştirir. Bu yetki yoksa kişi yalnız kendisine atanan firmaları görür",
+    note: "Cari Borçlar'da bütün firmaları görür, Tahsilat Takibi'ni kişilere atar, firmaları başka tahsilata taşır. Genel durum'daki WhatsApp gönderim kartını görür; \"Firma ayarı\" yetkisiyle birlikte genel mesaj kurallarını da değiştirir. Bu yetki yoksa kişi yalnız kendisine atanan firmaları görür",
   },
 
   "assets:edit": {
