@@ -103,14 +103,14 @@ export function VehicleReportScreen() {
 
   return (
     // Pencereye oturur: üst çubuk (81px) ve sayfa boşluğu (64px) düşülür
-    <div className="flex flex-col gap-4 md:h-[calc(100dvh-145px)] md:min-h-[440px]">
-      {/* Başlık, hafta seçimi, Excel */}
-      <div className="flex shrink-0 flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">
+    <div className="flex flex-col gap-2 md:h-[calc(100dvh-145px)] md:min-h-[440px]">
+      {/* Tek satır: başlık, ikonların anlamı, arama, hafta, Excel (Görevlerim ölçülerinde) */}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 xl:flex-nowrap">
+        <div className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-baseline">
+          <h1 className="shrink-0 text-base font-semibold tracking-tight sm:text-lg">
             Araç raporu
           </h1>
-          <p className="min-h-5 text-sm text-muted-foreground">
+          <p className="min-w-0 truncate text-xs text-muted-foreground">
             {view === "day"
               ? `${formatDayLong(date)}${relative ? ` · ${relative}` : ""}`
               : isCurrentWeek &&
@@ -120,15 +120,28 @@ export function VehicleReportScreen() {
           </p>
         </div>
 
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <div className="flex h-10 flex-1 items-center rounded-lg border border-border bg-popover sm:flex-none">
+        <OwnTransportLegend />
+
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto xl:flex-nowrap">
+          <label className="flex h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring/40 sm:h-8 sm:w-44">
+            <Search className="size-3.5 shrink-0 text-subtle" aria-hidden />
+            <span className="sr-only">Kişi veya plaka ara</span>
+            <input
+              type="search"
+              placeholder="Kişi veya plaka ara"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="w-full min-w-0 bg-transparent text-base outline-none placeholder:text-subtle sm:text-xs"
+            />
+          </label>
+          <div className="flex h-9 flex-1 items-center rounded-lg border border-border bg-popover sm:h-8 sm:flex-none">
             <button
               type="button"
               aria-label="Önceki hafta"
               onClick={() => setDate(addDays(date, -7))}
-              className="flex h-full w-10 items-center justify-center rounded-l-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+              className="flex h-full w-9 items-center sm:w-7 justify-center rounded-l-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
-              <ChevronLeft className="size-4" aria-hidden />
+              <ChevronLeft className="size-3.5" aria-hidden />
             </button>
 
             {/* Tarihe tıklayınca takvim açılır; seçilen güne gidilir */}
@@ -137,10 +150,10 @@ export function VehicleReportScreen() {
                 type="button"
                 aria-label="Takvimden gün seç"
                 onClick={openCalendar}
-                className="flex h-full w-full min-w-0 items-center justify-center gap-2 px-3 text-sm font-medium hover:bg-secondary"
+                className="flex h-full w-full min-w-0 items-center justify-center gap-1.5 px-2 text-xs font-medium hover:bg-secondary"
               >
                 <CalendarDays
-                  className="size-4 text-muted-foreground"
+                  className="size-3.5 text-muted-foreground"
                   aria-hidden
                 />
                 <span className="truncate">{formatWeekRange(weekStart)}</span>
@@ -160,9 +173,9 @@ export function VehicleReportScreen() {
               type="button"
               aria-label="Sonraki hafta"
               onClick={() => setDate(addDays(date, 7))}
-              className="flex h-full w-10 items-center justify-center rounded-r-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+              className="flex h-full w-9 items-center sm:w-7 justify-center rounded-r-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
-              <ChevronRight className="size-4" aria-hidden />
+              <ChevronRight className="size-3.5" aria-hidden />
             </button>
           </div>
 
@@ -170,7 +183,7 @@ export function VehicleReportScreen() {
             <Button
               variant="outline"
               onClick={() => setDate(today)}
-              className="h-10"
+              className="h-9 px-3 text-xs sm:h-8"
             >
               {view === "day" ? "Bugün" : "Bu hafta"}
             </Button>
@@ -188,7 +201,7 @@ export function VehicleReportScreen() {
       <div
         role="group"
         aria-label="Gün ya da hafta seç"
-        className="relative flex shrink-0 gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1.5"
+        className="relative flex shrink-0 gap-1 overflow-x-auto rounded-lg border border-border bg-card p-0.5"
       >
         <StripButton
           label="Tüm hafta"
@@ -205,25 +218,6 @@ export function VehicleReportScreen() {
             onClick={() => pickDay(day)}
           />
         ))}
-      </div>
-
-      {/* Arama ve ikonların anlamı */}
-      <div className="flex shrink-0 flex-wrap items-center gap-3">
-        <div className="flex h-10 w-full max-w-md items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring">
-          <Search className="size-4 text-subtle" aria-hidden />
-          <label htmlFor="vehicle-report-search" className="sr-only">
-            Kişi veya plaka ara
-          </label>
-          <input
-            id="vehicle-report-search"
-            type="search"
-            placeholder="Kişi veya plaka ara"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
-          />
-        </div>
-        <OwnTransportLegend />
       </div>
 
       {view === "day" ? (
@@ -286,7 +280,7 @@ function StripButton({
       aria-pressed={isActive}
       onClick={onClick}
       className={cn(
-        "flex min-h-12 min-w-24 flex-1 shrink-0 flex-col items-center justify-center rounded-lg px-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        "flex min-h-9 min-w-24 flex-1 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs sm:min-h-7 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         isActive
           ? "bg-primary text-primary-foreground"
           : "text-foreground hover:bg-secondary",
@@ -295,7 +289,7 @@ function StripButton({
       <span className="font-semibold whitespace-nowrap">{label}</span>
       <span
         className={cn(
-          "text-xs whitespace-nowrap",
+          "text-[11px] whitespace-nowrap",
           isActive ? "opacity-85" : "text-muted-foreground",
         )}
       >

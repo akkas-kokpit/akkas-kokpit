@@ -272,7 +272,7 @@ export function DailyReportView({
   );
 
   return (
-    <div className="flex min-h-0 flex-col gap-4 md:flex-1">
+    <div className="flex min-h-0 flex-col gap-2 md:flex-1">
       {error && <ErrorNote message={error} />}
 
       {noteEditor && (
@@ -408,7 +408,7 @@ export function DailyReportView({
           aria-busy={isLoading}
           className={cn(
             // @container: kart/tablo seçimi pencereye değil, alanın gerçek genişliğine göre
-            "@container flex min-h-0 flex-col gap-3 transition-opacity md:flex-1",
+            "@container flex min-h-0 flex-col gap-2 transition-opacity md:flex-1",
             isLoading && "opacity-60",
           )}
         >
@@ -439,14 +439,14 @@ export function DailyReportView({
 
             {/* Kişiler: geniş alanda tablo */}
             <div className="hidden @3xl:block">
-              <table className="w-full min-w-[900px] table-fixed border-collapse text-[13px]">
+              <table className="w-full min-w-[900px] table-fixed border-collapse text-xs">
                 <thead>
-                  <tr className="text-left text-xs text-subtle">
-                    <Th className="w-[18%] py-2">Kişi</Th>
-                    <Th className="w-[19%] py-2">Araç</Th>
-                    <Th className="w-[13%] py-2">Saat</Th>
-                    <Th className="w-[29%] py-2">Açıklama</Th>
-                    <Th className="w-[21%] py-2">Yönetici Notu</Th>
+                  <tr className="text-left text-[11px] text-subtle">
+                    <Th className="w-[18%] py-1.5">Kişi</Th>
+                    <Th className="w-[19%] py-1.5">Araç</Th>
+                    <Th className="w-[13%] py-1.5">Saat</Th>
+                    <Th className="w-[29%] py-1.5">Açıklama</Th>
+                    <Th className="w-[21%] py-1.5">Yönetici Notu</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -543,7 +543,7 @@ function PersonRows({
           <tr
             key={`${segment.assignmentId}-${segment.from}`}
             className={cn(
-              "h-[30px] align-middle",
+              "h-[26px] align-middle",
               isLast && "border-b border-secondary last:border-b-0",
             )}
           >
@@ -556,7 +556,7 @@ function PersonRows({
             <td className="px-3 py-0.5">
               {/* Plaka ve model yan yana: satır tek sıra kalsın */}
               <div className="flex min-w-0 items-center gap-1.5">
-                <PlateBadge plate={vehicle.plate} />
+                <PlateBadge plate={vehicle.plate} size="sm" />
                 <span
                   title={vehicle.brandModel}
                   className="min-w-0 truncate text-[11px] text-muted-foreground"
@@ -570,7 +570,7 @@ function PersonRows({
 
             <td className="px-3 py-0.5">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
                   {clockLabel(segment, date)}
                 </span>
                 {runsIntoEvening(segment, date) && (
@@ -627,7 +627,7 @@ function PersonRows({
           <tr
             key={`${item.mode}-${item.plate ?? ""}`}
             className={cn(
-              "h-[30px] align-middle",
+              "h-[26px] align-middle",
               index === count - 1 &&
                 "border-b border-secondary last:border-b-0",
             )}

@@ -165,7 +165,7 @@ export function WeeklyReportView({
       aria-busy={isLoading}
       className={cn(
         // @container: kart/tablo seçimi pencereye değil, alanın gerçek genişliğine göre
-        "@container flex min-h-0 flex-col gap-3 transition-opacity md:flex-1",
+        "@container flex min-h-0 flex-col gap-2 transition-opacity md:flex-1",
         isLoading && "opacity-60",
       )}
     >
@@ -193,9 +193,9 @@ export function WeeklyReportView({
 
         {/* Geniş alan: kişi × gün tablosu */}
         <div className="hidden @5xl:block">
-          <table className="w-full min-w-[1180px] table-fixed border-collapse text-[13px]">
+          <table className="w-full min-w-[1180px] table-fixed border-collapse text-xs">
             <thead>
-              <tr className="text-left text-xs text-subtle">
+              <tr className="text-left text-[11px] text-subtle">
                 <th
                   scope="col"
                   className="sticky top-0 left-0 z-20 w-[190px] bg-card px-3 py-1.5 font-medium shadow-[inset_0_-1px_0_var(--border)]"
@@ -251,7 +251,7 @@ export function WeeklyReportView({
                     key={person.id}
                     className="border-b border-secondary align-middle last:border-b-0"
                   >
-                    <td className="sticky left-0 z-[5] bg-card px-3 py-1">
+                    <td className="sticky left-0 z-[5] bg-card px-3 py-0.5">
                       <div className="flex items-center gap-2">
                         <PersonAvatar
                           person={{ id: person.id, fullName: person.name }}
@@ -270,7 +270,7 @@ export function WeeklyReportView({
                       <td
                         key={day}
                         className={cn(
-                          "px-2 py-1",
+                          "px-2 py-0.5",
                           isWeekend(day) && "bg-secondary/40",
                           day === today && "bg-accent/25",
                         )}
@@ -283,7 +283,7 @@ export function WeeklyReportView({
                       </td>
                     ))}
 
-                    <td className="px-3 py-1 text-xs">
+                    <td className="px-3 py-0.5 text-xs">
                       <DayTotals person={person} />
                       {person.poolMinutes > 0 && (
                         <span
@@ -465,9 +465,9 @@ function DayCell({
                 .filter(Boolean)
                 .join("\n") || undefined
             }
-            className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5"
+            className="flex min-w-0 flex-wrap items-center gap-x-1"
           >
-            <PlateBadge plate={vehicle.plate} />
+            <PlateBadge plate={vehicle.plate} size="sm" />
             <span className="flex flex-wrap items-center gap-1">
               <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
                 {rangeInDay(segment, date)}
@@ -514,7 +514,7 @@ function DayCell({
         <li
           key={`${item.mode}-${item.plate ?? ""}`}
           title={item.description ?? undefined}
-          className="flex min-w-0 flex-col gap-0.5"
+          className="flex min-w-0 flex-col"
         >
           <OwnTransportBadge item={item} />
           {item.description && (
