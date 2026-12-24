@@ -103,7 +103,12 @@ export function OfferFormPanel({
   function fillContactFromFirm(contact: FirmContact | null) {
     const person = contact?.persons[0];
     if (!contact || !person) return;
-    fillContact(person, `${describeSource(contact.personsFrom)} dolduruldu.`);
+       fillContact(
+      person,
+      contact.personsFrom
+        ? `${describeSource(contact.personsFrom)} dolduruldu.`
+        : "Kokpit'teki firma kaydından dolduruldu.",
+    );
   }
 
   // Şablona göre sorulan ek bilgiler (OSGB)
