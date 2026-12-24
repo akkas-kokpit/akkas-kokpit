@@ -159,10 +159,19 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
 /**
  * Başka bir izni de açan izinler: Görev Raporları'nda "ekibinin işleri" ve
  * "Bütün görevleri yönet" sayfayı da açar (sayfa izni = "kendi işleri").
+ * Hukuk Takip'te de aynı: sayfa izni = "kendi davaları".
  */
 const IMPLIED_PERMISSIONS: readonly { when: Permission; add: Permission }[] = [
   { when: "task-reports:team", add: "task-reports:view" },
   { when: "tasks:manage-all", add: "task-reports:view" },
+  { when: "legal:view-all", add: "legal:view" },
+  { when: "legal:manage", add: "legal:view-all" },
+  { when: "legal:manage", add: "legal:view" },
+  // Alacak Takibi ayrı verilebilir (tahsilat ekibi davaları görmez); davaların tamamını gören bunu da görür
+  { when: "legal:manage", add: "legal-debts:manage" },
+  { when: "legal:view-all", add: "legal-debts:view" },
+  { when: "legal-debts:manage", add: "legal-debts:view" },
+  { when: "legal-debts:view", add: "legal:view" },
 ];
 
 function withImpliedPermissions(permissions: Permission[]): Permission[] {
