@@ -2,10 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CalendarDays,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Loader2,
   MessageSquarePlus,
   Trash2,
@@ -17,12 +14,15 @@ import { Th } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { PersonAvatar } from "@/components/person-avatar";
 import { fullName, todayInIstanbul } from "@/lib/assignments";
-import { addDays, formatDayLong, relativeDayLabel } from "@/lib/daily-entries";
+import { formatDayLong } from "@/lib/daily-entries";
 import {
   fetchDailyReport,
+  isUnusedSegment,
+  matchesReportSearch,
   passengerLabel,
   updateDailyManagerNote,
   type DailyReport,
+  type OwnTransportItem,
   type ReportVehicle,
   type UsageSegment,
 } from "@/lib/daily-reports";
@@ -34,13 +34,18 @@ import {
   ActivityList,
   CancellationsTable,
   ErrorNote,
-  ExportButton,
 } from "./car-reports/report-parts";
+import { OwnTransportBadge } from "./car-reports/own-transport-badge";
 
 /** Kişinin o gün kullandığı bir araç ve saati */
 type Usage = { vehicle: ReportVehicle; segment: UsageSegment };
-/** Bir kişi ve gün içindeki kullanımları */
-type PersonRow = { id: number; name: string; usages: Usage[] };
+/** Bir kişi, gün içindeki araç kullanımları ve şahsi araç / toplu taşıma kayıtları */
+type PersonRow = {
+  id: number;
+  name: string;
+  usages: Usage[];
+  own: OwnTransportItem[];
+};
 
 type NoteEditor = {
   assignmentId: number;
@@ -113,34 +118,54 @@ function PassengerLine({ segment }: { segment: UsageSegment }) {
 
 /** Araç bazlı rapor verisini kişi bazlı satırlara çevirir */
 function buildPeople(report: DailyReport): PersonRow[] {
-  const people = new Map<string, Usage[]>();
-  /** Kişinin id'si: avatar (profil fotoğrafı) için */
-  const ids = new Map<string, number>();
+  const people = new Map<number, PersonRow>();
+  const personOf = (user: UsageSegment["user"]) => {
+    const person = people.get(user.id) ?? {
+      id: user.id,
+      name: fullName(user),
+      usages: [],
+      own: [],
+    };
+    people.set(user.id, person);
+    return person;
+  };
 
   for (const row of report.vehicles) {
     for (const segment of row.segments) {
-      const name = fullName(segment.user);
-      const list = people.get(name) ?? [];
-      list.push({ vehicle: row.vehicle, segment });
-      people.set(name, list);
-      ids.set(name, segment.user.id);
+      personOf(segment.user).usages.push({ vehicle: row.vehicle, segment });
     }
   }
+  // Şahsi araç / toplu taşımayla gidenler: şirket aracı olmasa da listede
+  for (const item of report.ownTransport) personOf(item.user).own.push(item);
 
-  return [...people.entries()]
-    .map(([name, usages]) => ({
-      id: ids.get(name)!,
-      name,
-      usages: usages.sort(
-        (a, b) => Date.parse(a.segment.from) - Date.parse(b.segment.from),
-      ),
+  return [...people.values()]
+    .map((person) => ({
+      ...person,
+      // Kullanmadığı şirket aracı kişinin satırında görünmez
+      usages: person.usages
+        .filter(({ segment }) => !isUnusedSegment(segment, person.own))
+        .sort(
+          (a, b) => Date.parse(a.segment.from) - Date.parse(b.segment.from),
+        ),
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "tr"));
 }
 
-export function DailyReportScreen() {
-  const [today] = useState(todayInIstanbul);
-  const [date, setDate] = useState(today);
+/**
+ * Araç raporu ekranının gün görünümü. Gün seçimi, arama ve Excel düğmesi
+ * üst ekranda (vehicle-report-screen).
+ */
+export function DailyReportView({
+  date,
+  query,
+  onChanged,
+}: {
+  date: string;
+  /** Kişi ya da plaka araması */
+  query: string;
+  /** Yönetici notu değişti: haftalık veri de yenilensin */
+  onChanged: () => void;
+}) {
   const [report, setReport] = useState<DailyReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -148,14 +173,6 @@ export function DailyReportScreen() {
   const [isSavingNote, setIsSavingNote] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
   const requestRef = useRef(0);
-  const dateInputRef = useRef<HTMLInputElement>(null);
-
-  function changeDate(nextDate: string) {
-    if (isSavingNote) return;
-    setNoteEditor(null);
-    setNoteError(null);
-    setDate(nextDate);
-  }
 
   function editNote(
     segment: UsageSegment,
@@ -202,24 +219,13 @@ export function DailyReportScreen() {
       }
 
       setNoteEditor(null);
+      onChanged();
     } catch (err) {
       setNoteError(
         err instanceof Error ? err.message : "Yönetici notu kaydedilemedi.",
       );
     } finally {
       setIsSavingNote(false);
-    }
-  }
-
-  function openCalendar() {
-    const input = dateInputRef.current;
-    if (!input) return;
-    try {
-      // Chrome, Edge, Firefox ve Safari'nin güncel sürümleri destekliyor
-      input.showPicker();
-    } catch {
-      input.focus();
-      input.click();
     }
   }
 
@@ -243,7 +249,23 @@ export function DailyReportScreen() {
       });
   }, [date]);
 
-  const people = useMemo(() => (report ? buildPeople(report) : []), [report]);
+  const people = useMemo(
+    () =>
+      (report ? buildPeople(report) : []).filter((person) =>
+        matchesReportSearch(
+          person.name,
+          [
+            ...person.usages.map((usage) => usage.vehicle.plate),
+            ...person.own.map((item) => item.plate ?? "Toplu taşıma"),
+          ],
+          query,
+        ),
+      ),
+    [report, query],
+  );
+  const emptyText = query.trim()
+    ? "Aramaya uygun kişi bulunamadı."
+    : "Bu gün için kayıt yok.";
 
   const idleVehicles = useMemo(
     () =>
@@ -255,89 +277,8 @@ export function DailyReportScreen() {
     [report],
   );
 
-  const relative = relativeDayLabel(date, today);
-
   return (
     <div className="flex flex-col gap-5">
-      {/* Başlık ve gün seçimi */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">
-            Günlük araç raporu
-          </h1>
-          {report && (
-            <p className="text-sm text-muted-foreground">
-              {people.length} kişi · {report.totals.used} araç kullanıldı ·{" "}
-              {report.totals.unused} araç boşta
-            </p>
-          )}
-        </div>
-
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <div className="flex h-9 flex-1 items-center rounded-lg border border-border bg-popover sm:flex-none">
-            <button
-              type="button"
-              aria-label="Önceki gün"
-              onClick={() => changeDate(addDays(date, -1))}
-              className="flex h-full w-9 items-center justify-center rounded-l-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-            >
-              <ChevronLeft className="size-4" aria-hidden />
-            </button>
-
-            {/* Tarihe tıklayınca tarayıcının takvimi açılır */}
-            <div className="relative h-full min-w-0 flex-1 border-x border-border sm:flex-none">
-              <button
-                type="button"
-                aria-label="Takvimden gün seç"
-                onClick={openCalendar}
-                className="flex h-full w-full min-w-0 items-center justify-center gap-2 px-3 text-sm font-medium hover:bg-secondary sm:justify-start"
-              >
-                <CalendarDays
-                  className="size-4 text-muted-foreground"
-                  aria-hidden
-                />
-                <span className="truncate capitalize">{formatDayLong(date)}</span>
-                {relative && (
-                  <span className="text-xs font-normal text-muted-foreground">
-                    {relative}
-                  </span>
-                )}
-              </button>
-              {/* Görünmez tarih kutusu: takvim bunun altında açılır */}
-              <input
-                ref={dateInputRef}
-                type="date"
-                tabIndex={-1}
-                aria-hidden
-                value={date}
-                onChange={(e) => e.target.value && changeDate(e.target.value)}
-                className="pointer-events-none absolute bottom-0 left-0 h-0 w-full opacity-0"
-              />
-            </div>
-
-            <button
-              type="button"
-              aria-label="Sonraki gün"
-              onClick={() => changeDate(addDays(date, 1))}
-              className="flex h-full w-9 items-center justify-center rounded-r-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-            >
-              <ChevronRight className="size-4" aria-hidden />
-            </button>
-          </div>
-
-          {date !== today && (
-            <Button
-              variant="outline"
-              onClick={() => changeDate(today)}
-              className="h-9"
-            >
-              Bugün
-            </Button>
-          )}
-          <ExportButton kind="daily" value={date} />
-        </div>
-      </div>
-
       {error && <ErrorNote message={error} />}
 
       {noteEditor && (
@@ -470,32 +411,16 @@ export function DailyReportScreen() {
             isLoading && "opacity-60",
           )}
         >
-          {/* Boştaki araçlar: tek satırda plakalar */}
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5">
-            <span className="mr-1 text-sm font-medium">Boştaki araçlar</span>
-            {idleVehicles.length === 0 ? (
-              <span className="text-sm text-muted-foreground">
-                Bugün boşta kalan araç yok
-              </span>
-            ) : (
-              idleVehicles.map((vehicle) => (
-                <span key={vehicle.id} title={vehicle.brandModel}>
-                  <PlateBadge plate={vehicle.plate} className="opacity-70" />
-                </span>
-              ))
-            )}
-          </div>
-
           {/* Kişiler: dar alanda kart listesi (telefon, tablet) */}
           <ul className="divide-y divide-secondary overflow-hidden rounded-xl border border-border bg-card @3xl:hidden">
             {people.length === 0 ? (
               <li className="px-4 py-10 text-center text-[13px] text-muted-foreground">
-                Bu gün kimseye araç verilmemiş.
+                {emptyText}
               </li>
             ) : (
               people.map((person) => (
                 <PersonCard
-                  key={person.name}
+                  key={person.id}
                   person={person}
                   date={report.date}
                   canEdit={!isLoading && report.date === date && date >= todayInIstanbul()}
@@ -507,15 +432,15 @@ export function DailyReportScreen() {
 
           {/* Kişiler: geniş alanda tablo */}
           <div className="hidden overflow-hidden rounded-xl border border-border bg-card @3xl:block">
-            <div className="max-h-[calc(100dvh-280px)] min-h-[280px] overflow-auto">
+            <div className="max-h-[max(360px,calc(100dvh-345px))] overflow-auto">
               <table className="w-full min-w-[900px] table-fixed border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
-                    <Th className="w-[20%]">Kişi</Th>
-                    <Th className="w-[18%]">Araç</Th>
-                    <Th className="w-[16%]">Saat</Th>
-                    <Th className="w-[23%]">Açıklama</Th>
-                    <Th className="w-[23%]">Yönetici Notu</Th>
+                    <Th className="w-[18%] py-2">Kişi</Th>
+                    <Th className="w-[19%] py-2">Araç</Th>
+                    <Th className="w-[13%] py-2">Saat</Th>
+                    <Th className="w-[29%] py-2">Açıklama</Th>
+                    <Th className="w-[21%] py-2">Yönetici Notu</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -525,13 +450,13 @@ export function DailyReportScreen() {
                         colSpan={5}
                         className="px-3.5 py-10 text-center text-muted-foreground"
                       >
-                        Bu gün kimseye araç verilmemiş.
+                        {emptyText}
                       </td>
                     </tr>
                   ) : (
                     people.map((person) => (
                       <PersonRows
-                        key={person.name}
+                        key={person.id}
                         person={person}
                         date={report.date}
                         canEdit={!isLoading && report.date === date && date >= todayInIstanbul()}
@@ -542,6 +467,29 @@ export function DailyReportScreen() {
                 </tbody>
               </table>
             </div>
+          </div>
+
+          {/* Boştaki araçlar: tek satırda plakalar */}
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-1.5">
+            <span className="mr-1 text-sm font-medium">
+              Boştaki araçlar
+              {idleVehicles.length > 0 && (
+                <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">
+                  {idleVehicles.length}
+                </span>
+              )}
+            </span>
+            {idleVehicles.length === 0 ? (
+              <span className="text-sm text-muted-foreground">
+                Boşta kalan araç yok
+              </span>
+            ) : (
+              idleVehicles.map((vehicle) => (
+                <span key={vehicle.id} title={vehicle.brandModel}>
+                  <PlateBadge plate={vehicle.plate} className="opacity-70" />
+                </span>
+              ))
+            )}
           </div>
 
           {/* İkincil bilgiler: kapalı gelir, istenirse açılır */}
@@ -578,7 +526,7 @@ function PersonRows({
   canEdit: boolean;
   onEditNote: EditNoteHandler;
 }) {
-  const count = person.usages.length;
+  const count = person.usages.length + person.own.length;
 
   return (
     <Fragment>
@@ -590,25 +538,17 @@ function PersonRows({
           <tr
             key={`${segment.assignmentId}-${segment.from}`}
             className={cn(
-              "align-middle",
+              "h-[30px] align-middle",
               isLast && "border-b border-secondary last:border-b-0",
             )}
           >
             {isFirst && (
-              <td rowSpan={count} className="px-3 py-1">
-                <div className="flex items-center gap-2">
-                  <PersonAvatar
-                    person={{ id: person.id, fullName: person.name }}
-                    className="size-5 text-[9px]"
-                  />
-                  <span className="truncate font-medium" title={person.name}>
-                    {person.name}
-                  </span>
-                </div>
+              <td rowSpan={count} className="px-3 py-0.5">
+                <PersonName person={person} />
               </td>
             )}
 
-            <td className="px-3 py-1">
+            <td className="px-3 py-0.5">
               {/* Plaka ve model yan yana: satır tek sıra kalsın */}
               <div className="flex min-w-0 items-center gap-1.5">
                 <PlateBadge plate={vehicle.plate} />
@@ -623,7 +563,7 @@ function PersonRows({
               <PassengerLine segment={segment} />
             </td>
 
-            <td className="px-3 py-1">
+            <td className="px-3 py-0.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
                   {clockLabel(segment, date)}
@@ -641,7 +581,7 @@ function PersonRows({
               </div>
             </td>
 
-            <td className="px-3 py-2 leading-snug">
+            <td className="px-3 py-0.5 leading-snug">
               {segment.description?.trim() || (
                 <span className="text-subtle italic">
                   Henüz açıklama girilmedi
@@ -649,8 +589,8 @@ function PersonRows({
               )}
             </td>
 
-            <td className="px-3 py-2 leading-snug">
-              <div className="flex items-start justify-between gap-2">
+            <td className="px-3 py-0.5 leading-snug">
+              <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0 break-words">
                   {segment.note?.trim() || (
                     <span className="text-subtle italic">
@@ -665,7 +605,7 @@ function PersonRows({
                     aria-label={`${vehicle.plate} için yeni not ekle`}
                     title="Yeni not ekle"
                     onClick={() => onEditNote(segment, vehicle, person.name)}
-                    className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
                   >
                     <MessageSquarePlus className="size-3.5" aria-hidden />
                   </button>
@@ -675,7 +615,50 @@ function PersonRows({
           </tr>
         );
       })}
+
+      {person.own.map((item, i) => {
+        const index = person.usages.length + i;
+        return (
+          <tr
+            key={`${item.mode}-${item.plate ?? ""}`}
+            className={cn(
+              "h-[30px] align-middle",
+              index === count - 1 &&
+                "border-b border-secondary last:border-b-0",
+            )}
+          >
+            {index === 0 && (
+              <td rowSpan={count} className="px-3 py-0.5">
+                <PersonName person={person} />
+              </td>
+            )}
+            <td className="px-3 py-0.5">
+              <OwnTransportBadge item={item} />
+            </td>
+            <td className="px-3 py-0.5" />
+            <td className="px-3 py-0.5 leading-snug">
+              {item.description}
+            </td>
+            <td className="px-3 py-0.5" />
+          </tr>
+        );
+      })}
     </Fragment>
+  );
+}
+
+/** Tablodaki kişi hücresi: avatar ve ad */
+function PersonName({ person }: { person: PersonRow }) {
+  return (
+    <div className="flex items-center gap-2">
+      <PersonAvatar
+        person={{ id: person.id, fullName: person.name }}
+        className="size-5 text-[9px]"
+      />
+      <span className="truncate font-medium" title={person.name}>
+        {person.name}
+      </span>
+    </div>
   );
 }
 
@@ -772,6 +755,17 @@ function PersonCard({
                 </p>
               </div>
             </div>
+          </li>
+        ))}
+        {person.own.map((item) => (
+          <li
+            key={`${item.mode}-${item.plate ?? ""}`}
+            className="flex flex-col gap-1"
+          >
+            <OwnTransportBadge item={item} />
+            <p className="whitespace-pre-line text-[13px] leading-snug">
+              {item.description}
+            </p>
           </li>
         ))}
       </ul>

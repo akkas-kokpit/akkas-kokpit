@@ -68,11 +68,44 @@ export type VehicleUsageRow = {
   utilization: number | null;
 };
 
+/**
+ * Kişinin bir gün şahsi araçla ya da toplu taşımayla girdiği kayıtlar.
+ * Aynı gün aynı ulaşımla birden çok kayıt varsa açıklamalar birleştirilir.
+ */
+export type OwnTransportItem = {
+  date: string;
+  user: PersonSummary;
+  mode: "PERSONAL_VEHICLE" | "PUBLIC_TRANSPORT";
+  /** Şahsi aracın plakası (toplu taşımada boş) */
+  plate: string | null;
+  description: string | null;
+  /** O gün atanmış ama kullanılmamış şirket aracının plakası */
+  unusedPlate: string | null;
+};
+
+/**
+ * Kişi o gün şirket aracıyla hiç kayıt girmeyip şahsi araç / toplu taşıma
+ * seçtiyse aracı kullanmamıştır. Araçta not ya da ilave kişi varsa yine görünür.
+ */
+export function isUnusedSegment(
+  segment: UsageSegment,
+  own: OwnTransportItem[],
+): boolean {
+  return (
+    own.some((item) => item.unusedPlate) &&
+    !segment.description?.trim() &&
+    !segment.note?.trim() &&
+    (segment.passengers ?? []).length === 0
+  );
+}
+
 export type DailyReport = {
   date: string;
   generatedAt: string;
   vehicles: VehicleUsageRow[];
   unusedVehicles: ReportVehicle[];
+  /** Şahsi araç ve toplu taşımayla girilen kayıtlar */
+  ownTransport: OwnTransportItem[];
   cancellations: CancelledItem[];
   activity: ActivityItem[];
   totals: {
@@ -93,6 +126,8 @@ export type WeeklyReport = {
     days: { date: string; segments: UsageSegment[]; usedMinutes: number }[];
   })[];
   people: { user: PersonSummary; poolMinutes: number; vehicles: string[] }[];
+  /** Şahsi araç ve toplu taşımayla girilen kayıtlar */
+  ownTransport: OwnTransportItem[];
   cancellations: CancelledItem[];
   activity: ActivityItem[];
   totals: {
@@ -238,6 +273,22 @@ export async function downloadReport(
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+/* ---------- Arama ---------- */
+
+function toSearchText(value: string): string {
+  return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
+}
+
+/** Araç raporunda arama: kişi adı, plaka ya da "toplu taşıma" */
+export function matchesReportSearch(
+  name: string,
+  plates: string[],
+  query: string,
+): boolean {
+  const text = toSearchText(query);
+  return !text || [name, ...plates].some((v) => toSearchText(v).includes(text));
 }
 
 /* ---------- Biçimlendirme ---------- */

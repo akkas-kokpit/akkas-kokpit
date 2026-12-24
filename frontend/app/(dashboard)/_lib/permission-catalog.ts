@@ -309,7 +309,7 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
 };
 
 function pageInfo(permission: PagePermission): PermissionInfo {
-  // Aynı izin birden fazla sayfada olabilir (ör. günlük/haftalık araç raporu);
+  // Aynı izin birden fazla sayfada olabilir (ör. aynı modülün iki ekranı);
   // açıklama ve başlık ilk sayfadan alınır.
   const items = navigationItems.filter((item) => item.permission === permission);
   const first = items[0];
