@@ -54,6 +54,21 @@ function resultText(call: SwitchboardExcelCall): string {
     return call.callbackAt ? "Geri dönüldü" : "Geri aranacak";
 }
 
+/** Aramanın yazıya dökülmüş hali; Excel ve e-postadaki tablo aynı bilgiyi gösterir */
+export function describeCall(call: SwitchboardExcelCall) {
+    return {
+        date: dateFmt.format(call.calledAt),
+        time: timeFmt.format(call.calledAt),
+        company: call.companyName ?? "",
+        caller: call.callerName ?? "",
+        phone: call.callerPhone ?? "",
+        employee: call.employee ? `${call.employee.firstName} ${call.employee.lastName}`.trim() : "Resepsiyon",
+        result: resultText(call),
+        note: [call.note, call.callbackNote ? `Geri dönüş: ${call.callbackNote}` : null].filter(Boolean).join("\n"),
+        waiting: call.outcome === "CALLBACK" && !call.callbackAt,
+    };
+}
+
 /** calls eskiden yeniye sıralı gelir */
 export async function buildSwitchboardExcel(calls: SwitchboardExcelCall[], title: string): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
@@ -81,22 +96,23 @@ export async function buildSwitchboardExcel(calls: SwitchboardExcelCall[], title
     });
 
     calls.forEach((call, index) => {
+        const info = describeCall(call);
         const row = sheet.addRow([
-            dateFmt.format(call.calledAt),
-            timeFmt.format(call.calledAt),
-            call.companyName ?? "",
-            call.callerName ?? "",
-            call.callerPhone ?? "",
-            call.employee ? `${call.employee.firstName} ${call.employee.lastName}`.trim() : "Resepsiyon",
-            resultText(call),
-            [call.note, call.callbackNote ? `Geri dönüş: ${call.callbackNote}` : null].filter(Boolean).join("\n"),
+            info.date,
+            info.time,
+            info.company,
+            info.caller,
+            info.phone,
+            info.employee,
+            info.result,
+            info.note,
         ]);
         row.alignment = { vertical: "top", wrapText: true };
         row.eachCell({ includeEmpty: true }, (cell) => {
             cell.border = { bottom: { style: "thin", color: { argb: C.line } } };
             if (index % 2 === 1) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: C.zebra } };
         });
-        if (call.outcome === "CALLBACK" && !call.callbackAt) {
+        if (info.waiting) {
             const cell = row.getCell(RESULT_COLUMN);
             cell.font = { bold: true, color: { argb: C.amber } };
             cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: C.amberSoft } };
