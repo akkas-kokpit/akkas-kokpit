@@ -70,11 +70,28 @@ export function formatPhoneInput(raw: string, options?: { allowForeign?: boolean
  * - empty: boş · partial: yazılıyor (eksik rakam) · valid: gönderilebilir
  * - not_mobile: 05 ile başlamıyor (sabit hat ya da yanlış) · too_long: fazla rakam
  */
-export type MobileCheck = "empty" | "partial" | "valid" | "not_mobile" | "too_long";
+export type MobileCheck = "empty" | "partial" | "valid" | "not_mobile" | "too_long" | "foreign";
+
+/**
+ * Yabancı numara: "+" ya da "00" ve 90 dışında ülke kodu ("+49 176 1234 5678"). Uluslararası
+ * biçim 8–15 rakam. Artısız yazılan numara her zaman Türkiye numarası sayılır.
+ */
+function foreignCheck(raw: string): "partial" | "too_long" | "foreign" | null {
+    const t = raw.trim();
+    if (!t.startsWith("+") && !t.startsWith("00")) return null;
+    const body = t.replace(/\D/g, "").slice(t.startsWith("00") ? 2 : 0);
+    if (!body || "90".startsWith(body) || body.startsWith("90")) return null;
+    if (body.startsWith("0")) return null;
+    if (body.length < 8) return "partial";
+    if (body.length > 15) return "too_long";
+    return "foreign";
+}
 
 export function checkMobile(raw: string): MobileCheck {
     const trimmed = raw.trim();
     if (!trimmed) return "empty";
+    const foreign = foreignCheck(trimmed);
+    if (foreign) return foreign;
     let d = trimmed.replace(/\D/g, "");
     if (trimmed.startsWith("+") || trimmed.startsWith("00")) {
         d = trimmed.startsWith("00") ? d.slice(2) : d;
@@ -120,5 +137,11 @@ export function checkPhone(raw: string): PhoneCheck {
     return /^0([234]\d{9}|850\d{7})$/.test(d) ? "landline" : "not_mobile";
 }
 
-/** 90XXXXXXXXXX ya da 0XXXXXXXXXX cep mi (WhatsApp gider) */
-export const isMobileNumber = (value: string) => /^(90|0)?5\d{9}$/.test(value.replace(/\D/g, ""));
+/** Kayıtlı yabancı numara mı (90 ile başlamayan 8–15 rakam; "+4917612345678" ya da "4917612345678") */
+export const isForeignNumber = (value: string) => {
+    const d = value.replace(/\D/g, "");
+    return !d.startsWith("90") && !d.startsWith("0") && /^[1-9]\d{7,14}$/.test(d) && !/^5\d{9}$/.test(d);
+};
+
+/** 90XXXXXXXXXX ya da 0XXXXXXXXXX cep mi, ya da yabancı numara mı (WhatsApp gider) */
+export const isMobileNumber = (value: string) => /^(90|0)?5\d{9}$/.test(value.replace(/\D/g, "")) || isForeignNumber(value);

@@ -25,6 +25,7 @@ import {
   inboxConversations,
   inboxStamp,
   markRepliesSeen,
+  messageStats,
   getRuleSettings,
   recordCallOutcome,
   resolveMissing,
@@ -547,6 +548,7 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
     const current = await getRuleSettings(prisma);
     const dailyLimit = optionalNumber(req.body?.dailyLimit, "Günlük WhatsApp sınırı") ?? current.dailyLimit;
     const maxBalanceAge = optionalNumber(req.body?.maxBalanceAge, "Bakiye en fazla kaç günlük") ?? current.maxBalanceAge;
+    const minBalance = optionalNumber(req.body?.minBalance, "Küçük bakiye sınırı") ?? current.minBalance;
     if (minAmount == null || minMonths == null || resendDays == null) {
       throw new AppError("Tutar, ay sayısı ve gün aralığını girin.", {
         statusCode: HTTP_STATUS.BAD_REQUEST,
@@ -555,7 +557,7 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
     }
     const rules = await updateRuleSettings(
       prisma,
-      { minAmount, minMonths, resendDays, maxUnanswered, dailyLimit, maxBalanceAge },
+      { minAmount, minBalance, minMonths, resendDays, maxUnanswered, dailyLimit, maxBalanceAge },
       req.user!.id,
     );
     const changes = auditFieldChanges(
@@ -568,6 +570,7 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
         maxUnanswered: "Dönüşsüz mesaj sınırı",
         dailyLimit: "Günlük WhatsApp sınırı",
         maxBalanceAge: "Bakiye en fazla kaç günlük",
+        minBalance: "Küçük bakiye sınırı",
       },
     );
     await auditReceivable(req, AuditAction.UPDATE, `Mesaj kuralları değişti${changes ? `: ${changes}` : ""}`);
@@ -578,6 +581,16 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
 });
 
 /* ---------- WhatsApp (Kapso) ---------- */
+
+/* WhatsApp gönderim sayıları (Genel durum kartı); kendi firmalarını görenler yalnız onları sayar */
+receivableRouter.get("/message-stats", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    const allowed = await allowedFirmRefs(prisma, await accessOf(req));
+    res.status(200).json(await messageStats(prisma, allowed));
+  } catch (error) {
+    next(error);
+  }
+});
 
 /* WhatsApp gelen kutusu: son 60 günde cevap yazan firmaların sohbetleri (son hareket üstte) */
 receivableRouter.get("/inbox", requirePermission("receivables:send"), async (req, res, next) => {
