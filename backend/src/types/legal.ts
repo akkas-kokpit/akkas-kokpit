@@ -54,7 +54,7 @@ export type LegalCandidateItem = { id: number; fullName: string; title: string |
 
 export type LegalCaseItem = {
     id: number;
-    company: { id: number; name: string; parentId: number | null; parentName: string | null };
+    company: { id: number; name: string };
     lawyer: { id: number; name: string } | null;
     type: LegalCaseType;
     status: LegalCaseStatus;

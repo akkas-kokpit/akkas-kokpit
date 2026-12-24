@@ -119,10 +119,7 @@ function toDetail(row: LegalDebtDetailRow): LegalDebtDetail {
 }
 
 function toCustomer(row: LegalDebtCustomerRow): LegalDebtCustomer {
-    const contact = row.contacts
-        .map((item) => [item.fullName, item.phone, item.email].filter(Boolean).join(" "))
-        .join("\n");
-    return { id: row.id, name: row.name, units: row.units, contact: contact || null };
+    return { id: row.id, name: row.name, units: row.units };
 }
 
 /** Excel'deki "OSGB" gibi kısa ad → grup firması; tek aday yoksa null */
@@ -174,8 +171,15 @@ export class LegalDebtService {
     }
 
     async searchCustomers(query: string): Promise<LegalDebtCustomer[]> {
-        if (normalizeSearch(query).length < 2) return [];
-        return (await this.repository.searchCustomers(query)).map(toCustomer);
+        const q = normalizeSearch(query);
+        if (q.length < 2) return [];
+        // Sıra ziyaret raporundaki gibi: adı yazılanla başlayanlar, sonra daha önce görüşülenler
+        const rank = (row: LegalDebtCustomerRow) =>
+            (normalizeSearch(row.name).startsWith(q) ? 0 : 2) + (row.contacts.length > 0 ? 0 : 1);
+        return (await this.repository.searchCustomers(query))
+            .sort((a, b) => rank(a) - rank(b))
+            .slice(0, 20)
+            .map(toCustomer);
     }
 
     async create(actor: LegalActor, input: CreateLegalDebtInput): Promise<LegalDebtDetail> {

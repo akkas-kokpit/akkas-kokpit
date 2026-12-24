@@ -47,7 +47,7 @@ import { LegalCaseDialog } from "./legal-case-dialog";
 import { LegalCasesTable } from "./legal-cases-table";
 import { LegalDebtsTab } from "./legal-debts-tab";
 import { LegalLawyersTab } from "./legal-lawyers-tab";
-import { Field, LabelOptions, NoticeBar, companyTree, readableError, useNotice } from "./legal-ui";
+import { Field, LabelOptions, NoticeBar, readableError, useNotice } from "./legal-ui";
 
 type Tab = "cases" | "debts" | "lawyers";
 
@@ -66,11 +66,8 @@ type Data = { cases: LegalCase[]; lawyers: LegalLawyer[]; companies: LegalCompan
 
 const NO_LAWYER = "none";
 
-/** "Bu üst firmanın kendisi": alt firmalarının dosyaları gelmez */
-const SELF = "self";
-
 /**
- * Hukuk Takip: firma → alt firma → avukat seçilir, altında dosyalar listelenir.
+ * Hukuk Takip: firma ve avukat seçilir, altında dosyalar listelenir.
  * Kartlar seçili firma ve avukata göre sayılır. "Tüm davalar" izni olmayan kişiye
  * backend yalnızca kendi dosyalarını gönderir; ona Avukatlar sekmesi gösterilmez.
  * Yalnızca Alacak Takibi izni olan kişi (tahsilat ekibi) Dosyalar sekmesini de görmez.
@@ -85,8 +82,7 @@ export function LegalScreen() {
 
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [parentId, setParentId] = useState("");
-  const [childId, setChildId] = useState("");
+  const [companyId, setCompanyId] = useState("");
   const [lawyerId, setLawyerId] = useState("");
   const [status, setStatus] = useState<StatusFilter>("OPEN");
   const [type, setType] = useState<LegalCaseType | "">("");
@@ -123,28 +119,16 @@ export function LegalScreen() {
   const slug = useSearchParams().get("sekme");
   const tab = (tabs.find((item) => item.slug === slug) ?? tabs[0]!).value;
 
-  const tree = useMemo(() => companyTree(data?.companies ?? []), [data]);
-  const parent = tree.find((node) => String(node.company.id) === parentId) ?? null;
-
-  /** Seçime giren firmalar; null = hepsi */
-  const companyIds = useMemo(() => {
-    if (!parent) return null;
-    if (childId === SELF) return new Set([parent.company.id]);
-    if (childId) return new Set([Number(childId)]);
-    return new Set([parent.company.id, ...parent.children.map((c) => c.id)]);
-  }, [parent, childId]);
-
   /** Seçili firmaya bakan ya da orada dosyası olan avukatlar */
   const lawyerOptions = useMemo(() => {
     if (!data) return [];
-    const inScope = data.companies.filter((c) => !companyIds || companyIds.has(c.id));
     const withCase = new Set(
-      data.cases.filter((c) => !companyIds || companyIds.has(c.company.id)).map((c) => c.lawyer?.id),
+      data.cases.filter((c) => !companyId || String(c.company.id) === companyId).map((c) => c.lawyer?.id),
     );
     return data.lawyers.filter(
-      (l) => withCase.has(l.id) || (l.selectable && inScope.some((c) => lawyerCovers(l, c))),
+      (l) => withCase.has(l.id) || (l.selectable && (!companyId || lawyerCovers(l, Number(companyId)))),
     );
-  }, [data, companyIds]);
+  }, [data, companyId]);
 
   const lawyerValue =
     lawyerId === NO_LAWYER || lawyerOptions.some((l) => String(l.id) === lawyerId) ? lawyerId : "";
@@ -154,10 +138,10 @@ export function LegalScreen() {
     () =>
       (data?.cases ?? []).filter(
         (item) =>
-          (!companyIds || companyIds.has(item.company.id)) &&
+          (!companyId || String(item.company.id) === companyId) &&
           (!lawyerValue || (lawyerValue === NO_LAWYER ? !item.lawyer : String(item.lawyer?.id) === lawyerValue)),
       ),
-    [data, companyIds, lawyerValue],
+    [data, companyId, lawyerValue],
   );
 
   const today = todayString();
@@ -291,36 +275,15 @@ export function LegalScreen() {
         />
       ) : (
         <>
-          <div className="grid gap-x-10 gap-y-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-3 sm:p-5">
+          <div className="grid gap-x-10 gap-y-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 sm:p-5">
             <Field label="Firma">
               <select
                 className={inputClass}
-                value={parentId}
-                onChange={(e) => {
-                  setParentId(e.target.value);
-                  setChildId("");
-                }}
+                value={companyId}
+                onChange={(e) => setCompanyId(e.target.value)}
               >
                 <option value="">Tümü</option>
-                {tree.map(({ company }) => (
-                  <option key={company.id} value={company.id}>
-                    {company.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Alt firma">
-              <select
-                className={inputClass}
-                value={childId}
-                disabled={!parent?.children.length}
-                onChange={(e) => setChildId(e.target.value)}
-              >
-                <option value="">{!parent ? "Önce firma seçin" : parent.children.length ? "Tümü" : "Alt firması yok"}</option>
-                {parent && parent.children.length > 0 && (
-                  <option value={SELF}>Yalnızca {parent.company.name}</option>
-                )}
-                {parent?.children.map((company) => (
+                {data.companies.map((company) => (
                   <option key={company.id} value={company.id}>
                     {company.name}
                   </option>
@@ -443,7 +406,7 @@ export function LegalScreen() {
           companies={data.companies}
           lawyers={data.lawyers}
           defaults={{
-            companyId: companyIds?.size === 1 ? [...companyIds][0]! : null,
+            companyId: companyId ? Number(companyId) : null,
             lawyerId: lawyerValue && lawyerValue !== NO_LAWYER ? Number(lawyerValue) : null,
           }}
           onClose={() => setAdding(false)}

@@ -10,7 +10,6 @@ import {
   RISK_LABELS,
   legalFileProblem,
   type LegalCaseStatus,
-  type LegalCompany,
   type LegalDocumentType,
   type LegalRisk,
 } from "@/lib/legal";
@@ -104,16 +103,6 @@ export function LabelOptions({ labels }: { labels: Record<string, string> }) {
       {label}
     </option>
   ));
-}
-
-export type CompanyNode = { company: LegalCompany; children: LegalCompany[] };
-
-/** Firmaları üst firma → alt firmalar düzenine çevirir (gelen sıra ada göredir) */
-export function companyTree(companies: LegalCompany[]): CompanyNode[] {
-  const ids = new Set(companies.map((item) => item.id));
-  return companies
-    .filter((item) => item.parentId === null || !ids.has(item.parentId))
-    .map((company) => ({ company, children: companies.filter((item) => item.parentId === company.id) }));
 }
 
 /* -------------------------- Ayrıntı sayfası parçaları -------------------------- */

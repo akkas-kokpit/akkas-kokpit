@@ -70,7 +70,7 @@ export const DOCUMENT_TYPE_LABELS = {
 } as const;
 export type LegalDocumentType = keyof typeof DOCUMENT_TYPE_LABELS;
 
-export type LegalCompany = { id: number; name: string; parentId: number | null; caseCount: number };
+export type LegalCompany = { id: number; name: string; caseCount: number };
 
 export type LegalLawyer = {
   id: number;
@@ -96,7 +96,7 @@ export type LegalCandidate = { id: number; fullName: string; title: string | nul
 
 export type LegalCase = {
   id: number;
-  company: { id: number; name: string; parentId: number | null; parentName: string | null };
+  company: { id: number; name: string };
   lawyer: { id: number; name: string } | null;
   type: LegalCaseType;
   status: LegalCaseStatus;
@@ -229,16 +229,9 @@ export function allowsOutcome(status: LegalCaseStatus): boolean {
   return status === "DECIDED" || status === "FINALIZED" || status === "CLOSED";
 }
 
-/** Avukat bu firmaya bakıyor mu: firması seçilmemişse hepsine; üst firma alt firmalarını kapsar */
-export function lawyerCovers(
-  lawyer: LegalLawyer,
-  company: Pick<LegalCompany, "id" | "parentId">,
-): boolean {
-  return (
-    lawyer.companyIds.length === 0 ||
-    lawyer.companyIds.includes(company.id) ||
-    (company.parentId !== null && lawyer.companyIds.includes(company.parentId))
-  );
+/** Avukat bu firmaya bakıyor mu: firması seçilmemişse hepsine */
+export function lawyerCovers(lawyer: LegalLawyer, companyId: number): boolean {
+  return lawyer.companyIds.length === 0 || lawyer.companyIds.includes(companyId);
 }
 
 const moneyFormat = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" });
