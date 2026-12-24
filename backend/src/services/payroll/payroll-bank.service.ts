@@ -71,6 +71,11 @@ async function periodSlips(periodId: number) {
       userId: true,
       payable: true,
       bankExportId: true,
+      paymentStatus: true,
+      paymentNote: true,
+      paymentStatusAt: true,
+      paymentStatusBy: { select: { firstName: true, lastName: true } },
+      bankExport: { select: { createdAt: true, paymentDate: true } },
       user: {
         select: {
           firstName: true,
@@ -168,6 +173,11 @@ export async function getBankScreen(year: number, month: number) {
         label: scopeLabel(key, slips),
         slipCount: scoped.length,
         exportedCount: scoped.filter((slip) => slip.bankExportId).length,
+        /** Bankadan dönen, yeniden ödenmeyi bekleyen */
+        returnedCount: scoped.filter((slip) => slip.paymentStatus === "RETURNED").length,
+        returnedTotal: toFixed2(
+          scoped.filter((slip) => slip.paymentStatus === "RETURNED").reduce((sum, slip) => sum + money(slip.payable.toFixed(2)), ZERO),
+        ),
         total: toFixed2(scoped.reduce((sum, slip) => sum + money(slip.payable.toFixed(2)), ZERO)),
         payer: await payerFor(key, scoped.length ? scoped : slips),
       };
@@ -200,6 +210,8 @@ export type BankExportInput = {
   company: BankCompanyKey;
   paymentDate: string;
   description: string;
+  /** Yalnız bankadan dönen ödemeler (IBAN düzeltildikten sonra yeniden ödeme) */
+  onlyReturned?: boolean;
 };
 
 /** Oluştur: listeyi üretir, ödeme tarihini döneme yazar, bordroları işaretler, erişimi kaydeder */
@@ -208,8 +220,12 @@ export async function createBankExport(input: BankExportInput, actorId: number) 
   if (!period) badRequest("Bu ay için bordro yok. Önce puantaj fişlerini oluşturup hesaplayın.", "PAYROLL_NO_SLIPS");
 
   const slips = await periodSlips(period.id);
-  const scoped = slips.filter((slip) => inScope(slip, input.company));
-  if (scoped.length === 0) badRequest("Seçilen ay ve firmada bordro yok.", "PAYROLL_NO_SLIPS");
+  const scoped = slips.filter(
+    (slip) => inScope(slip, input.company) && (!input.onlyReturned || slip.paymentStatus === "RETURNED"),
+  );
+  if (scoped.length === 0) {
+    badRequest(input.onlyReturned ? "Bankadan dönen ödeme yok." : "Seçilen ay ve firmada bordro yok.", "PAYROLL_NO_SLIPS");
+  }
 
   const description = asciiUpper(input.description).trim() || defaultDescription(input.year, input.month);
   const rows: { slipId: number; userId: number; sicilNo: string; name: string; iban: string; amount: Money }[] = [];
@@ -246,7 +262,7 @@ export async function createBankExport(input: BankExportInput, actorId: number) 
       data: {
         periodId: period.id,
         paymentDate,
-        branch: label,
+        branch: input.onlyReturned ? `${label} (dönenler)` : label,
         companyId: typeof input.company === "number" ? input.company : null,
         allCompanies: input.company === "all",
         description,
@@ -258,7 +274,11 @@ export async function createBankExport(input: BankExportInput, actorId: number) 
     });
     // Ödeme tarihi tek yerde: bordro ve ücret pusulasında da bu tarih yazar
     await tx.payrollPeriod.update({ where: { id: period.id }, data: { paymentDate } });
-    await tx.payrollSlip.updateMany({ where: { id: { in: rows.map((row) => row.slipId) } }, data: { bankExportId: created.id } });
+    // Yeni listeye giren ödeme yeniden "gönderildi" sayılır (dönüş bilgisi silinir)
+    await tx.payrollSlip.updateMany({
+      where: { id: { in: rows.map((row) => row.slipId) } },
+      data: { bankExportId: created.id, paymentStatus: null, paymentNote: null, paymentStatusAt: null, paymentStatusById: null },
+    });
     await tx.sensitiveAccessLog.createMany({
       data: rows.map((row) => ({ viewerId: actorId, targetUserId: row.userId, field: "IBAN" as const, action: "EXPORT" as const })),
     });
@@ -268,7 +288,7 @@ export async function createBankExport(input: BankExportInput, actorId: number) 
   const scopeSlug = input.company === "all" ? "" : `-${asciiUpper(label).replace(/[^A-Z0-9]+/g, "-").toLowerCase().replace(/^-|-$/g, "")}`;
   return {
     exportId: record.id,
-    fileName: `banka-odeme-listesi-${input.year}-${String(input.month).padStart(2, "0")}${scopeSlug}.xlsx`,
+    fileName: `banka-odeme-listesi-${input.year}-${String(input.month).padStart(2, "0")}${scopeSlug}${input.onlyReturned ? "-donenler" : ""}.xlsx`,
     scope: label,
     payer,
     description,
@@ -278,4 +298,63 @@ export async function createBankExport(input: BankExportInput, actorId: number) 
     count: rows.length,
     total: toFixed2(total),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Bankadan gelen sonuç: ödendi / döndü
+// ---------------------------------------------------------------------------
+
+export type BankPaymentStatus = "SENT" | "PAID" | "RETURNED";
+
+/** Ayın bordroları ve bankaya gönderilen ödemelerin durumu */
+export async function getBankPayments(year: number, month: number) {
+  const period = await prisma.payrollPeriod.findUnique({ where: { year_month: { year, month } } });
+  const slips = period ? await periodSlips(period.id) : [];
+  return {
+    rows: slips
+      .map((slip) => ({
+        slipId: slip.id,
+        sicilNo: sicilNo(slip.userId),
+        name: `${slip.user.firstName} ${slip.user.lastName}`,
+        company: companyOf(slip)?.name ?? null,
+        amount: slip.payable.toFixed(2),
+        listedAt: slip.bankExport?.createdAt ?? null,
+        paymentDate: day(slip.bankExport?.paymentDate),
+        status: (slip.bankExportId === null
+          ? "NOT_LISTED"
+          : slip.paymentStatus === "PAID"
+            ? "PAID"
+            : slip.paymentStatus === "RETURNED"
+              ? "RETURNED"
+              : "SENT") as "NOT_LISTED" | BankPaymentStatus,
+        note: slip.paymentNote,
+        statusAt: slip.paymentStatusAt,
+        statusBy: slip.paymentStatusBy ? `${slip.paymentStatusBy.firstName} ${slip.paymentStatusBy.lastName}` : null,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, "tr")),
+  };
+}
+
+/** Bankanın sonucuna göre işaretle: ödendi, döndü (nedeniyle) ya da gönderildi'ye geri al */
+export async function setBankPaymentStatus(
+  input: { year: number; month: number; slipIds: number[]; status: BankPaymentStatus; note: string | null },
+  actorId: number,
+) {
+  const period = await prisma.payrollPeriod.findUnique({ where: { year_month: { year: input.year, month: input.month } } });
+  if (!period) badRequest("Bu ay için bordro yok.", "PAYROLL_NO_SLIPS");
+  if (input.status === "RETURNED" && !input.note?.trim()) badRequest("Dönüş nedenini yazın (ör. IBAN hatalı, hesap kapalı).", "PAYROLL_RETURN_REASON");
+  const result = await prisma.payrollSlip.updateMany({
+    where: { id: { in: input.slipIds }, periodId: period.id, bankExportId: { not: null } },
+    data:
+      input.status === "SENT"
+        ? { paymentStatus: null, paymentNote: null, paymentStatusAt: null, paymentStatusById: null }
+        : {
+            paymentStatus: input.status,
+            paymentNote: input.status === "RETURNED" ? input.note!.trim() : null,
+            paymentStatusAt: new Date(),
+            paymentStatusById: actorId,
+          },
+  });
+  if (result.count === 0) badRequest("Seçilenler bankaya gönderilmemiş. Önce ödeme listesine alın.", "PAYROLL_NOT_LISTED");
+  return getBankPayments(input.year, input.month);
 }

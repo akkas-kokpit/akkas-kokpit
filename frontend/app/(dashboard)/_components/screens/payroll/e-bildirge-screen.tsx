@@ -222,7 +222,11 @@ export function EBildirgeScreen() {
     const already = (screen?.documents ?? []).filter((doc) => doc.documentType === params.belgeTipi && String(doc.workplaceId ?? "") === params.workplaceId);
     if (
       already.length &&
-      !window.confirm(`${MONTH_NAMES[month - 1]} ${year} için ${already.length} ${SGK_BELGE_TIPLERI[params.belgeTipi].toLocaleLowerCase("tr")} belge zaten kaydedilmiş. Yine de yeni belge kaydedilsin mi?`)
+      !window.confirm(
+        params.belgeTipi === "ASIL"
+          ? `${MONTH_NAMES[month - 1]} ${year} için asıl belge zaten kaydedilmiş. Yeniden kaydedilirse öncekinin yerine geçer (aynı belgenin Excel ve XML hâli için sorun değil). Devam edilsin mi?`
+          : `${MONTH_NAMES[month - 1]} ${year} için ${already.length} ${SGK_BELGE_TIPLERI[params.belgeTipi].toLocaleLowerCase("tr")} belge zaten kaydedilmiş. Yine de yeni belge kaydedilsin mi?`,
+      )
     ) {
       return;
     }
@@ -597,8 +601,8 @@ export function EBildirgeScreen() {
           disabled={busy || lineCount === 0 || !params.workplaceId || issues.missingReason.length > 0 || xmlBlockers.length > 0}
           title={
             xmlBlockers.length > 0
-              ? `XML'e yazılamıyor (DİA örneğinde bu alanlar yok), Excel'i kullanın.\n${xmlBlockers.join("\n")}`
-              : "DİA'nın e-Bildirge XML biçimi"
+              ? `XML'e yazılamıyor (SGK şemasına uymuyor):\n${xmlBlockers.join("\n")}`
+              : "e-Bildirge V2 XML (SGK AYLIKBILDIRGELER şeması 2.1)"
           }
         >
           <FileCode aria-hidden />

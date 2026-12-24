@@ -137,7 +137,11 @@ export function PayrollHubScreen() {
       title: "Banka Maaş Ödeme Listesi",
       kind: "banka",
       href: "/bordrolama/banka-maas",
-      status: c ? `${c.bankExportedSlips}/${c.slips} bordro dosyada` : undefined,
+      status: c
+        ? c.returnedPayments
+          ? `${c.returnedPayments} ödeme bankadan döndü`
+          : `${c.bankExportedSlips}/${c.slips} bordro dosyada`
+        : undefined,
       progress: c ? ratio(c.bankExportedSlips, c.slips) : null,
       progressLabel: "Halka: banka dosyasına giren bordro oranı",
     },
@@ -147,7 +151,13 @@ export function PayrollHubScreen() {
       href: "/bordrolama/ek-odeme",
       status: c ? `${c.adjustments} kalem` : undefined,
     },
-    { title: "Kıdem-İhbar Listesi", kind: "kidem" },
+    {
+      title: "Muhasebe Fişi",
+      kind: "muhasebe",
+      href: "/bordrolama/muhasebe",
+      status: c ? (c.slips ? "Maaş tahakkuk fişi" : "Önce bordroyu hesaplayın") : undefined,
+    },
+    { title: "Kıdem-İhbar Listesi", kind: "kidem", href: "/bordrolama/kidem-ihbar", status: "Tazminat fişleri" },
     {
       title: "Personel İcra/Nafaka Takibi",
       kind: "icra",
@@ -168,6 +178,7 @@ export function PayrollHubScreen() {
       href: "/bordrolama/rapor-sorgulama",
       status: c ? (c.pendingReports > 0 ? `${c.pendingReports} rapor onay bekliyor` : "Bekleyen rapor yok") : undefined,
     },
+    { title: "Personel Parametreleri", kind: "parametre", href: "/bordrolama/parametreler", status: "Yasal rakam ve oranlar" },
   ];
 
   return (
@@ -228,7 +239,7 @@ export function PayrollHubScreen() {
 
           <section className="rounded-2xl border border-border bg-card p-4">
             <h2 className="mb-3 text-sm font-semibold">Bordrolama İşlemleri</h2>
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               {tiles.map((tile) => (
                 <li key={tile.title}>
                   <TileLink tile={tile} />

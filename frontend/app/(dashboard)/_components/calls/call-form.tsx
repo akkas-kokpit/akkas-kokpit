@@ -97,7 +97,8 @@ export function CallForm({
         const timer = window.setTimeout(() => {
             fetchKnownCallers(q)
                 .then((list) => {
-                    if (!cancelled) setKnown(list);
+                    // Yalnız firma adı olan kayıtta doldurulacak kişi bilgisi yok
+                    if (!cancelled) setKnown(list.filter((caller) => caller.callerName || caller.callerPhone));
                 })
                 .catch(() => {
                     // Öneri yalnızca kolaylık; hata gösterilmez
@@ -136,10 +137,6 @@ export function CallForm({
             window.clearTimeout(timer);
         };
     }, [companyLookup]);
-
-    const companySuggestions = companies.filter(
-        (company) => company.name.toLocaleLowerCase("tr-TR") !== companyName.trim().toLocaleLowerCase("tr-TR"),
-    );
 
     function applyKnown(caller: KnownCaller) {
         if (caller.callerName) setCallerName(caller.callerName);
@@ -235,6 +232,8 @@ export function CallForm({
                             onChange={(e) => {
                                 setCompanyName(e.target.value);
                                 setCompanyLookup(e.target.value);
+                                // Bu firmadan daha önce arayanlar altta çıkar
+                                setLookup(e.target.value);
                             }}
                             onFocus={() => setCompanyFocused(true)}
                             onBlur={() => {
@@ -245,13 +244,13 @@ export function CallForm({
                             aria-invalid={!!(show("companyName") || show("caller"))}
                             aria-autocomplete="list"
                         />
-                        {companyFocused && companySuggestions.length > 0 && (
+                        {companyFocused && companies.length > 0 && (
                             <ul
                                 role="listbox"
                                 aria-label="Daha önce yazılan firmalar"
                                 className="absolute inset-x-0 top-full z-20 mt-1 flex max-h-60 flex-col overflow-auto rounded-lg border border-border bg-popover p-1 shadow-lg"
                             >
-                                {companySuggestions.map((company) => (
+                                {companies.map((company) => (
                                     <li key={company.name}>
                                         <button
                                             type="button"
@@ -261,6 +260,7 @@ export function CallForm({
                                             onMouseDown={(e) => e.preventDefault()}
                                             onClick={() => {
                                                 setCompanyName(company.name);
+                                                setLookup(company.name);
                                                 setCompanies([]);
                                                 setCompanyFocused(false);
                                             }}

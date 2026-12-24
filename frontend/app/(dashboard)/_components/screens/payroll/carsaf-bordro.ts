@@ -47,12 +47,13 @@ export const CARSAF_COLUMNS: Column[] = [
   { group: "PERSONEL", label: "Adı Soyadı", width: 24, kind: "text", value: (d) => personName(d.slip.person), always: true },
   { group: "PERSONEL", label: "Görevi", width: 18, kind: "text", value: (d) => d.identity?.jobTitle ?? d.slip.person.jobTitle ?? "", always: true },
   { group: "PERSONEL", label: "İşe Giriş", width: 11, kind: "text", value: (d) => trDay(d.slip.person.startDate), always: true },
+  { group: "PERSONEL", label: "Sigorta", width: 9, kind: "text", value: (d) => (d.slip.sgdp ? "Emekli (SGDP)" : d.slip.trainee ? "Çırak/Stajyer (3308)" : "Normal"), always: true },
   { group: "PERSONEL", label: "Gün", width: 6, kind: "number", value: (d) => d.slip.premiumDays, always: true, sum: true },
   { group: "PERSONEL", label: "Aylık Ücret", width: 13, kind: "money", value: field("monthlyGross"), always: true },
 
   money("KAZANÇLAR", "Esas Ücret", "baseSalary", true),
-  money("KAZANÇLAR", "Fazla Mesai %50", "overtimePay", true),
-  money("KAZANÇLAR", "Fazla Mesai %25", "overtime2Pay"),
+  money("KAZANÇLAR", "Fazla Mesai 1", "overtimePay", true),
+  money("KAZANÇLAR", "Fazla Mesai 2", "overtime2Pay"),
   money("KAZANÇLAR", "Gece Mesaisi", "nightWorkPay"),
   money("KAZANÇLAR", "Hafta Tatili", "weekendPay"),
   money("KAZANÇLAR", "Resmi Tatil", "holidayPay"),
@@ -62,7 +63,7 @@ export const CARSAF_COLUMNS: Column[] = [
   money("KAZANÇLAR", "BRÜT TOPLAM", "grossEarnings", true),
 
   money("SGK", "SGK Matrahı", "sgkBase", true),
-  money("SGK", "SGK İşçi %14", "employeeSgk", true),
+  money("SGK", "SGK / SGDP İşçi", "employeeSgk", true),
   money("SGK", "İşsizlik İşçi %1", "employeeUnemployment", true),
 
   money("VERGİ", "Engelli İndirimi", "disabilityDeduction"),
@@ -90,7 +91,7 @@ export const CARSAF_COLUMNS: Column[] = [
   { group: "NET ÖDEME", label: "İcra / Nafaka", width: 13, kind: "money", value: garnishmentTotal, sum: true },
   money("NET ÖDEME", "ÖDENECEK", "payable", true),
 
-  money("İŞVEREN", "SGK İşveren", "employerSgk", true),
+  money("İŞVEREN", "SGK / SGDP İşveren", "employerSgk", true),
   money("İŞVEREN", "İşsizlik İşveren", "employerUnemployment", true),
   { ...money("İŞVEREN", "Hazine İndirimi", "treasuryDiscount", true), value: (d) => -n(d.slip.treasuryDiscount) },
   money("İŞVEREN", "Toplam Maliyet", "employerCost", true),

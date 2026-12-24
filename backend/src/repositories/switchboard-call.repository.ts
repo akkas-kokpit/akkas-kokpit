@@ -41,6 +41,15 @@ export type SwitchboardCallCreateData = {
     createdById: number;
 };
 
+/**
+ * Büyük / küçük harf ayrımı olmadan arama. PostgreSQL "I/ı" ve "İ/i" çiftlerini
+ * eşleştirmediği için metin Türkçe büyük ve küçük haliyle de aranır (gıda = GIDA).
+ */
+function likeVariants(q: string) {
+    const variants = new Set([q, q.toLocaleLowerCase("tr-TR"), q.toLocaleUpperCase("tr-TR")]);
+    return [...variants].map((value) => ({ contains: value, mode: "insensitive" as const }));
+}
+
 export class SwitchboardCallRepository {
     create(data: SwitchboardCallCreateData): Promise<SwitchboardCallWithRelations> {
         return prisma.switchboardCall.create({ data, include: callInclude });
@@ -134,14 +143,14 @@ export class SwitchboardCallRepository {
 
     /** Daha önce arayanlar: ad, telefon ya da firmada geçen son kayıtlar */
     findRecentCallers(q: string, take = 60) {
-        const like = { contains: q, mode: "insensitive" } as const;
+        const likes = likeVariants(q);
         const digits = q.replace(/\D/g, "");
         return prisma.switchboardCall.findMany({
             where: {
                 OR: [
-                    { callerName: like },
-                    { companyName: like },
-                    { callerPhone: like },
+                    ...likes.map((like) => ({ callerName: like })),
+                    ...likes.map((like) => ({ companyName: like })),
+                    { callerPhone: { contains: q } },
                     ...(digits.length >= 3 ? [{ callerPhone: { contains: digits } }] : []),
                 ],
             },
@@ -161,7 +170,7 @@ export class SwitchboardCallRepository {
     async findRecentCompanies(q: string, take: number) {
         const rows = await prisma.switchboardCall.groupBy({
             by: ["companyName"],
-            where: { companyName: { contains: q, mode: "insensitive" } },
+            where: { OR: likeVariants(q).map((like) => ({ companyName: like })) },
             _count: { _all: true },
             _max: { calledAt: true },
             orderBy: { _max: { calledAt: "desc" } },

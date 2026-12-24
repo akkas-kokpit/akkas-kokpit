@@ -1,12 +1,14 @@
 import "dotenv/config";
 import { app } from "./app.js";
 import { prisma } from "./config/env.js";
+import { loadPayrollParameters } from "./services/payroll/payroll-parameters.service.js";
 import { startRequestJobs } from "./modules/request/request.module.js";
 import { startProjectJobs } from "./modules/project/project.module.js";
 import { startDailyReportJobs } from "./modules/daily-report/daily-report.module.js";
 import { startDailyEntryJobs } from "./modules/daily-entry/daily-entry.module.js";
 
 import { startPdksJobs } from "./modules/pdks/pdks.module.js";
+import { startSwitchboardDailyReport } from "./services/switchboard-daily-report.js";
 import { resumeSendJobs } from "./services/receivable-send-job.service.js";
 
 const port = Number(process.env.PORT ?? 4001);
@@ -20,6 +22,9 @@ async function startServer() {
   await prisma.$queryRaw`SELECT 1`;
 
   console.log("Veritabanı bağlantısı başarılı.");
+
+  // Bordro: Personel Parametreleri belleğe (hesap motoru buradan okur)
+  console.log(`Bordro parametre tanımı: ${await loadPayrollParameters()}`);
 
   const server = app.listen(port, () => {
     console.log(`Akkaş Kokpit backend: http://localhost:${port}`);
@@ -36,6 +41,9 @@ async function startServer() {
 
   // Araçlar: sabah "bugünkü planınızı girin" bildirimi
   startDailyEntryJobs();
+
+  // Gelen aramalar: akşam Excel raporu (e-posta + Koqpit)
+  startSwitchboardDailyReport();
   const stopPdksJobs = startPdksJobs();
 
   // Cari Borçlar: yarıda kalan toplu WhatsApp gönderimi kaldığı yerden devam eder

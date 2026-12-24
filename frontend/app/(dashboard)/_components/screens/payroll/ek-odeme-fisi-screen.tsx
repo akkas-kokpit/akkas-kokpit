@@ -322,7 +322,9 @@ function explain(form: Form) {
   const month = form.date ? `${form.date.slice(5, 7)}.${form.date.slice(0, 4)}` : "";
   const unit =
     form.paymentUnit !== "AY" && !(Number(parseAmount(form.amount) ?? 0) > 0)
-      ? ` Tutar boş: ${form.paymentUnit === "GUN" ? "aylık brüt / 30" : "aylık brüt / 225"} × birim olarak hesaplanır.`
+      ? ` Tutar boş: ${
+          form.paymentUnit === "GUN" ? "aylık brüt / ay gün sayısı" : "aylık brüt / (ay gün sayısı × günlük çalışma saati)"
+        } × birim olarak hesaplanır (gün sayısı ve saat Personel Parametreleri'nden).`
       : "";
   const how =
     form.category === "DEDUCTION"

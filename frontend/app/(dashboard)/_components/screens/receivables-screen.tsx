@@ -36,6 +36,7 @@ import { useTrainingTab } from "../training/training-context";
 import { ErrorNote } from "./offers/offer-ui";
 import { FirmPanel } from "./receivables/firm-dialog";
 import { InboxView } from "./receivables/inbox-view";
+import { MessageStatsCard } from "./receivables/message-stats";
 import { playMessageSound, useReceivablesLive } from "./receivables/live";
 import { RiskView } from "./receivables/risk-view";
 import { groupByFirm, rowUnits, unitKey, type DisplayRow } from "./receivables/rows";
@@ -453,6 +454,7 @@ export function ReceivablesScreen() {
         />
       )}
 
+      {data && current && view === "risk" && <MessageStatsCard live={canSend && !importId} />}
       {data && current && view === "risk" && <RiskView rows={visibleFirms} calendars={calendars} onOpen={openFirm} />}
 
       {data && current && view === "whatsapp" && canSend && (
@@ -637,6 +639,7 @@ function RulePopover({
   const [unanswered, setUnanswered] = useState(String(settings.maxUnanswered));
   const [daily, setDaily] = useState(String(settings.dailyLimit));
   const [maxAge, setMaxAge] = useState(String(settings.maxBalanceAge));
+  const [minBalance, setMinBalance] = useState(String(settings.minBalance ?? 1000));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -651,6 +654,7 @@ function RulePopover({
         maxUnanswered: Number(unanswered),
         dailyLimit: Number(daily),
         maxBalanceAge: Number(maxAge),
+        minBalance: Number(minBalance.replace(/\./g, "").replace(",", ".")),
       });
       setOpen(false);
       onSaved();
@@ -672,6 +676,7 @@ function RulePopover({
           setUnanswered(String(settings.maxUnanswered));
           setDaily(String(settings.dailyLimit));
           setMaxAge(String(settings.maxBalanceAge));
+          setMinBalance(String(settings.minBalance ?? 1000));
           setOpen((o) => !o);
         }}
         className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -687,6 +692,17 @@ function RulePopover({
           </p>
           <RuleInput label="En az borç (TL)" value={amount} onChange={setAmount} disabled={!canManage} decimal />
           <RuleInput label="En az birikmiş ay" value={months} onChange={setMonths} disabled={!canManage} />
+          <RuleInput
+            label="Küçük bakiye sınırı (TL)"
+            value={minBalance}
+            onChange={setMinBalance}
+            disabled={!canManage}
+            decimal
+          />
+          <p className="-mt-2 text-[11px] text-muted-foreground">
+            Bunun altındaki borca (kuruş farkı, küçük artık) kaç aylık olursa olsun mesaj gitmez; firma &quot;Küçük
+            bakiye&quot; olarak görünür.
+          </p>
           <RuleInput label="Aynı firmaya tekrar (gün)" value={resend} onChange={setResend} disabled={!canManage} />
           <RuleInput
             label="Bakiye en fazla kaç günlük olsun (gün)"

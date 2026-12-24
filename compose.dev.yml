@@ -44,6 +44,12 @@ services:
       # Gönderilmemiş müşteri ziyareti hatırlatması (telefon bildirimi, varsayılan kapalı)
       SALES_VISIT_REMINDERS: "${SALES_VISIT_REMINDERS:-off}"
       SALES_VISIT_REMINDER_TIME: "${SALES_VISIT_REMINDER_TIME:-18:30}"
+      # Gelen aramalar akşam raporu (Excel, e-posta + Koqpit; varsayılan kapalı).
+      # EMAILS boşsa Erkan Akkaş'ın Kişiler'deki adresine gider.
+      SWITCHBOARD_REPORT: "${SWITCHBOARD_REPORT:-off}"
+      SWITCHBOARD_REPORT_TIME: "${SWITCHBOARD_REPORT_TIME:-19:00}"
+      SWITCHBOARD_REPORT_EMAILS: "${SWITCHBOARD_REPORT_EMAILS:-}"
+      SWITCHBOARD_REPORT_CC: "${SWITCHBOARD_REPORT_CC:-}"
       # Doluysa bütün WhatsApp mesajları yalnız bu numaraya gider (deneme)
       KAPSO_TEST_TO: "${KAPSO_TEST_TO:-}"
       # OSGB Akkaş aksiyon raporu (günlük rapora OSGB hareketleri). Boşsa kapalı.

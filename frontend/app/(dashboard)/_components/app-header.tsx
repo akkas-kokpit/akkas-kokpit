@@ -281,7 +281,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
 
   return (
     // Üst çubuk sidebar ile aynı koyu renk
-    <header className="sticky top-0 z-30 border-b border-sidebar-border bg-sidebar text-sidebar-foreground">
+    <header className="sticky top-0 z-40 border-b border-sidebar-border bg-sidebar text-sidebar-foreground">
       <div className="flex h-[60px] items-center justify-between gap-2 px-3 sm:h-14 sm:gap-3 sm:px-8 md:h-20">
         <div className={cn("flex shrink-0 items-center gap-1 sm:gap-2", !standalone && "md:hidden")}>
           {/* Telefonda menü butonu */}
