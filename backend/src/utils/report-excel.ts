@@ -4,6 +4,7 @@ import type {
   ActivityItem,
   CancelledItem,
   DailyVehicleReport,
+  OwnTransportItem,
   UsageSegment,
   WeeklyVehicleReport,
   WeeklyVehicleRow,
@@ -53,6 +54,29 @@ function passengerLabel(person: UsageSegment["passengers"][number]): string {
 /** İlave kişilerin adları: "Ayşe Yılmaz, Ali Kaya (çıkış 11:30)" (yoksa boş) */
 function passengerNames(segment: UsageSegment): string {
   return (segment.passengers ?? []).map(passengerLabel).join(", ");
+}
+
+/** "Şahsi: 34 ABC 123" ya da "Toplu taşıma" */
+function ownTransportLabel(item: OwnTransportItem): string {
+  return item.mode === "PERSONAL_VEHICLE"
+    ? `Şahsi: ${item.plate ?? ""}`.trim()
+    : "Toplu taşıma";
+}
+
+/**
+ * Kişi o gün şirket aracıyla hiç kayıt girmeyip şahsi araç / toplu taşıma
+ * seçtiyse aracı kullanmamıştır. Araçta not ya da ilave kişi varsa yine görünür.
+ */
+function isUnusedSegment(
+  segment: UsageSegment,
+  own: OwnTransportItem[],
+): boolean {
+  return (
+    own.some((item) => item.unusedPlate) &&
+    !segment.description?.trim() &&
+    !segment.note?.trim() &&
+    (segment.passengers ?? []).length === 0
+  );
 }
 
 /** "2026-11-18" → "18.11" */
@@ -533,7 +557,69 @@ function addDailyStatusSheet(
     });
   });
 
+  addOwnTransportSection(sheet, report.ownTransport);
   addTypeLegend(sheet);
+}
+
+/**
+ * Araç listesinin altında: o gün şahsi araçla ya da toplu taşımayla gidenler.
+ * Şirket aracı olmadığı için saat ve yönetici notu yoktur.
+ */
+function addOwnTransportSection(
+  sheet: ExcelJS.Worksheet,
+  items: OwnTransportItem[],
+) {
+  if (items.length === 0) return;
+
+  const band = sheet.addRow(["ŞAHSİ ARAÇ / TOPLU TAŞIMA"]);
+  sheet.mergeCells(band.number, 1, band.number, 5);
+  band.height = 20;
+  const title = band.getCell(1);
+  title.font = { bold: true, size: 10, color: { argb: "FFFFFFFF" } };
+  title.fill = solid(WEEK.header);
+  title.border = WEEK_BORDER;
+  title.alignment = { horizontal: "left", vertical: "middle", indent: 1 };
+
+  items.forEach((item, index) => {
+    const description = item.description ?? "";
+    const unused = item.unusedPlate
+      ? `\natanan ${item.unusedPlate} kullanılmadı`
+      : "";
+    const row = sheet.addRow([
+      {
+        richText: [
+          { text: ownTransportLabel(item), font: { bold: true, size: 10 } },
+          ...(unused
+            ? [{ text: unused, font: { size: 9, color: { argb: WEEK.muted } } }]
+            : []),
+        ],
+      },
+      fullName(item.user),
+      "",
+      description,
+      "",
+    ]);
+    const lines = Math.max(
+      description
+        .split("\n")
+        .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 56)), 0),
+      unused ? 2 : 1,
+    );
+    row.height = Math.max(20, lines * 14 + 6);
+
+    for (let col = 1; col <= 5; col++) {
+      const cell = row.getCell(col);
+      if (index % 2 === 1) cell.fill = solid(WEEK.zebra);
+      cell.border = WEEK_BORDER;
+      cell.alignment = {
+        wrapText: true,
+        horizontal: "left",
+        vertical: "top",
+        indent: 1,
+      };
+      if (col > 1) cell.font = { size: 10, bold: col === 2 };
+    }
+  });
 }
 
 export async function buildDailyWorkbook(
@@ -660,10 +746,12 @@ function stackedCell(
         ...(item.mainColor ? { color: { argb: item.mainColor } } : {}),
       },
     });
-    parts.push({
-      text: `\n${item.detail}`,
-      font: { size: 9, color: { argb: WEEK.muted } },
-    });
+    if (item.detail) {
+      parts.push({
+        text: `\n${item.detail}`,
+        font: { size: 9, color: { argb: WEEK.muted } },
+      });
+    }
     if (item.extra) {
       parts.push({
         text: `\n+ ${item.extra}`,
@@ -885,7 +973,7 @@ function addWeeklyPeopleSheet(
   };
   const people = new Map<
     number,
-    { name: string; days: Map<string, Usage[]> }
+    { name: string; days: Map<string, Usage[]>; own: OwnTransportItem[] }
   >();
 
   for (const row of report.vehicles) {
@@ -894,6 +982,7 @@ function addWeeklyPeopleSheet(
         const person = people.get(segment.user.id) ?? {
           name: fullName(segment.user),
           days: new Map<string, Usage[]>(),
+          own: [],
         };
         const list = person.days.get(day.date) ?? [];
         list.push({
@@ -905,6 +994,17 @@ function addWeeklyPeopleSheet(
         people.set(segment.user.id, person);
       }
     }
+  }
+
+  // Şahsi araç / toplu taşıma: hiç şirket aracı almamış kişiler de listeye girer
+  for (const item of report.ownTransport) {
+    const person = people.get(item.user.id) ?? {
+      name: fullName(item.user),
+      days: new Map<string, Usage[]>(),
+      own: [],
+    };
+    person.own.push(item);
+    people.set(item.user.id, person);
   }
 
   const sheet = weeklyGrid(
@@ -924,22 +1024,35 @@ function addWeeklyPeopleSheet(
     /** Gün → o gün kullandığı araçların türü tekse o tür (hücre rengi için) */
     const dayTypes: (UsageTypeValue | null)[] = [];
     const cells = report.days.flatMap((date) => {
-      const usages = (person.days.get(date) ?? []).sort(
-        (a, b) => Date.parse(a.segment.from) - Date.parse(b.segment.from),
-      );
+      const own = person.own.filter((item) => item.date === date);
+      const usages = (person.days.get(date) ?? [])
+        .filter(({ segment }) => !isUnusedSegment(segment, own))
+        .sort(
+          (a, b) => Date.parse(a.segment.from) - Date.parse(b.segment.from),
+        );
       const types = new Set(usages.map((u) => u.usageType));
       dayTypes.push(types.size === 1 ? ([...types][0] ?? null) : null);
 
-      const usage = stackedCell(
-        usages.map((u) => ({
+      const usage = stackedCell([
+        ...usages.map((u) => ({
           main: u.plate,
           detail: rangeWithKind(u.segment, date),
           mainColor: typeColors(u.usageType)?.text,
           extra: passengerNames(u.segment) || undefined,
         })),
-      );
+        ...own.map((item) => ({
+          main: item.plate ?? ownTransportLabel(item),
+          detail: item.mode === "PERSONAL_VEHICLE" ? "şahsi araç" : "",
+        })),
+      ]);
       const note = noteCell(
-        usages.map((u) => ({ who: u.plate, text: u.segment.description })),
+        [
+          ...usages.map((u) => ({ who: u.plate, text: u.segment.description })),
+          ...own.map((item) => ({
+            who: ownTransportLabel(item),
+            text: item.description,
+          })),
+        ],
         false,
         usages.map((u) => ({ who: u.plate, text: u.segment.note })),
       );
@@ -965,7 +1078,7 @@ function addWeeklyPeopleSheet(
   });
 
   if (sorted.length === 0) {
-    sheet.addRow(["Bu hafta kimseye araç verilmemiş."]);
+    sheet.addRow(["Bu hafta kayıt yok."]);
   }
 
   addTypeLegend(sheet);
