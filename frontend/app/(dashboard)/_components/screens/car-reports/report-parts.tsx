@@ -83,9 +83,11 @@ export function ErrorNote({ message }: { message: string }) {
 export function ExportButton({
   kind,
   value,
+  label = "Excel indir",
 }: {
   kind: "daily" | "weekly";
   value: string;
+  label?: string;
 }) {
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +108,7 @@ export function ExportButton({
     <div className="flex flex-col items-end gap-1">
       <Button onClick={handleClick} disabled={isBusy} className="h-10 gap-2">
         <Download className="size-4" aria-hidden />
-        {isBusy ? "Hazırlanıyor..." : "Excel indir"}
+        {isBusy ? "Hazırlanıyor..." : label}
       </Button>
       {error && <span className="text-xs text-warning">{error}</span>}
     </div>

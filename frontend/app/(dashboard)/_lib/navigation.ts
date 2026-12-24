@@ -4,7 +4,6 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarDays,
-  CalendarRange,
   Car,
   CarFront,
   ClipboardCheck,
@@ -60,6 +59,7 @@ import {
   HardHat,
   Building2,
   ShieldPlus,
+  Scale,
 } from "lucide-react";
 
 /**
@@ -84,6 +84,7 @@ export const PERMISSION_GROUPS = [
   "Müşteri ziyaretleri",
   "İSG",
   "İSG Takip",
+  "Hukuk Takip",
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
   "İletişim Merkezi",
@@ -333,18 +334,10 @@ export const navigationItems = [
     group: "vehicles",
   },
   {
-    label: "Günlük araç raporu",
-    href: "/car-reports/daily",
+    // Günlük ve haftalık rapor tek ekranda; eski adresler buraya yönlenir
+    label: "Araç raporu",
+    href: "/car-reports",
     icon: ClipboardList,
-    permission: "reports:view",
-    permissionLabel: "Araç raporlarını görüntüle",
-    permissionGroup: "Araç Yönetimi",
-    group: "vehicles",
-  },
-  {
-    label: "Haftalık araç raporu",
-    href: "/car-reports/weekly",
-    icon: CalendarRange,
     permission: "reports:view",
     permissionLabel: "Araç raporlarını görüntüle",
     permissionGroup: "Araç Yönetimi",
@@ -548,7 +541,7 @@ export const navigationItems = [
 
   /* ---------- Müşteri Ziyaretleri ---------- */
   {
-    label: "Müşteri Ziyaret Raporum",
+    label: "Müşteri Görüşme Kaydı",
     href: "/satis-ziyaretlerim",
     icon: Handshake,
     permission: "sales-visits:write",
@@ -626,6 +619,20 @@ export const navigationItems = [
     permission: "isg-tracking:view",
     permissionLabel: "İSG Takip sayfasını görüntüle",
     permissionGroup: "İSG Takip",
+    newUntil: "2027-03-31",
+  },
+
+  /* ---------- Hukuk Takip ---------- */
+  {
+    // Grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri. Bu izin yalnızca
+    // kişinin avukatı olduğu dosyaları gösterir; hepsi için "legal:view-all",
+    // kayıt girmek için "legal:manage" (permission-catalog.ts).
+    label: "Hukuk Takip",
+    href: "/hukuk",
+    icon: Scale,
+    permission: "legal:view",
+    permissionLabel: "Hukuk Takip: kendi davalarını görüntüle",
+    permissionGroup: "Hukuk Takip",
     newUntil: "2027-03-31",
   },
 
