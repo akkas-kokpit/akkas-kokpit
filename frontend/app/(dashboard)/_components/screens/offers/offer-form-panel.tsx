@@ -6,7 +6,8 @@ import { CustomerNameInput } from "@/components/customer-name-input";
 import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import { getFieldErrors } from "@/lib/api";
-import { registryIdOf } from "@/lib/customers";
+import { describeSource, registryIdOf, type FirmContact } from "@/lib/customers";
+
 import {
   amountInWords,
   computeTotal,
@@ -75,6 +76,35 @@ export function OfferFormPanel({
   const [salesVisitId, setSalesVisitId] = useState<number | null>(offer?.salesVisit?.id ?? null);
   /** Kişi ziyareti kendisi seçtiyse firma adına göre otomatik seçim yapılmaz */
   const [visitTouched, setVisitTouched] = useState(Boolean(offer));
+  
+  // Firmada görüşülen kişi (isteğe bağlı): firma seçilince Kokpit'te kayıtlıysa dolar
+  const [contactName, setContactName] = useState(offer?.contactName ?? "");
+  const [contactPhone, setContactPhone] = useState(offer?.contactPhone ?? "");
+  const [contactEmail, setContactEmail] = useState(offer?.contactEmail ?? "");
+  /** Otomatik dolduysa nereden geldiği; kişi elle yazınca boşalır */
+  const [contactNote, setContactNote] = useState<string | null>(null);
+  const contactEmpty = !contactName.trim() && !contactPhone.trim() && !contactEmail.trim();
+  const contactEmailInvalid =
+    Boolean(contactEmail.trim()) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim());
+
+  /** Kişi bilgisini doldurur; kişi elle yazdıysa üzerine yazmaz */
+  function fillContact(
+    person: { fullName: string | null; phone: string | null; email: string | null } | null,
+    note: string | null,
+  ) {
+    if (!contactEmpty && contactNote === null) return;
+    setContactName(person?.fullName ?? "");
+    setContactPhone(person?.phone ?? "");
+    setContactEmail(person?.email ?? "");
+    setContactNote(person ? note : null);
+  }
+
+  /** Firma seçilince Kokpit'te kayıtlı ilk yetkili */
+  function fillContactFromFirm(contact: FirmContact | null) {
+    const person = contact?.persons[0];
+    if (!contact || !person) return;
+    fillContact(person, `${describeSource(contact.personsFrom)} dolduruldu.`);
+  }
 
   // Şablona göre sorulan ek bilgiler (OSGB)
   // Fiyat şekli: kişi aralığı + ilave kişi ya da kişi başı (sabit fiyat şimdilik kapalı)
@@ -223,6 +253,7 @@ export function OfferFormPanel({
     number: serverErrors["number"] ?? (tried && showNumber && !number.trim() ? "Teklif no zorunludur." : null),
     offerDate: serverErrors["offerDate"] ?? (tried && !offerDate ? "Teklif tarihi zorunludur." : null),
     price: serverErrors["price"] ?? (tried && !price ? "Fiyatı girin." : null),
+    contactEmail: serverErrors["contactEmail"] ?? (contactEmailInvalid ? "Geçersiz e-posta adresi." : null),
   };
 
   async function submit(event: React.FormEvent) {
@@ -233,6 +264,7 @@ export function OfferFormPanel({
 
     if ((!isEdit && !typeId) || !customerName.trim() || (showNumber && !number.trim()) || !offerDate || !price)
       return;
+    if (contactEmailInvalid) return;
     if (Object.values(detailErrors).some(Boolean)) return;
     if (fields.includes("tehlike_sinifi") && !hazard) return;
     if (fields.includes("calisan_sayisi") && !employees) return;
@@ -264,7 +296,10 @@ export function OfferFormPanel({
     const input = {
       customerId: finalCustomerId,
       customerName: finalName,
-      customerAddress: finalAddress || null,
+      customerAddress: finalAddress || null, 
+      contactName: contactName.trim() || null,
+      contactPhone: contactPhone.trim() || null,
+      contactEmail: contactEmail.trim() || null,
       // Önerilen numara değiştirilmediyse sunucu o anki sıradaki numarayı verir
       number:
         !showNumber
@@ -411,7 +446,8 @@ export function OfferFormPanel({
                 setCustomerName(value);
                 // Elle değiştirilen unvan artık listedeki firmaya bağlı değil
                 setCustomerId(null);
-                linkVisitFor(value);
+                linkVisitFor(value);                // Firma değişti: otomatik dolan kişi bilgisi temizlenir
+                if (contactNote !== null) fillContact(null, null);
               }}
               onSelectCustomer={(customer) => {
                 setCustomerId(registryIdOf(customer));
@@ -424,7 +460,7 @@ export function OfferFormPanel({
                 const address = contact.fullAddress;
                 if (address) {
                   setCustomerAddress((current) => (current.trim() ? current : address));
-                }
+                }    fillContactFromFirm(contact);
               }}
               placeholder="Firma adı yazın…"
               aria-invalid={Boolean(errors.customerName)}
@@ -446,6 +482,51 @@ export function OfferFormPanel({
               className={cn(fieldClass, "resize-y border-input py-2.5 leading-relaxed")}
             />
           </Field>
+          <Field
+            id="offer-contact-name"
+            label="İlgili kişi"
+            hint={contactNote ?? "Firmada görüşülen kişi. Firma seçilince Kokpit'te kayıtlıysa dolar; yoksa siz yazın."}
+          >
+            <input
+              id="offer-contact-name"
+              value={contactName}
+              onChange={(event) => {
+                setContactName(event.target.value);
+                setContactNote(null);
+              }}
+              className={cn(fieldClass, "h-10 border-input")}
+            />
+          </Field>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field id="offer-contact-phone" label="Telefon">
+              <input
+                id="offer-contact-phone"
+                type="tel"
+                value={contactPhone}
+                onChange={(event) => {
+                  setContactPhone(event.target.value);
+                  setContactNote(null);
+                }}
+                placeholder="0 532 000 00 00"
+                className={cn(fieldClass, "h-10 border-input")}
+              />
+            </Field>
+            <Field id="offer-contact-email" label="E-posta" error={errors.contactEmail}>
+              <input
+                id="offer-contact-email"
+                type="email"
+                value={contactEmail}
+                onChange={(event) => {
+                  setContactEmail(event.target.value);
+                  setContactNote(null);
+                }}
+                aria-invalid={Boolean(errors.contactEmail)}
+                placeholder="ornek@firma.com"
+                className={cn(fieldClass, "h-10", errors.contactEmail ? "border-destructive" : "border-input")}
+              />
+            </Field>
+          </div>
 
           <div className={cn("grid gap-4", showNumber && "sm:grid-cols-2")}>
             {showNumber && (
@@ -732,6 +813,13 @@ export function OfferFormPanel({
                   const visit = visitOptions.find((item) => item.id === id);
                   if (visit && !customerName.trim()) setCustomerName(visit.firmName);
                   if (visit?.address && !customerAddress.trim()) setCustomerAddress(visit.address);
+
+                  if (visit && contactEmpty) {
+                    fillContact(
+                      { fullName: visit.contactName, phone: visit.phone, email: visit.email },
+                      "İlgili ziyaret kaydından dolduruldu.",
+                    );
+                  }
                 }}
                 className={cn(fieldClass, "h-10 border-input")}
               >

@@ -86,6 +86,10 @@ export type OfferListItem = {
   areaName: string;
   typeName: string;
   customerName: string;
+    /** Firmada görüşülen kişi ve iletişim bilgileri (boş olabilir) */
+  contactName: string | null;
+  contactPhone: string | null;
+  contactEmail: string | null;
   price: number;
   totalPrice: number | null;
   priceUnit: OfferPriceUnit;
@@ -131,6 +135,9 @@ export type OfferDetail = {
   customerId: number | null;
   customerName: string;
   customerAddress: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  contactEmail: string | null;
   offerDate: string;
   price: number;
   totalPrice: number | null;
@@ -190,6 +197,9 @@ export type OfferInput = {
   customerId: number | null;
   customerName: string;
   customerAddress: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  contactEmail: string | null;
   /** Boş: sıradaki numara verilir */
   number: string | null;
   offerDate: string;

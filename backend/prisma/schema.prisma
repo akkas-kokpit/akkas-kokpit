@@ -2408,7 +2408,12 @@ model Offer {
   /// Firma listesinden seçildiyse; elle girilen firmada boş
   customerId      Int?
   customerName    String
-  customerAddress String?
+  customerAddress String? 
+    /// Firmada görüşülen kişi ve iletişim bilgileri. Firma seçilince Kokpit'teki son
+  /// ziyaret / Check-Up kaydından dolar; yoksa teklifi hazırlayan yazar. Boş olabilir.
+  contactName     String?
+  contactPhone    String?
+  contactEmail    String?
   offerDate       DateTime       @db.Date
   /// Tutar (TL, KDV hariç). OSGB'de kişi aralığının taban fiyatı.
   price           Int
