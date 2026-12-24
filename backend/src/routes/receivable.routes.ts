@@ -33,6 +33,8 @@ import {
   guessMediaType,
   updateFirm,
   updateRuleSettings,
+  validateRuleSettings,
+  type RuleSettings,
 } from "../services/receivable-collection.service.js";
 import {
   accessFor,
@@ -97,7 +99,7 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   PUT  /api/receivables/firm               -> ayar / not / aylık fatura tutarı
  *   POST /api/receivables/firm/reminders     -> hatırlatma ya da ödeme sözü ekle
  *   POST /api/receivables/reminders/:id/cancel
- *   PUT  /api/receivables/rules
+ *   PUT  /api/receivables/rules · POST /rules/preview (ayrıca "receivables:view-all" gerekir)
  * WhatsApp ("receivables:send"):
  *   POST /api/receivables/messages/send { firmRefs } -> Kapso ile şablon gönder
  *   GET  /api/receivables/replies/:id/media          -> cevaptaki görsel / belge (Kapso'dan, sunucu üzerinden)
@@ -539,42 +541,112 @@ receivableRouter.get("/rules", requirePermission("receivables:view"), async (_re
   }
 });
 
-receivableRouter.put("/rules", requirePermission("receivables:manage"), async (req, res, next) => {
+/** Kural ayarlarının adları (değişiklik geçmişinde ve denetim kaydında) */
+const RULE_LABELS: Record<keyof RuleSettings, string> = {
+  minAmount: "En az borç",
+  minMonths: "En az birikmiş ay",
+  minBalance: "Küçük bakiye sınırı",
+  regularDays: "Düzenli ödeme: son kaç gün",
+  regularRatio: "Düzenli ödeme: kalan borç en fazla (kat)",
+  resendDays: "Tekrar mesaj için en az (gün)",
+  resendAfterImport: "Yeni Excel yüklenmeden tekrar gitmesin",
+  maxUnanswered: "Kaç mesaja dönüş yoksa aransın",
+  dailyLimit: "Günlük WhatsApp sınırı",
+  maxBalanceAge: "Bakiye en fazla kaç günlük",
+};
+const RULE_CHANGE_PREFIX = "Mesaj kuralları değişti";
+
+/** İstekteki kural ayarları; gönderilmeyen alan mevcut değerinde kalır */
+function rulesFromBody(body: Record<string, unknown> | undefined, current: RuleSettings): RuleSettings {
+  const num = (key: keyof RuleSettings) => optionalNumber(body?.[key], RULE_LABELS[key]) ?? (current[key] as number);
+  return {
+    minAmount: num("minAmount"),
+    minMonths: num("minMonths"),
+    minBalance: num("minBalance"),
+    regularDays: num("regularDays"),
+    regularRatio: num("regularRatio"),
+    resendDays: num("resendDays"),
+    resendAfterImport: typeof body?.resendAfterImport === "boolean" ? body.resendAfterImport : current.resendAfterImport,
+    maxUnanswered: num("maxUnanswered"),
+    dailyLimit: num("dailyLimit"),
+    maxBalanceAge: num("maxBalanceAge"),
+  };
+}
+
+/**
+ * Genel mesaj kuralları bütün firmaları etkiler: değiştirmek (ve önizleme) için hem
+ * "receivables:manage" hem "receivables:view-all" gerekir (karar 24 Aralık). Yalnız kendine
+ * atanan firmalara bakan tahsilatçı kuralları görür, değiştiremez.
+ */
+const RULE_EDIT = [requirePermission("receivables:manage"), requirePermission("receivables:view-all")];
+
+receivableRouter.put("/rules", ...RULE_EDIT, async (req, res, next) => {
   try {
-    const minAmount = optionalNumber(req.body?.minAmount, "En az tutar");
-    const minMonths = optionalNumber(req.body?.minMonths, "Ay sayısı");
-    const resendDays = optionalNumber(req.body?.resendDays, "Tekrar gönderim aralığı");
-    const maxUnanswered = optionalNumber(req.body?.maxUnanswered, "Dönüşsüz mesaj sınırı") ?? 2;
     const current = await getRuleSettings(prisma);
-    const dailyLimit = optionalNumber(req.body?.dailyLimit, "Günlük WhatsApp sınırı") ?? current.dailyLimit;
-    const maxBalanceAge = optionalNumber(req.body?.maxBalanceAge, "Bakiye en fazla kaç günlük") ?? current.maxBalanceAge;
-    const minBalance = optionalNumber(req.body?.minBalance, "Küçük bakiye sınırı") ?? current.minBalance;
-    if (minAmount == null || minMonths == null || resendDays == null) {
-      throw new AppError("Tutar, ay sayısı ve gün aralığını girin.", {
-        statusCode: HTTP_STATUS.BAD_REQUEST,
-        code: "INVALID_INPUT",
-      });
-    }
-    const rules = await updateRuleSettings(
-      prisma,
-      { minAmount, minBalance, minMonths, resendDays, maxUnanswered, dailyLimit, maxBalanceAge },
-      req.user!.id,
-    );
+    const rules = await updateRuleSettings(prisma, rulesFromBody(req.body, current), req.user!.id);
     const changes = auditFieldChanges(
       current as unknown as Record<string, unknown>,
       rules as unknown as Record<string, unknown>,
-      {
-        minAmount: "En az tutar",
-        minMonths: "Ay sayısı",
-        resendDays: "Tekrar gönderim aralığı (gün)",
-        maxUnanswered: "Dönüşsüz mesaj sınırı",
-        dailyLimit: "Günlük WhatsApp sınırı",
-        maxBalanceAge: "Bakiye en fazla kaç günlük",
-        minBalance: "Küçük bakiye sınırı",
-      },
+      RULE_LABELS,
     );
-    await auditReceivable(req, AuditAction.UPDATE, `Mesaj kuralları değişti${changes ? `: ${changes}` : ""}`);
+    if (changes) await auditReceivable(req, AuditAction.UPDATE, `${RULE_CHANGE_PREFIX}: ${changes}`);
     res.status(200).json({ rules });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * Kural önizlemesi: kaydetmeden, verilen ayarlarla bugün kaç firmaya mesaj gideceği
+ * (şu anki ayarlarla karşılaştırmalı). Kaydedilmez, kayıt yazılmaz.
+ */
+receivableRouter.post("/rules/preview", ...RULE_EDIT, async (req, res, next) => {
+  try {
+    const current = await getRuleSettings(prisma);
+    const proposed = rulesFromBody(req.body, current);
+    validateRuleSettings(proposed);
+    const count = (rows: { firmRef: string; decision: { status: string; label: string } }[]) => {
+      const firms = new Map(rows.map((r) => [r.firmRef, r.decision]));
+      const by = (fn: (d: { status: string; label: string }) => boolean) => [...firms.values()].filter(fn).length;
+      return {
+        send: by((d) => d.status === "send"),
+        regular: by((d) => d.label.startsWith("Düzenli ödüyor")),
+        small: by((d) => d.label.startsWith("Küçük bakiye")),
+        recent: by((d) => d.status === "recent"),
+        call: by((d) => d.status === "call"),
+      };
+    };
+    const [now, next_] = await Promise.all([
+      listReceivables(prisma, undefined, current),
+      listReceivables(prisma, undefined, proposed),
+    ]);
+    res.status(200).json({ current: count(now.rows), proposed: count(next_.rows) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Kural değişiklik geçmişi: kim, ne zaman, neyi değiştirdi (denetim kaydından; en yeni önce) */
+receivableRouter.get("/rules/history", requirePermission("receivables:view"), async (_req, res, next) => {
+  try {
+    const logs = await prisma.auditLog.findMany({
+      where: { module: AuditModule.RECEIVABLE, details: { startsWith: RULE_CHANGE_PREFIX } },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+      select: { createdAt: true, details: true, user: { select: { firstName: true, lastName: true } } },
+    });
+    res.status(200).json({
+      items: logs.map((l) => ({
+        at: l.createdAt.toISOString(),
+        by: l.user ? `${l.user.firstName} ${l.user.lastName}`.trim() : null,
+        // "En az borç (5000 → 6000), Günlük sınır (250 → 2000)" → tek tek
+        changes: (l.details ?? "")
+          .slice(RULE_CHANGE_PREFIX.length)
+          .replace(/^:\s*/, "")
+          .split(/(?<=\)),\s+/)
+          .filter(Boolean),
+      })),
+    });
   } catch (error) {
     next(error);
   }

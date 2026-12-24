@@ -548,7 +548,7 @@ export const navigationItems = [
 
   /* ---------- Müşteri Ziyaretleri ---------- */
   {
-    label: "Müşteri Ziyaret Raporum",
+    label: "Müşteri Görüşme Kaydı",
     href: "/satis-ziyaretlerim",
     icon: Handshake,
     permission: "sales-visits:write",
