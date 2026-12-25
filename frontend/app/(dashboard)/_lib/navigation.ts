@@ -1,9 +1,9 @@
 import {
   MapPin,
+  SlidersHorizontal,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
-  CalendarRange,
   Car,
   CarFront,
   ClipboardCheck,
@@ -29,6 +29,7 @@ import {
   PhoneIncoming,
   PhoneCall,
   Users,
+  UserRound,
   UsersRound,
   Laptop,
   MessageSquareText,
@@ -58,6 +59,7 @@ import {
   HardHat,
   Building2,
   ShieldPlus,
+  Scale,
 } from "lucide-react";
 
 /**
@@ -83,6 +85,7 @@ export const PERMISSION_GROUPS = [
   "İSG",
   "İSG Takip",
   "KVK",
+  "Hukuk Takip",
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
   "İletişim Merkezi",
@@ -332,18 +335,10 @@ export const navigationItems = [
     group: "vehicles",
   },
   {
-    label: "Günlük araç raporu",
-    href: "/car-reports/daily",
+    // Günlük ve haftalık rapor tek ekranda; eski adresler buraya yönlenir
+    label: "Araç raporu",
+    href: "/car-reports",
     icon: ClipboardList,
-    permission: "reports:view",
-    permissionLabel: "Araç raporlarını görüntüle",
-    permissionGroup: "Araç Yönetimi",
-    group: "vehicles",
-  },
-  {
-    label: "Haftalık araç raporu",
-    href: "/car-reports/weekly",
-    icon: CalendarRange,
     permission: "reports:view",
     permissionLabel: "Araç raporlarını görüntüle",
     permissionGroup: "Araç Yönetimi",
@@ -480,7 +475,7 @@ export const navigationItems = [
     href: "/gorev-yonetimi/gorev-raporlari",
     icon: ChartColumnBig,
     permission: "task-reports:view",
-    permissionLabel: "Görev raporları (ekip yöneticisi kendi ekibini görür)",
+    permissionLabel: "Görev Raporları: kendi işleri",
     permissionGroup: "Görev Yönetimi",
     group: "workTasks",
   },
@@ -547,7 +542,7 @@ export const navigationItems = [
 
   /* ---------- Müşteri Ziyaretleri ---------- */
   {
-    label: "Müşteri Ziyaret Raporum",
+    label: "Müşteri Görüşme Kaydı",
     href: "/satis-ziyaretlerim",
     icon: Handshake,
     permission: "sales-visits:write",
@@ -641,6 +636,20 @@ export const navigationItems = [
     newUntil: "2027-03-31",
   },
 
+  /* ---------- Hukuk Takip ---------- */
+  {
+    // Grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri. Bu izin yalnızca
+    // kişinin avukatı olduğu dosyaları gösterir; hepsi için "legal:view-all",
+    // kayıt girmek için "legal:manage" (permission-catalog.ts).
+    label: "Hukuk Takip",
+    href: "/hukuk",
+    icon: Scale,
+    permission: "legal:view",
+    permissionLabel: "Hukuk Takip: kendi davalarını görüntüle",
+    permissionGroup: "Hukuk Takip",
+    newUntil: "2027-03-31",
+  },
+
   /* ---------- Teşvik Check-Up ---------- */
   {
     label: "Check-Up Formu",
@@ -658,6 +667,19 @@ export const navigationItems = [
     icon: FileSpreadsheet,
     permission: "checkup:report",
     permissionLabel: "Check-Up raporlarını görüntüle",
+    permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
+  },
+  {  
+    // Müşterinin önünde doldurulan form: liste ve "Yeni firma" adımı yok,
+    // doğrudan boş Check-Up formu açılır. Firma adı elle yazılır, kayıtlı
+    // firmalar önerilmez. Check-Up Formu ile aynı izin ("checkup:manage");
+    // ayrı yetki gerekmez. Sayfa: (dashboard)/musteri-arayuzu/page.tsx
+    label: "Özel Müşteri Arayüzü",
+    href: "/musteri-arayuzu",
+    icon: UserRound,
+    permission: "checkup:manage",
+    permissionLabel: "Check-Up formlarını doldur",
     permissionGroup: "Teşvik Check-Up",
     group: "checkup",
   },
@@ -713,6 +735,17 @@ export const navigationItems = [
     group: "payroll",
   },
   {
+    // Kıdem, İhbar Tazminatı Fişleri (DİA PER1030). Kurallar:
+    // backend/src/services/payroll/payroll-severance.service.ts
+    label: "Kıdem-İhbar Listesi",
+    href: "/bordrolama/kidem-ihbar",
+    icon: HandCoins,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
     label: "Personel İcra/Nafaka Takibi",
     href: "/bordrolama/icra-nafaka",
     icon: Gavel,
@@ -743,6 +776,17 @@ export const navigationItems = [
     label: "Ücret Kartları",
     href: "/bordrolama/ucret-kartlari",
     icon: IdCard,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    // Personel Parametreleri (DİA PER3000/PER3001): bordronun yasal rakamları, firma/şube/departman
+    // bazında yıl yıl. Kurallar: backend/src/services/payroll/payroll-parameters.service.ts
+    label: "Personel Parametreleri",
+    href: "/bordrolama/parametreler",
+    icon: SlidersHorizontal,
     permission: "payroll:manage",
     permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
     permissionGroup: "Bordro",

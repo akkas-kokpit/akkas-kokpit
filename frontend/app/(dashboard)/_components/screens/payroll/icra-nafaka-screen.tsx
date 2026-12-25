@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckSquare, Eye, MoreHorizontal, Pencil, Plus, Printer, RefreshCw, Trash2, X } from "lucide-react";
+import { Banknote, CheckSquare, Eye, MoreHorizontal, Pencil, Plus, Printer, RefreshCw, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { deleteGarnishments, fetchGarnishments, formatAmount, GARNISHMENT_TYPE_LABELS, type Garnishment } from "@/lib/payroll";
@@ -204,6 +204,10 @@ export function IcraNafakaScreen() {
               },
             ]}
           />
+          <Button variant="outline" onClick={() => router.push("/bordrolama/icra-nafaka/odeme")}>
+            <Banknote aria-hidden />
+            Aylık ödeme listesi
+          </Button>
           <MenuButton
             label="Diğer"
             icon={MoreHorizontal}

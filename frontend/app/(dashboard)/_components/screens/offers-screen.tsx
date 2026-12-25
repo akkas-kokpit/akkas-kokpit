@@ -782,19 +782,20 @@ export function OffersScreen() {
           )}
         </ul>
 
-        <div className="hidden overflow-x-auto lg:block">
+                <div className="hidden overflow-x-auto lg:block">
           {/* Sabit düzen: sütun genişlikleri aşağıda belli, firma kalan yeri alır.
               Böylece tablo her ekranda kutusuna sığar; çok dar ekranda yalnızca tablo kayar. */}
           <table className="w-full min-w-[900px] table-fixed text-[13px]">
-            <colgroup>
+            {/* Sütunlar orantılı: firma %34, alan %20, diğer dört sütun eşit ve ortalı */}
+                        <colgroup>
               {showSelection && <col className="w-10" />}
-              <col />
-              <col className="w-[9rem]" />
-              <col className="w-[8.5rem]" />
+              <col className="w-[32%]" />
+              <col className="w-[16%]" />
+              <col className="w-[14%]" />
               {/* Tarih; herkesin teklifleri görünürken altında hazırlayan */}
-              <col className={showOwner ? "w-[8rem]" : "w-[6.25rem]"} />
-              <col className="w-[8.5rem]" />
-              <col className="w-[6.5rem]" />
+              <col className="w-[13%]" />
+              <col className="w-[13%]" />
+              <col className="w-[12%]" />
             </colgroup>
             <thead className="text-left text-[11px] tracking-wide text-subtle uppercase">
               <tr>
@@ -818,16 +819,16 @@ export function OffersScreen() {
                   <SortButton label="Firma" column="customer" sort={sort} onSort={sortBy} />
                 </Th>
                 <Th className="bg-secondary/50 px-3 py-2.5 whitespace-nowrap">Alan / Teklif türü</Th>
-                <Th className="bg-secondary/50 px-3 py-2.5 text-right">
+                <Th className="bg-secondary/50 px-3 py-2.5 text-center">
                   <SortButton label="Tutar" column="price" sort={sort} onSort={sortBy} />
                 </Th>
-                <Th className="bg-secondary/50 px-3 py-2.5">
+                <Th className="bg-secondary/50 px-3 py-2.5 text-center">
                   <SortButton label="Tarih" column="date" sort={sort} onSort={sortBy} />
                 </Th>
-                <Th className="bg-secondary/50 px-3 py-2.5">
+                <Th className="bg-secondary/50 px-3 py-2.5 text-center">
                   <SortButton label="Durum" column="status" sort={sort} onSort={sortBy} />
                 </Th>
-                <Th className="bg-secondary/50 px-3 py-2.5 pr-5 whitespace-nowrap">
+                <Th className="bg-secondary/50 px-3 py-2.5 pr-5 text-center whitespace-nowrap">
                   <span title="Sözleşme türü">Sözleşme</span>
                 </Th>
               </tr>
@@ -892,9 +893,8 @@ export function OffersScreen() {
                       </td>
                     )}
                     <td className="px-4 py-2 sm:pl-5">
-                      {/* Unvan en fazla iki satır; çok uzunsa tamamı üzerine gelince görünür.
-                          Genişlik iç kutuda sınırlanır, yoksa uzun adlar sütunu genişletir. */}
-                      <div className="line-clamp-2 break-words leading-snug font-medium" title={item.customerName}>
+                      {/* Unvan tek satır; sığmazsa sonu "…" olur, tamamı üzerine gelince görünür */}
+                      <div className="truncate font-medium" title={item.customerName}>
                         <Link
                           href={`/teklifler/${item.id}`}
                           onClick={(event) => event.stopPropagation()}
@@ -910,14 +910,14 @@ export function OffersScreen() {
                         {item.typeName}
                       </div>
                     </td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                    <td className="px-3 py-2 text-center whitespace-nowrap">
                       <div className="font-semibold tabular-nums">
                         {formatPrice(item.totalPrice ?? item.price)}
                         <span className="ml-1 font-medium">+ KDV</span>
                       </div>
                       <div className="text-xs text-muted-foreground">{priceUnitLabel(item.priceUnit, item.paymentPeriod)}</div>
                     </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
+                    <td className="px-3 py-2 text-center whitespace-nowrap">
                       <div>{formatDay(item.offerDate)}</div>
                       {showOwner && (
                         <div className="truncate text-xs text-muted-foreground" title={item.createdBy.name}>
@@ -925,10 +925,10 @@ export function OffersScreen() {
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
+                    <td className="px-3 py-2 text-center whitespace-nowrap">
                       <OfferStatusBadge status={item.status} />
                     </td>
-                    <td className="truncate px-3 py-2 pr-5 text-xs whitespace-nowrap text-muted-foreground">
+                    <td className="truncate px-3 py-2 pr-5 text-center text-xs whitespace-nowrap text-muted-foreground">
                       {item.contractLabel ?? "—"}
                     </td>
                   </tr>

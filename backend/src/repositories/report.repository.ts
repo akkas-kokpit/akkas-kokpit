@@ -115,12 +115,35 @@ export class ReportRepository {
       orderBy: { startedAt: "asc" },
     });
   }
-
-  /** Bir günün çalışan kayıtları (açıklama / bölge sütunu için) */
-  findEntries(entryDate: Date) {
-    return prisma.dailyEntry.findMany({
-      where: { entryDate },
+  
+  /**
+   * Bir günün şirket aracıyla girilen kayıtları (açıklama / bölge sütunu için).
+   * Şahsi araç ve toplu taşıma kayıtları ayrı gelir (findOwnTransportEntries).
+   */
+  async findEntries(entryDate: Date) {
+    const entries = await prisma.dailyEntry.findMany({
+      where: { entryDate, vehicleId: { not: null } },
       select: { userId: true, vehicleId: true, type: true, description: true },
+      orderBy: { createdAt: "asc" },
+    });
+
+    return entries.map((entry) => ({ ...entry, vehicleId: entry.vehicleId! }));
+  }
+
+  /** Gün aralığında (iki uç dahil) şahsi araç ya da toplu taşımayla girilen kayıtlar */
+  findOwnTransportEntries(firstDay: Date, lastDay: Date) {
+    return prisma.dailyEntry.findMany({
+      where: {
+        entryDate: { gte: firstDay, lte: lastDay },
+        transportMode: { not: "COMPANY_VEHICLE" },
+      },
+      select: {
+        entryDate: true,
+        transportMode: true,
+        personalPlate: true,
+        description: true,
+        user: { select: personSelect },
+      },
       orderBy: { createdAt: "asc" },
     });
   }

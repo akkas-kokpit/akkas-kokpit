@@ -15,6 +15,7 @@ import {
   Eye,
   Flame,
   GripVertical,
+  Inbox,
   LayoutGrid,
   ListTodo,
   Search,
@@ -187,7 +188,12 @@ export function WorkTaskReportScreen() {
 
     try {
       await updateWorkTask(task.id, { assigneeId: target.person.id });
-      showToast({ kind: "success", title: `${task.code} ${personName(target.person)} kişisine aktarıldı.` });
+      showToast({
+        kind: "success",
+        title: task.request
+          ? `${task.code} ${personName(target.person)} kişisine aktarıldı; talep ${task.request.number} de yönlendirildi.`
+          : `${task.code} ${personName(target.person)} kişisine aktarıldı.`,
+      });
       void load(); // sayaçlar ve sıra
     } catch (err) {
       setBoard(previous);
@@ -610,6 +616,9 @@ function BoardCard({
     task.dueDate ? `Son tarih: ${dueShort(task.dueDate)}${task.isOverdue ? " (gecikti)" : ""}` : "Son tarih yok",
     open ? (age <= 0 ? "Bugün açıldı" : `${age} gündür açık`) : task.closedAt ? `Kapandı: ${shortDate(task.closedAt)}` : null,
     `Atayan: ${personName(task.createdBy)}`,
+    task.request
+      ? `Yazılım talebinden: ${task.request.number}${task.canMove ? " (aktarınca talep de o kişiye yönlendirilir)" : ""}`
+      : null,
     task.canMove ? "Başka kişiye aktarmak için sürükleyin" : null,
   ]
     .filter(Boolean)
@@ -637,6 +646,7 @@ function BoardCard({
         )}
       >
         {task.priority === "URGENT" && open && <Flame className="size-3 shrink-0 text-red-500" aria-label="Acil" />}
+        {task.request && <Inbox className="size-3 shrink-0 text-subtle" aria-label="Yazılım talebinden" />}
         <span className="truncate">{task.title}</span>
       </span>
       <span className="flex items-center gap-1.5 text-[10px] leading-none whitespace-nowrap tabular-nums">

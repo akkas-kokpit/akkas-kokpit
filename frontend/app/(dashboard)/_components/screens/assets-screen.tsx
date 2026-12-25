@@ -14,6 +14,7 @@ import {
     AlertTriangle,
     CircleAlert,
     CircleCheck,
+    Download,
     Eye,
     FileText,
     Loader2,
@@ -29,6 +30,7 @@ import {
 } from "lucide-react";
 
 import {
+    ASSET_STATUS_LABELS,
     DOCUMENT_MAX_SIZE,
     fetchAssets,
     formatPhone,
@@ -46,10 +48,10 @@ import { PersonAvatar } from "@/components/person-avatar";
 
 import { AssetActionDialog, type AssetActionKind } from "@/app/(dashboard)/_components/assets/asset-action-dialog";
 import { AssetDialog, type AssetDialogMode } from "@/app/(dashboard)/_components/assets/asset-dialog";
+import { downloadAssetsExcel } from "@/app/(dashboard)/_components/assets/assets-excel";
 import { AssetDrawer } from "@/app/(dashboard)/_components/assets/asset-drawer";
 import {
     Badge,
-    STATUS_TEXT_CLASS,
     StatusBadge,
     SwapBadge,
     UploadButton,
@@ -169,6 +171,7 @@ export function AssetsScreen() {
     const [notice, setNotice] = useState<Notice | null>(null);
     const noticeId = useRef(0);
     const [busyId, setBusyId] = useState<number | null>(null);
+    const [exporting, setExporting] = useState(false);
 
     const [query, setQuery] = useState("");
     const [filter, setFilter] = useState<Filter>("all");
@@ -403,36 +406,70 @@ export function AssetsScreen() {
         };
     }, [loading, loadError, rowCount]);
 
+    /** Ekranda görünen (süzülmüş) kayıtları Excel olarak indirir */
+    async function exportExcel() {
+        const statusText =
+            filter === "all"
+                ? "Tüm durumlar (imha edilenler hariç)"
+                : filter === "MISSING"
+                  ? "Tutanağı eksik"
+                  : ASSET_STATUS_LABELS[filter];
+        const category = categories.find((c) => c.id === categoryId);
+        const search = query.trim();
+        setExporting(true);
+        try {
+            await downloadAssetsExcel(
+                rows,
+                [statusText, category?.name, search ? `Arama: ${search}` : null].filter(Boolean).join(" · "),
+            );
+        } catch (error) {
+            showNotice("error", `Excel hazırlanamadı: ${readableError(error)}`);
+        } finally {
+            setExporting(false);
+        }
+    }
+
     const toggleFilter = (f: Filter) => setFilter((prev) => (prev === f ? "all" : f));
 
     return (
-        <div ref={rootRef} className="flex flex-col gap-5">
-            {/* Başlık */}
-            <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
-                <div className="flex flex-col gap-1">
-                    <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">Zimmet Yönetimi</h1>
-                    <p className="text-sm text-muted-foreground">
-                        Demirbaşların kimde, nerede ve hangi durumda olduğunu takip edin
-                    </p>
-                </div>
-                {canEdit && (
+        <div ref={rootRef} className="flex flex-col gap-2">
+            {/* Başlık ve düğmeler (Görevlerim ölçülerinde) */}
+            <header className="flex items-center justify-between gap-x-3">
+                <h1 className="min-w-0 truncate text-base font-semibold tracking-tight sm:text-lg">Zimmet Yönetimi</h1>
+                <div className="flex shrink-0 items-center gap-2">
                     <button
                         type="button"
-                        onClick={() => setDialog({ kind: "create" })}
-                        className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                        onClick={() => void exportExcel()}
+                        disabled={exporting || loading || !!loadError || rows.length === 0}
+                        title="Listede görünen kayıtları Excel olarak indir"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                        <Plus className="size-4" aria-hidden /> Yeni Zimmet
+                        {exporting ? (
+                            <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                        ) : (
+                            <Download className="size-3.5" aria-hidden />
+                        )}
+                        Excel
                     </button>
-                )}
-            </div>
+                    {canEdit && (
+                        <button
+                            type="button"
+                            onClick={() => setDialog({ kind: "create" })}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+                        >
+                            <Plus className="size-3.5" aria-hidden /> Yeni Zimmet
+                        </button>
+                    )}
+                </div>
+            </header>
 
             {/* Özet kartları = durum filtresi */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            <section aria-label="Özet" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                 <StatCard
                     label="Zimmette"
-                    hint="personelde"
+                    hint="Personelde"
                     value={stats.ASSIGNED}
-                    tone={STATUS_TEXT_CLASS.ASSIGNED}
+                    tone="bg-blue-500/10 text-blue-700 dark:text-blue-300"
                     icon={<User className="size-4" aria-hidden />}
                     active={filter === "ASSIGNED"}
                     loading={loading}
@@ -440,9 +477,9 @@ export function AssetsScreen() {
                 />
                 <StatCard
                     label="Depoda"
-                    hint="kullanıma hazır"
+                    hint="Kullanıma hazır"
                     value={stats.IN_STOCK}
-                    tone={STATUS_TEXT_CLASS.IN_STOCK}
+                    tone="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                     icon={<Package className="size-4" aria-hidden />}
                     active={filter === "IN_STOCK"}
                     loading={loading}
@@ -450,9 +487,9 @@ export function AssetsScreen() {
                 />
                 <StatCard
                     label="Arızalı"
-                    hint="depoda bekliyor"
+                    hint="Depoda bekliyor"
                     value={stats.FAULTY}
-                    tone={STATUS_TEXT_CLASS.FAULTY}
+                    tone="bg-red-500/10 text-red-700 dark:text-red-300"
                     icon={<AlertTriangle className="size-4" aria-hidden />}
                     active={filter === "FAULTY"}
                     loading={loading}
@@ -460,31 +497,31 @@ export function AssetsScreen() {
                 />
                 <StatCard
                     label="Serviste"
-                    hint="tamirde"
+                    hint="Tamirde"
                     value={stats.IN_SERVICE}
-                    tone={STATUS_TEXT_CLASS.IN_SERVICE}
+                    tone="bg-orange-500/10 text-orange-700 dark:text-orange-300"
                     icon={<Wrench className="size-4" aria-hidden />}
                     active={filter === "IN_SERVICE"}
                     loading={loading}
                     onClick={() => toggleFilter("IN_SERVICE")}
                 />
                 <StatCard
-                    label="Tutanağı Eksik"
-                    hint="yüklenmeyi bekliyor"
+                    label="Tutanağı eksik"
+                    hint="Yüklenmeyi bekliyor"
                     value={stats.MISSING}
-                    tone="text-amber-700 dark:text-amber-400"
+                    tone="bg-amber-500/10 text-amber-700 dark:text-amber-300"
                     icon={<FileText className="size-4" aria-hidden />}
                     active={filter === "MISSING"}
                     loading={loading}
                     onClick={() => toggleFilter("MISSING")}
                 />
-            </div>
+            </section>
 
             {/* Liste */}
-            <section className="flex min-w-0 flex-col gap-3">
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                    <div className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring sm:min-w-[240px] sm:max-w-sm">
-                        <Search className="size-4 text-subtle" aria-hidden />
+            <section className="flex min-w-0 flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                    <div className="flex h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring/40 sm:h-8 sm:w-64">
+                        <Search className="size-3.5 shrink-0 text-subtle" aria-hidden />
                         <label htmlFor="asset-search" className="sr-only">
                             Ara
                         </label>
@@ -494,7 +531,7 @@ export function AssetsScreen() {
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
                             placeholder="Personel, cihaz, seri no, servis..."
-                            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
+                            className="w-full min-w-0 bg-transparent text-base outline-none placeholder:text-subtle sm:text-xs"
                         />
                     </div>
                     <label className="sr-only" htmlFor="asset-category-filter">
@@ -504,7 +541,7 @@ export function AssetsScreen() {
                         id="asset-category-filter"
                         value={categoryId}
                         onChange={(e) => setCategoryId(e.target.value === "all" ? "all" : Number(e.target.value))}
-                        className="h-10 rounded-lg border border-input bg-popover px-2 text-sm outline-none focus-visible:border-ring"
+                        className="h-8 min-w-0 max-w-full rounded-lg border border-input bg-background px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                     >
                         <option value="all">Tüm kategoriler</option>
                         {categories.map((c) => (
@@ -513,13 +550,13 @@ export function AssetsScreen() {
                             </option>
                         ))}
                     </select>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1">
                         <button
                             type="button"
                             onClick={() => setFilter("all")}
                             aria-pressed={filter === "all"}
                             className={cn(
-                                "inline-flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold",
+                                "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium",
                                 filter === "all" ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary",
                             )}
                         >
@@ -532,7 +569,7 @@ export function AssetsScreen() {
                                 onClick={() => toggleFilter("DISPOSED")}
                                 aria-pressed={filter === "DISPOSED"}
                                 className={cn(
-                                    "inline-flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold",
+                                    "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium",
                                     filter === "DISPOSED" ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary",
                                 )}
                             >
@@ -543,7 +580,7 @@ export function AssetsScreen() {
                     </div>
                 </div>
 
-                <div className="overflow-hidden rounded-xl border border-border bg-card">
+                <div className="overflow-hidden rounded-lg border border-border bg-card">
                     {loading ? (
                         <p className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
                             <Loader2 className="size-4 animate-spin" aria-hidden /> Zimmet kayıtları yükleniyor...
@@ -566,13 +603,13 @@ export function AssetsScreen() {
                         </div>
                     ) : (
                         // Kaydırma bu kutunun içinde: başlık satırı üstte sabit kalır
-                        <div ref={tableBoxRef} style={{ maxHeight: tableBoxHeight }} className="overflow-auto overscroll-contain">
+                        <div ref={tableBoxRef} style={{ maxHeight: tableBoxHeight }} className="relative overflow-auto overscroll-contain">
                             {/* table-fixed: işlemler sütunu dar ve sabit, kalan 6 sütun alanı eşit paylaşır.
                                 İlk ve son sütunda kenarlardan biraz içeride durulur. */}
-                            <table className="w-full min-w-[1000px] table-fixed border-collapse text-[13px]">
+                            <table className="w-full min-w-[1000px] table-fixed border-collapse text-xs">
                                 <thead>
                                     <tr>
-                                        <Th className="pl-5">Kimde / Nerede</Th>
+                                        <Th className="pl-3">Kimde / Nerede</Th>
                                         <Th>Kategori</Th>
                                         <Th>Demirbaş</Th>
                                         <Th>Teslim Tarihi</Th>
@@ -602,26 +639,26 @@ export function AssetsScreen() {
                                                 )}
                                             >
                                                 {/* Kompakt satır: her hücre tek satır, sığmayan "..." ile kısalır */}
-                                                <td className="py-1 pl-5 pr-3">
+                                                <td className="py-0.5 pl-3 pr-2">
                                                     <div className="flex min-w-0 items-center gap-2" title={`${where.title} · ${where.sub}`}>
                                                         <WhereAvatar asset={a} />
                                                         <p className="min-w-0 truncate">
                                                             <span className="font-medium">{where.title}</span>
-                                                            <span className="ml-1.5 text-xs text-muted-foreground">{where.sub}</span>
+                                                            <span className="ml-1.5 text-[11px] text-muted-foreground">{where.sub}</span>
                                                         </p>
                                                     </div>
                                                 </td>
-                                                <td className="truncate px-3 py-1 text-xs text-muted-foreground" title={a.category.name}>
+                                                <td className="truncate px-2 py-0.5 text-muted-foreground" title={a.category.name}>
                                                     {a.category.name}
                                                 </td>
-                                                <td className="px-3 py-1">
+                                                <td className="px-2 py-0.5">
                                                     <p className="truncate" title={extra ? `${label} · ${extra}` : label}>
                                                         <span className="font-medium">{label}</span>
                                                         {extra && <span className="ml-1.5 text-[11px] tabular-nums text-muted-foreground">{extra}</span>}
                                                     </p>
                                                 </td>
-                                                <td className="whitespace-nowrap px-3 py-1 tabular-nums">{dateLabel(a.assignedAt)}</td>
-                                                <td className="px-3 py-1">
+                                                <td className="whitespace-nowrap px-2 py-0.5 tabular-nums">{dateLabel(a.assignedAt)}</td>
+                                                <td className="px-2 py-0.5">
                                                     <div className="flex min-w-0 items-center gap-1.5" title={note ?? undefined}>
                                                         <StatusBadge status={a.status} />
                                                         {a.currentAssignment?.replacedAsset && (
@@ -630,7 +667,7 @@ export function AssetsScreen() {
                                                         {note && <span className="min-w-0 truncate text-[11px] text-muted-foreground">{note}</span>}
                                                     </div>
                                                 </td>
-                                                <td className="px-3 py-1">
+                                                <td className="px-2 py-0.5">
                                                     <ReportCell
                                                         asset={a}
                                                         canEdit={canEdit}
@@ -639,7 +676,7 @@ export function AssetsScreen() {
                                                         onUpload={(f) => void uploadReport(a, f)}
                                                     />
                                                 </td>
-                                                <td className="py-1 pl-2 pr-4">
+                                                <td className="py-0.5 pl-2 pr-3">
                                                     <div className="relative flex items-center justify-end gap-0.5">
                                                         <IconButton label="Detay ve geçmiş" onClick={() => setSelectedId(a.id)}>
                                                             <Eye className="size-4" aria-hidden />
@@ -676,7 +713,7 @@ export function AssetsScreen() {
                     )}
 
                     {!loading && !loadError && rows.length > 0 && (
-                        <div className="flex flex-wrap justify-between gap-2 border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
+                        <div className="flex flex-wrap justify-between gap-2 border-t border-border px-3 py-1 text-[11px] text-muted-foreground">
                             <span className="tabular-nums">{rows.length} kayıt gösteriliyor</span>
                             <span>Son işleme göre, yeniden eskiye</span>
                         </div>
@@ -751,7 +788,7 @@ function Th({ children, className }: { children: ReactNode; className?: string }
             className={cn(
                 // Sabit başlık: kaydırırken satırların üstünde kalır.
                 // Alt çizgi gölgeyle verildi, çünkü sticky hücrede border kayıp gidiyor.
-                "sticky top-0 z-10 bg-card px-3 py-1.5 text-left text-xs font-medium text-subtle shadow-[inset_0_-1px_0_var(--border)]",
+                "sticky top-0 z-10 bg-secondary px-2 py-1.5 text-left text-[10px] font-medium uppercase tracking-wide text-subtle shadow-[inset_0_-1px_0_var(--border)]",
                 className,
             )}
         >
@@ -948,7 +985,7 @@ function IconButton({
             aria-label={label}
             aria-expanded={active}
             className={cn(
-                "group relative inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "group relative inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 active && "bg-secondary text-foreground",
             )}
         >
@@ -987,18 +1024,16 @@ function StatCard({
             type="button"
             onClick={onClick}
             aria-pressed={active}
+            title={hint}
             className={cn(
-                "flex flex-col gap-1.5 rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:bg-secondary/40",
-                active ? "border-primary ring-1 ring-primary" : "border-border",
+                "flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2 text-left transition hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                active ? "border-teal-500 ring-1 ring-teal-500/40" : "border-border",
             )}
         >
-            <span className="flex w-full items-center justify-between gap-2">
-                <span className="text-sm text-muted-foreground">{label}</span>
-                <span className={tone}>{icon}</span>
-            </span>
-            <span className="flex items-baseline gap-2">
-                <span className={cn("text-xl font-semibold tabular-nums", tone)}>{loading ? "—" : value}</span>
-                <span className="truncate text-xs text-muted-foreground">{hint}</span>
+            <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-md", tone)}>{icon}</span>
+            <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2">
+                <span className="truncate text-xs text-muted-foreground">{label}</span>
+                <span className="text-lg font-semibold tabular-nums">{loading ? "…" : value}</span>
             </span>
         </button>
     );

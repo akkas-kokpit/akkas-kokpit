@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { PAYROLL_PARAMS } from "../constants/payroll-params.js";
+import { hasPayrollParams } from "../constants/payroll-params.js";
 import { isBelgeTuru, isKanun, SGK_SORTS } from "../constants/sgk-codes.js";
 import { isValidDateString } from "../utils/istanbul-date.js";
 
@@ -14,7 +14,7 @@ const amount = (label: string) =>
 const year = z.coerce
   .number()
   .int()
-  .refine((value) => value in PAYROLL_PARAMS, "Bu yılın bordro parametreleri tanımlı değil.");
+  .refine((value) => hasPayrollParams(value), "Bu yılın bordro parametreleri tanımlı değil (Bordro → Personel Parametreleri).");
 
 const date = (label: string) =>
   z
@@ -50,7 +50,7 @@ export const severanceSchema = z.object({
       includeSeverance: z.boolean().default(true),
       includeNotice: z.boolean().default(true),
     })
-    .refine((body) => Number(body.endDate.slice(0, 4)) in PAYROLL_PARAMS, {
+    .refine((body) => hasPayrollParams(Number(body.endDate.slice(0, 4))), {
       message: "Çıkış yılının bordro parametreleri (kıdem tavanı) tanımlı değil.",
       path: ["endDate"],
     })
@@ -364,13 +364,21 @@ export const bankExportSchema = z.object({
   body: z.object({
     year,
     month,
-    branch: z.string().trim().max(120).nullish().transform((v) => v || null),
+    // "all" tüm personel, "none" firması girilmemiş, sayı: grup şirketi
+    company: z.union([z.literal("all"), z.literal("none"), id]),
     paymentDate: date("Ödeme tarihi"),
-    bankCode: code20,
-    branchCode: code20,
-    accountNumber: code20,
-    accountSuffix: code20,
-    format: z.enum(["EXCEL", "TXT"]),
+    description: z.string().trim().min(1, "Açıklama girin (ör. ARALIK 2026 MAAS).").max(50, "Açıklama en fazla 50 karakter olabilir."),
+    onlyReturned: z.boolean().default(false),
+  }),
+});
+
+export const bankPaymentStatusSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    slipIds: z.array(id).min(1, "Kişi seçin.").max(2000),
+    status: z.enum(["SENT", "PAID", "RETURNED"]),
+    note: z.string().trim().max(200).nullish().transform((v) => v || null),
   }),
 });
 
@@ -441,6 +449,14 @@ export const garnishmentListSchema = z.object({
   query: z.object({ status: z.enum(["active", "closed", "all"]).default("active") }),
 });
 export const garnishmentCreateSchema = z.object({ body: garnishmentBody });
+export const garnishmentPaymentSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    ids: z.array(id).min(1, "Listeye alınacak kesinti seçin.").max(1000),
+    paymentDate: date("Ödeme tarihi"),
+  }),
+});
 export const garnishmentUpdateSchema = z.object({ params: z.object({ id }), body: garnishmentBody });
 export const garnishmentDeleteSchema = z.object({
   body: z.object({ ids: z.array(id).min(1, "Silinecek dosyayı seçin.").max(500) }),
@@ -452,7 +468,7 @@ export const sgkSchema = z.object({
   body: z.object({
     year,
     month,
-    branch: z.string().trim().max(80).nullish().transform((v) => v || null),
+    workplaceId: id.nullish().transform((v) => v ?? null),
     belgeTipi: z.enum(["ASIL", "EK", "IPTAL"]),
     sigortaGrubu: z.enum(["SIGORTALI", "EMEKLI", "CIRAK", "STAJYER", "YABANCI", "KISMI", "ALL"]),
     belgeTuru: z.string().refine(isBelgeTuru, "Belge türü geçersiz."),
@@ -461,6 +477,188 @@ export const sgkSchema = z.object({
     sort: z.enum(SGK_SORTS).default("sicil"),
   }),
 });
+
+// SGK işyerleri (E-Bildirge): sicil 21 + kontrol 2 + aracı 3 hane, adres en fazla 50 karakter (DİA'nın denetimi)
+const digits = (label: string, count: number) =>
+  z.string().trim().regex(new RegExp(`^\\d{${count}}$`), `${label} ${count} haneli rakam olmalıdır.`);
+const sgkWorkplaceBody = z.object({
+  companyId: id.nullish().transform((v) => v ?? null),
+  name: z.string().trim().min(1, "Şube adı zorunludur.").max(60, "Şube adı en fazla 60 karakter olabilir.").transform((v) => v.toLocaleUpperCase("tr")),
+  sicilNo: digits("İşyeri sicil no", 21),
+  kontrolNo: digits("Kontrol no", 2),
+  araciNo: digits("Aracı no", 3).default("000"),
+  unvan: z.string().trim().min(1, "İşyeri ünvanı zorunludur.").max(100, "Ünvan en fazla 100 karakter olabilir."),
+  adres: z.string().trim().min(1, "İşyeri adresi zorunludur.").max(50, "SGK belgesinde adres en fazla 50 karakter olabilir."),
+  vergiNo: z.string().trim().regex(/^\d{10,11}$/, "Vergi no 10 ya da 11 hane olmalıdır.").nullish().or(z.literal("")).transform((v) => v || null),
+  isActive: z.boolean().default(true),
+});
+export const sgkWorkplaceCreateSchema = z.object({ body: sgkWorkplaceBody });
+export const sgkWorkplaceUpdateSchema = z.object({ params: z.object({ id }), body: sgkWorkplaceBody });
+export const sgkWorkplaceDeleteSchema = z.object({ params: z.object({ id }) });
+
+// Personel SGK Bilgileri (E-Bildirge): boş alan varsayılan kurala bırakılır
+export const sgkPersonSchema = z.object({
+  params: z.object({ userId: id }),
+  body: z.object({
+    workplaceId: id.nullish().transform((v) => v ?? null),
+    belgeTuru: z.string().nullish().transform((v) => v || null).refine((v) => v === null || isBelgeTuru(v), "Belge türü geçersiz."),
+    kanunNo: z.string().nullish().transform((v) => v || null).refine((v) => v === null || isKanun(v), "Kanun no geçersiz."),
+    /** İŞKUR meslek kodu: 4 hane, nokta, 2 hane (ör. 7233.07) */
+    professionCode: z
+      .string()
+      .trim()
+      .regex(/^\d{4}\.\d{2}$/, "Meslek kodu İŞKUR biçiminde olmalıdır (ör. 7233.07).")
+      .nullish()
+      .or(z.literal(""))
+      .transform((v) => v || null),
+  }),
+});
+
+// Personel Parametreleri (DİA PER3000 / PER3001)
+const dec = (label: string) => z.string().trim().regex(/^\d{1,12}(\.\d{1,8})?$/, `${label} geçerli bir sayı olmalı (ör. 33030.00).`);
+const decOpt = (label: string) => dec(label).nullable();
+const flag = z.boolean();
+const parameterValues = z.object({
+  dailyWorkHours: dec("Günlük çalışma saati"),
+  monthDays: dec("Ay gün sayısı"),
+  overtimeLimitHours: dec("Fazla mesai limiti"),
+  hazardClass: dec("Firma tehlike derecesi"),
+  minimumWageH1: dec("Asgari ücret (Ocak-Haziran)"),
+  minimumWageH2: dec("Asgari ücret (Temmuz-Aralık)"),
+  minimumWageUnder16: dec("16 yaşından küçükler için asgari ücret"),
+  stampTaxRate: dec("Damga vergisi oranı"),
+  employerPaidSickDays: dec("İşverenin ödeyeceği rapor günü"),
+  sgkCeilingH1: dec("SSK tavan (Ocak-Haziran)"),
+  severanceCeilingH1: dec("Kıdem tazminatı tavanı (Ocak-Haziran)"),
+  holidayOvertimeFactor: dec("Resmi tatil mesaisi katsayısı"),
+  weekendOvertimeFactor: dec("Hafta sonu mesaisi katsayısı"),
+  nightOvertimeFactor: dec("Gece mesaisi katsayısı"),
+  overtime1Factor: dec("Fazla mesai 1 katsayısı"),
+  argeMinimumWageMultiple: dec("Arge brüt 7555 katı"),
+  holidayOvertimeAddsToOvertime: flag,
+  shortTermRateFromBranch: flag,
+  sgkCeilingH2: dec("SSK tavan (Temmuz-Aralık)"),
+  severanceCeilingH2: dec("Kıdem tazminatı tavanı (Temmuz-Aralık)"),
+  besRate: dec("BES kesinti oranı"),
+  yearlyOvertimeLimitHours: dec("Yıllık fazla mesai limiti"),
+  overtimeBy4691: flag,
+  overtime2Factor: dec("Fazla mesai 2 katsayısı"),
+  weekendAddsToOvertime: flag,
+  nightAddsToOvertime: flag,
+  minimumWageExemptionByArgeDays: flag,
+  treasuryDiscountRate: dec("Hazine indirimi"),
+  treasuryDiscountRateManufacturing: dec("Hazine indirimi (imalat)"),
+});
+const parameterBody = z.object({
+  year: z.coerce.number().int().min(2000).max(2100),
+  companyId: z.coerce.number().int().positive().nullable(),
+  workplaceId: z.coerce.number().int().positive().nullable(),
+  department: z.string().trim().max(60).nullish().transform((v) => (v ? v : null)),
+  description: z.string().trim().min(1, "Açıklama girin.").max(200),
+  isActive: z.boolean(),
+  values: parameterValues,
+  incomeTax: z
+    .array(z.object({ label: z.string().trim().max(40), from: dec("Alt sınır"), to: decOpt("Üst sınır"), rate: dec("Vergi oranı") }))
+    .min(1, "Gelir vergisi dilimlerini girin.")
+    .max(20),
+  insurance: z
+    .array(
+      z.object({
+        group: z.enum(["SIGORTA_YOK", "SIGORTALI", "EMEKLI", "STAJYER_CIRAK", "YABANCI", "DIGER"]),
+        employeeUnemployment: decOpt("İşçi işsizlik"),
+        employerUnemployment: decOpt("İşveren işsizlik"),
+        shortTerm: decOpt("Kısa vadeli"),
+        longTermEmployer: decOpt("Uzun vadeli (işveren)"),
+        longTermEmployee: decOpt("Uzun vadeli (işçi)"),
+        longTermState: decOpt("U.V.S.K devlet"),
+        gssEmployer: decOpt("G.S.S (işveren)"),
+        gssEmployee: decOpt("G.S.S (işçi)"),
+        gssState: decOpt("G.S.S devlet"),
+        stateIncentive: decOpt("Devlet teşvik"),
+      }),
+    )
+    .max(10),
+  notice: z
+    .array(z.object({ fromMonth: z.coerce.number().int().min(0), toMonth: z.coerce.number().int().min(1), days: z.coerce.number().int().min(0).max(365) }))
+    .min(1, "İhbar tazminat sürelerini girin.")
+    .max(20),
+  allowances: z.object({
+    agiSelf: dec("AGİ kendisi"),
+    agiSpouse: dec("AGİ eşi"),
+    agiFirstTwoChildren: dec("AGİ ilk 2 çocuk"),
+    agiThirdChild: dec("AGİ 3. çocuk"),
+    agiFourthChild: dec("AGİ 4. çocuk"),
+    disability1: dec("1. derece sakatlık indirimi"),
+    disability2: dec("2. derece sakatlık indirimi"),
+    disability3: dec("3. derece sakatlık indirimi"),
+    educationAllowanceCeiling: dec("Eğitim tazminatı tavanı"),
+  }),
+  social: z.object({
+    mealSgkDaily: dec("Yemek parası SSK muafiyeti"),
+    mealGvDaily: dec("Yemek parası GV muafiyeti"),
+    mealDvDaily: dec("Yemek parası DV muafiyeti"),
+    childSgkMonthly: dec("Çocuk zammı SSK muafiyeti"),
+    childGvUnderSix: dec("Çocuk zammı GV muafiyeti (0-6 yaş)"),
+    childGvMonthly: dec("Çocuk zammı GV muafiyeti"),
+    familySgkMonthly: dec("Aile zammı SSK muafiyeti"),
+    familyGvMonthly: dec("Aile zammı GV muafiyeti"),
+    besGvPercent: dec("Bireysel emeklilik GV muafiyet oranı"),
+    lifeInsuranceGvPercent: dec("Özel hayat sigortası GV muafiyet oranı"),
+    healthInsuranceGvPercent: dec("Özel sağlık sigortası GV muafiyet oranı"),
+    employerHealthInsuranceGvPercent: dec("İşveren özel sağlık sigortası GV muafiyet oranı"),
+  }),
+});
+export const parameterListSchema = z.object({
+  query: z.object({
+    companyId: z.coerce.number().int().min(0).optional(),
+    status: z.enum(["active", "passive", "all"]).default("active"),
+    year: z.coerce.number().int().min(2000).max(2100).optional(),
+  }),
+});
+export const parameterIdSchema = z.object({ params: z.object({ id: z.coerce.number().int().positive() }) });
+export const parameterCreateSchema = z.object({ body: parameterBody });
+export const parameterUpdateSchema = z.object({ params: z.object({ id: z.coerce.number().int().positive() }), body: parameterBody });
+export const parameterDeleteSchema = z.object({ body: z.object({ ids: z.array(id).min(1).max(100) }) });
+
+// Kıdem, İhbar Tazminatı Fişleri (DİA PER1030 / PER1031)
+const severanceDay = (label: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, `${label} geçersiz.`);
+const severanceAmount = (label: string) => z.string().regex(/^\d{1,12}(\.\d{1,2})?$/, `${label} geçersiz.`);
+const severanceCalc = z.object({
+  startDate: severanceDay("İşe başlama tarihi"),
+  endDate: severanceDay("İşten ayrılış tarihi"),
+  monthlyGross: severanceAmount("Aylık brüt ücret"),
+  currency: z.enum(["TL", "USD", "EUR", "GBP"]).default("TL"),
+  exchangeRate: z.string().regex(/^\d{1,8}(\.\d{1,4})?$/, "Döviz kuru geçersiz.").default("1"),
+  otherPayments: severanceAmount("Diğer ödemeler").default("0"),
+  cumulativeTaxBase: severanceAmount("Kümülatif G.V. matrahı").default("0"),
+  unpaidLeaveDays: z.coerce.number().int().min(0).max(20000).default(0),
+  extraDays: z.coerce.number().int().min(0).max(20000).default(0),
+  includeNotice: z.boolean(),
+  includeSeverance: z.boolean(),
+});
+export const severancePreviewSchema = z.object({ body: severanceCalc.extend({ userId: z.coerce.number().int().positive().nullish() }) });
+const severanceBody = severanceCalc.extend({
+  userId: id,
+  ledgerDate: severanceDay("Cari fiş tarihi").nullish().transform((v) => v ?? null),
+  accountingDate: severanceDay("Muhasebeleştirme tarihi").nullish().transform((v) => v ?? null),
+  muhsgkPeriod: z.enum(["EXIT", "LEDGER", "ACCOUNTING"]).default("EXIT"),
+  includeInMuhsgk: z.boolean().default(true),
+});
+export const severanceListSchema = z.object({
+  query: z.object({
+    year: z.coerce.number().int().min(2000).max(2100),
+    /** Yoksa tüm firmalar; 0 = firmasız */
+    companyId: z.coerce.number().int().min(0).optional(),
+  }),
+});
+export const severanceDefaultsSchema = z.object({
+  params: z.object({ userId: z.coerce.number().int().positive() }),
+  query: z.object({ endDate: severanceDay("İşten ayrılış tarihi").optional() }),
+});
+export const severanceCreateSchema = z.object({ body: severanceBody });
+export const severanceUpdateSchema = z.object({ params: z.object({ id: z.coerce.number().int().positive() }), body: severanceBody });
+export const severanceIdSchema = z.object({ params: z.object({ id: z.coerce.number().int().positive() }) });
+export const severanceDeleteSchema = z.object({ body: z.object({ ids: z.array(id).min(1).max(500) }) });
 
 // Personel Rapor Sorgulama (DİA PER6000)
 const caseType = z.enum(["HASTALIK", "IS_KAZASI", "MESLEK_HASTALIGI", "ANALIK"]);
@@ -473,7 +671,10 @@ export const reportListSchema = z.object({
     date: isoDay("Tarih").optional(),
     trackingNo: z.string().trim().max(40).optional(),
     caseType: z.union([caseType, z.literal("ALL")]).default("ALL"),
-    branch: z.string().trim().max(80).optional(),
+    /** 0 = firmasız */
+    companyId: z.coerce.number().int().min(0).optional(),
+    /** 0 = işyeri bulunamayanlar */
+    workplaceId: z.coerce.number().int().min(0).optional(),
   }),
 });
 const reportBody = z.object({
@@ -494,6 +695,19 @@ export const reportIdsSchema = z.object({ body: z.object({ ids: z.array(id).min(
 export const reportApproveSchema = z.object({
   body: z.object({ ids: z.array(id).min(1, "Rapor seçin.").max(500), didNotWork: z.boolean() }),
 });
+export const reportFileSchema = z.object({ params: z.object({ id, fileId: id }) });
+
+// E-Bildirge belge durumu
+export const sgkDocumentStatusSchema = z.object({
+  params: z.object({ id }),
+  body: z.object({
+    status: z.enum(["SAVED", "SUBMITTED", "ACCRUED"]),
+    submittedAt: isoDay("Verildiği gün").nullish().transform((v) => v ?? null),
+    accrualDate: isoDay("Tahakkuk günü").nullish().transform((v) => v ?? null),
+    note: text(300),
+  }),
+});
+
 export const employerContactSchema = z.object({
   body: z.object({
     contactName: text(120),
@@ -512,20 +726,86 @@ export const paymentDateSchema = z.object({
   body: z.object({ year, month, paymentDate: date("Ödeme tarihi").nullable() }),
 });
 
+const digitsOnlyIban = (value: string | null) => (value ? value.replace(/\s+/g, "").toUpperCase() : null);
 const digitsOnly = (value: string | null) => (value ? value.replace(/\s+/g, "") : null);
 export const workplaceSchema = z.object({
   body: z.object({
     companyId: id.nullable(),
     tradeName: text(250),
-    // SGK işyeri sicil no 26 hanedir; boşluklu yazılabilir, boşluksuz saklanır
-    sgkWorkplaceNo: text(40)
-      .transform(digitsOnly)
-      .refine((v) => v === null || /^\d{26}$/.test(v), "SGK işyeri sicil no 26 haneli olmalıdır."),
     taxOffice: text(80),
     // Vergi kimlik no 10, şahıs işletmesinde TC kimlik no 11 hane
     taxNumber: text(20)
       .transform(digitsOnly)
       .refine((v) => v === null || /^\d{10,11}$/.test(v), "Vergi numarası 10 (ya da 11) haneli olmalıdır."),
     address: text(400),
+    bankName: text(80),
+    bankIban: text(40)
+      .transform(digitsOnlyIban)
+      .refine((v) => v === null || /^TR\d{24}$/.test(v), "Firma hesabı IBAN'ı TR ile başlayan 26 karakter olmalıdır."),
   }),
+});
+
+// SGK Vizite bağlantısı (Rapor Sorgulama). Şifre yalnız bağlanırken gelir, saklanmaz.
+export const viziteConnectSchema = z.object({
+  body: z.object({
+    workplaceId: id,
+    kullaniciAdi: z.string().trim().regex(/^\d{11}$/, "Vizite kullanıcı kodu 11 haneli olmalıdır (TC kimlik no)."),
+    isyeriKodu: z.string().trim().regex(/^\d{1,4}$/, "Vizite işyeri kodu en fazla 4 haneli bir sayıdır."),
+    sifre: z.string().min(1, "Web servis şifresini girin.").max(64),
+  }),
+});
+export const viziteWorkplaceSchema = z.object({ body: z.object({ workplaceId: id }) });
+export const viziteWorkplaceQuerySchema = z.object({ query: z.object({ workplaceId: z.coerce.number().int().positive() }) });
+export const viziteFetchSchema = z.object({
+  body: z.object({
+    workplaceId: id,
+    mode: z.enum(["DATE", "TC"]),
+    date: isoDay("Tarih").optional(),
+    tcNo: z.string().trim().regex(/^\d{11}$/, "TC kimlik no 11 haneli olmalıdır.").optional(),
+  }),
+});
+export const viziteContactSchema = z.object({
+  body: z.object({
+    workplaceId: id,
+    email: z.string().trim().email("Geçerli bir e-posta girin.").max(50),
+    phone: z.string().trim().regex(/^5\d{9}$|^05\d{9}$/, "Cep telefonunu 05XXXXXXXXX biçiminde girin."),
+  }),
+});
+
+const accountKey = z.enum([
+  "GROSS_EXPENSE",
+  "EMPLOYER_SGK_EXPENSE",
+  "EMPLOYER_UNEMPLOYMENT_EXPENSE",
+  "SGK_PAYABLE",
+  "UNEMPLOYMENT_PAYABLE",
+  "TREASURY_DISCOUNT",
+  "INCOME_TAX_PAYABLE",
+  "STAMP_TAX_PAYABLE",
+  "BES_PAYABLE",
+  "GARNISHMENT_PAYABLE",
+  "OTHER_DEDUCTIONS",
+  "NET_PAYABLE",
+  "ROUNDING",
+  "SEVERANCE_EXPENSE",
+  "NOTICE_EXPENSE",
+  "SEVERANCE_PAYABLE",
+]);
+
+export const accountingAccountsSchema = z.object({
+  body: z.object({
+    accounts: z
+      .array(
+        z.object({
+          key: accountKey,
+          code: z.string().trim().min(1, "Hesap kodu boş olamaz.").max(40),
+          name: z.string().trim().min(1, "Hesap adı boş olamaz.").max(120),
+        }),
+      )
+      .min(1)
+      .max(20),
+  }),
+});
+
+export const accountingVoucherSchema = z.object({
+  body: z.object({ year, month, markExported: z.boolean().default(false) }),
 });

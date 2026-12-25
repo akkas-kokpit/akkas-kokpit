@@ -4,8 +4,8 @@
  * Diziler sıralı tutulur: "12", "14447" gibi kodlar nesne anahtarı olsaydı
  * JavaScript onları sayı gibi öne alıp sırayı bozardı.
  *
- * "…" ile biten adlar DİA'da kesik görünüyordu; tam adı SGK listesinden
- * tamamlanmalı.
+ * DİA'da kesik görünen belge türü adları (23, 24, 39, 42, 43, 44, 49, 50)
+ * SGK'nın belge türleri listesinden (EK-9) tamamlandı.
  *
  * Belge türü ve kanun no yalnız belgenin etiketidir; primler ve indirim
  * bordrodan gelir. Kokpit 5510 hazine indirimi dışında teşvik hesaplamaz.
@@ -27,8 +27,8 @@ export const SGK_BELGE_TURLERI: SgkOption[] = [
   { code: "20", name: "İstisna Akdine İstinaden Almanya'ya Götürülen Türk İşçileri" },
   { code: "21", name: "Türk İşverenler Tarafından Sosyal Güvenlik Sözleşmesi Olmayan Ülkelerde Çalıştırılanlar" },
   { code: "22", name: "Meslek Liselerinde Okumakta İken veya Yükseköğrenim Sırasında Zorunlu Staja Tabi Tutulanlar" },
-  { code: "23", name: "Harp Malulleri ile 3713 ve 2330 Sayılı Kan…" },
-  { code: "24", name: "Harp Malulleri ile 3713 ve 2330 Sayılı Kan…" },
+  { code: "23", name: "Harp Malulleri ile 3713 ve 2330 Sayılı Kanunlara Göre Vazife Malullüğü Aylığı Alanlardan Kısa Vadeli Sigorta Kollarına Tabi Olanlar" },
+  { code: "24", name: "Harp Malulleri ile 3713 ve 2330 Sayılı Kanunlara Göre Vazife Malullüğü Aylığı Alanlardan Kısa ve Uzun Vadeli Sigorta Kollarına Tabi Olanlar" },
   { code: "25", name: "İş Kurumu Tarafından Düzenlenen Eğitimlere Katılan Kursiyerler" },
   { code: "28", name: "4046 Sayılı Kanunun 21 inci Maddesi Kapsamında Kısmi İstihdam" },
   { code: "29", name: "Tüm Sigorta Kollarına Tabi Çalışıp 60 Gün Fiili Hizmet Süresi Zammına Tabi Olanlar" },
@@ -40,14 +40,14 @@ export const SGK_BELGE_TURLERI: SgkOption[] = [
   { code: "35", name: "Tüm Sigorta Kollarına Tabi Çalışıp 180 Gün Fiili Hizmet Süresi Zammına Tabi Olanlar" },
   { code: "36", name: "İşsizlik Sigortası Hariç 180 Gün Fiili Hizmet Süresi Zammına Tabi Olanlar" },
   { code: "37", name: "Harp Malulleri ile 3713 ve 2330 Sayılı Kanun Kapsamında Aylık Alanlardan 180 Gün FHSZ'ye Tabi Olanlar" },
-  { code: "39", name: "Birleşik Krallıkta İkamet Edenler ve İsviçre…" },
+  { code: "39", name: "Birleşik Krallıkta İkamet Edenler ve İsviçre Vatandaşı Olanlardan Uzun Vadeli Sigorta Kolunun Uygulanmasını Talep Etmeyenler" },
   { code: "41", name: "Kamu İdarelerinde İş Akdi Askıda Olanlar" },
-  { code: "42", name: "3308 Sayılı Kanunda Belirtilen Aday Çırak, …" },
-  { code: "43", name: "Meslek Liselerinde Okumakta İken veya Yü…" },
-  { code: "44", name: "Türkiye İş Kurumu Tarafından Düzenlenen…" },
+  { code: "42", name: "3308 Sayılı Kanunda Belirtilen Aday Çırak, Çırak ve İşletmelerde Mesleki Eğitim Gören Öğrencilerden Bakmakla Yükümlü Olunmayanlar" },
+  { code: "43", name: "Meslek Liselerinde Okumakta İken veya Yüksek Öğrenimleri Sırasında Staja Tabi Tutulan Öğrenciler ile 2547 Sayılı Kanun Uyarınca Üniversitelerde Kısmi Zamanlı Çalıştırılan Öğrencilerden Bakmakla Yükümlü Olunmayanlar" },
+  { code: "44", name: "Türkiye İş Kurumu Tarafından Düzenlenen Eğitimlere Katılan Kursiyerlerden Bakmakla Yükümlü Olunmayanlar" },
   { code: "48", name: "Emekli Yeraltında Çalışan" },
-  { code: "49", name: "Mesleki ve Teknik Ortaöğretim Sırasında T…" },
-  { code: "50", name: "Mesleki ve Teknik Ortaöğretim Sırasında T…" },
+  { code: "49", name: "Mesleki ve Teknik Orta Öğretim Sırasında Tamamlayıcı Eğitim Ya Da Alan Eğitimi Gören Öğrencilerden Bakmakla Yükümlü Olunanlar" },
+  { code: "50", name: "Mesleki ve Teknik Orta Öğretim Sırasında Tamamlayıcı Eğitim Ya Da Alan Eğitimi Gören Öğrencilerden Bakmakla Yükümlü Olunmayanlar" },
   { code: "51", name: "Güvenlik Korucuları EK-15" },
   { code: "56", name: "Geçici 20 İşsizlik Hariç" },
   { code: "57", name: "Geçici 20 İşsizlik Hariç Emekli" },

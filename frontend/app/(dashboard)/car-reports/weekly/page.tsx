@@ -1,5 +1,6 @@
-import { WeeklyReportScreen } from "@/app/(dashboard)/_components/screens/weekly-report-screen";
+import { redirect } from "next/navigation";
 
+/** Eski adres: günlük ve haftalık rapor artık tek ekranda */
 export default function WeeklyReportPage() {
-  return <WeeklyReportScreen />;
+  redirect("/car-reports");
 }

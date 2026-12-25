@@ -61,18 +61,27 @@ export function CheckupForm({
   initialId,
   initialValues,
   onCreated,
+  variant = "default",
 }: {
   initialId: number | null;
   initialValues: CheckupData;
   /** Yeni firma ilk kez kaydedildiğinde çağrılır */
   onCreated?: (id: number) => void;
+  /**
+   * "customer": Özel Müşteri Arayüzü. Başlık "Müşteri Arayüzü", firma listesine
+   * dönüş / silme / analiz raporu yok, firma adı elle yazılır ve kayıtlı
+   * firmalar (öneri ya da "benzer firma" sorusuyla) müşteriye gösterilmez.
+   */
+  variant?: "default" | "customer";
 }) {
+  const isCustomerView = variant === "customer";
   const router = useRouter();
   const user = useSessionUser();
-  const canDelete = hasPermission(user, "checkup:delete");
+    const canDelete = !isCustomerView && hasPermission(user, "checkup:delete");
   // Analiz raporu sekmesi sadece raporu yükleyen ya da onaylayanlara görünür
   const canSeeReport =
-    hasPermission(user, "checkup:report-upload") || hasPermission(user, "checkup:approve");
+    !isCustomerView &&
+    (hasPermission(user, "checkup:report-upload") || hasPermission(user, "checkup:approve"));
 
   // Form verisi
   const [checkupId, setCheckupId] = useState<number | null>(initialId);
@@ -191,7 +200,7 @@ export function CheckupForm({
     // Firma listeden seçilmediyse ve ad değiştiyse: firma listesinde benzer firma var mı?
     let name = values.companyName.trim();
     firmOverride.current = null;
-    if (values.customerId == null && name !== lastSavedName.trim()) {
+        if (!isCustomerView && values.customerId == null && name !== lastSavedName.trim()) {
       setIsCheckingFirm(true);
       const answer = await confirmFirm(name);
       setIsCheckingFirm(false);
@@ -206,7 +215,7 @@ export function CheckupForm({
     }
 
     // Firma adı yeni girildiyse ya da değiştiyse benzer isimli Check-Up kaydı var mı bak
-    if (name !== lastSavedName.trim()) {
+        if (!isCustomerView && name !== lastSavedName.trim()) {
       try {
         const similar = await findSimilarCheckups(name, checkupId);
         const lower = name.toLocaleLowerCase("tr-TR");
@@ -239,8 +248,9 @@ export function CheckupForm({
         setCheckupId(created.id);
         onCreated?.(created.id);
         // Sayfayı yeniden yüklemeden adresi düzenleme sayfasına çevir
-        window.history.replaceState(null, "", `/checkup/${created.id}`);
-      } else {
+        if (!isCustomerView) {
+          window.history.replaceState(null, "", `/checkup/${created.id}`);
+        }      } else {
         await updateCheckup(checkupId, payload);
       }
       firmOverride.current = null;
@@ -274,10 +284,17 @@ export function CheckupForm({
   // Bilgisayarda form %90 boyutunda görünsün (lg:[zoom:0.8]); telefon etkilenmez
   return (
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6 lg:[zoom:0.8]">
-      <CheckupHeader
-        title={checkupId === null ? "Yeni firma" : values.companyName || "Firma"}
+            <CheckupHeader
+        title={
+          isCustomerView
+            ? "Müşteri Arayüzü"
+            : checkupId === null
+              ? "Yeni firma"
+              : values.companyName || "Firma"
+        }
+        subtitle={isCustomerView ? values.companyName.trim() || "Firma Bilgi Formu" : undefined}
         completion={completion}
-        onBack={() => goToList()}
+        onBack={isCustomerView ? undefined : () => goToList()}
       />
 
       {error && <FormAlert message={error} onClose={() => setError(null)} />}
@@ -319,7 +336,7 @@ export function CheckupForm({
         />
 
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <CompanySection {...sectionProps} />
+          <CompanySection {...sectionProps} manualCompanyName={isCustomerView} />
           <KosgebSection {...sectionProps} />
           <IntellectualPropertySection {...sectionProps} />
           <TradeSection {...sectionProps} />
@@ -339,7 +356,7 @@ export function CheckupForm({
         isExportingPdf={isExportingPdf}
         onDelete={() => setIsDeleteOpen(true)}
         onDownloadPdf={() => void handleDownloadPdf()}
-        onBack={() => goToList()}
+        onBack={isCustomerView ? undefined : () => goToList()}
       />
       </div>
 

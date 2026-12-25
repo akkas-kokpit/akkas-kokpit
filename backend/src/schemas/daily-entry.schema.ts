@@ -13,6 +13,18 @@ const description = z
   .min(1, "Açıklama zorunludur.")
   .max(2000, "Açıklama en fazla 2000 karakter olabilir.");
 
+const transportMode = z.enum(
+  ["COMPANY_VEHICLE", "PERSONAL_VEHICLE", "PUBLIC_TRANSPORT"],
+  { error: "Geçersiz ulaşım şekli." },
+);
+
+const personalPlate = z
+  .string()
+  .trim()
+  .max(15, "Plaka en fazla 15 karakter olabilir.")
+  .nullable()
+  .optional();
+
 const entryIdParams = z.object({
   id: z.coerce.number().int().positive("Geçersiz kayıt numarası."),
 });
@@ -27,6 +39,8 @@ export const createDailyEntrySchema = z.object({
   body: z.object({
     entryDate: dateString,
     description,
+    transportMode: transportMode.optional(),
+    personalPlate,
   }),
 });
 

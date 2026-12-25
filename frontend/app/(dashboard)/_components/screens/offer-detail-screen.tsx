@@ -392,7 +392,12 @@ export function OfferDetailScreen() {
             <dt className="text-muted-foreground">Müşteri unvanı</dt>
             <dd>{offer.customerName}</dd>
             <dt className="text-muted-foreground">Adres</dt>
-            <dd>{offer.customerAddress ? tidyAddress(offer.customerAddress) : <span className="text-muted-foreground">—</span>}</dd>
+            <dd>{offer.customerAddress ? tidyAddress(offer.customerAddress) : <span className="text-muted-foreground">—</span>}</dd>            <dt className="text-muted-foreground">İlgili kişi</dt>
+            <dd>{offer.contactName ?? <span className="text-muted-foreground">—</span>}</dd>
+            <dt className="text-muted-foreground">Telefon</dt>
+            <dd>{offer.contactPhone ?? <span className="text-muted-foreground">—</span>}</dd>
+            <dt className="text-muted-foreground">E-posta</dt>
+            <dd className="break-all">{offer.contactEmail ?? <span className="text-muted-foreground">—</span>}</dd>
             {offer.usesNumber && (
               <>
                 <dt className="text-muted-foreground">Teklif no</dt>

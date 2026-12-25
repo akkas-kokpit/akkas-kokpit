@@ -108,6 +108,17 @@ const offerFields = {
   customerId: id("firma").nullable().default(null),
   customerName: text("Müşteri unvanı", 300),
   customerAddress: optionalText(500),
+    // Görüşülen kişi ve iletişim bilgileri (isteğe bağlı; eski ekranlar göndermezse boş)
+  contactName: optionalText(150),
+  contactPhone: optionalText(40),
+  contactEmail: z
+    .string()
+    .trim()
+    .max(200, "En fazla 200 karakter olabilir.")
+    .nullable()
+    .default(null)
+    .transform((value) => (value ? value : null))
+    .refine((value) => value === null || email.safeParse(value).success, "Geçersiz e-posta adresi."),
   number,
   offerDate: date("Teklif tarihi"),
   price,

@@ -18,6 +18,13 @@ enum EntryType {
   PLANNED
 }
 
+/// Çalışanın o gün sahaya nasıl çıktığı (günlük kayıt)
+enum TransportMode {
+  COMPANY_VEHICLE // Şirket aracı: o günün atamasından gelir
+  PERSONAL_VEHICLE // Şahsi araç
+  PUBLIC_TRANSPORT // Toplu taşıma
+}
+
 enum VehicleUsage {
   FIXED
   POOL
@@ -139,6 +146,10 @@ model User {
   managerNoteHistory       DailyVehicleManagerNoteHistory[] @relation("ManagerNoteHistoryActor")
   dailyEntries             DailyEntry[]
   modules                  UserModule[]
+  /// Hukuk Takip: kişi avukatsa kaydı (davalar buradan bağlanır)
+  legalLawyer              LegalLawyer?
+  /// Alacak Takibi: tahsilat sorumlusu olduğu dosyalar
+  legalDebtsCollecting     LegalDebt[]
   // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
   roleAssignments          UserRoleAssignment[]
   extraPermissions         UserPermission[]
@@ -264,12 +275,12 @@ model User {
   taskViews          TaskView[]       @relation("TaskViewUser")
 
   // Görev yönetimi: atanan / atadığı görevler, yorumları, dosyaları ve hareketleri
-  workTasksAssigned    WorkTask[]           @relation("WorkTaskAssignee")
-  workTasksCreated     WorkTask[]           @relation("WorkTaskCreatedBy")
-  workTaskComments     WorkTaskComment[]    @relation("WorkTaskCommentAuthor")
-  workTaskAttachments  WorkTaskAttachment[] @relation("WorkTaskAttachmentUploadedBy")
-  workTaskEvents       WorkTaskEvent[]      @relation("WorkTaskEventActor")
-  workTaskViews        WorkTaskView[]       @relation("WorkTaskViewUser")
+  workTasksAssigned   WorkTask[]           @relation("WorkTaskAssignee")
+  workTasksCreated    WorkTask[]           @relation("WorkTaskCreatedBy")
+  workTaskComments    WorkTaskComment[]    @relation("WorkTaskCommentAuthor")
+  workTaskAttachments WorkTaskAttachment[] @relation("WorkTaskAttachmentUploadedBy")
+  workTaskEvents      WorkTaskEvent[]      @relation("WorkTaskEventActor")
+  workTaskViews       WorkTaskView[]       @relation("WorkTaskViewUser")
 
   // KPI ve performans iliskileri
   kpiAssignments KpiAssignment[]
@@ -308,25 +319,38 @@ model User {
   payrollGarnishments        PayrollGarnishment[]          @relation("PayrollGarnishmentUser")
   payrollGarnishmentsCreated PayrollGarnishment[]          @relation("PayrollGarnishmentCreatedBy")
   payrollGarnishmentsUpdated PayrollGarnishment[]          @relation("PayrollGarnishmentUpdatedBy")
+  payrollGarnishmentsListed  PayrollGarnishmentDeduction[] @relation("PayrollGarnishmentDeductionListedBy")
+  payrollSlipPaymentStatuses PayrollSlip[]                 @relation("PayrollSlipPaymentStatusBy")
+  payrollAccountingAccounts  PayrollAccountingAccount[]    @relation("PayrollAccountingAccountUpdatedBy")
   payrollSgkDocuments        PayrollSgkDocument[]          @relation("PayrollSgkDocumentCreatedBy")
+  payrollSgkWorkplacesUpdated PayrollSgkWorkplace[]        @relation("PayrollSgkWorkplaceUpdatedBy")
+  payrollSgkDocumentsStatus  PayrollSgkDocument[]          @relation("PayrollSgkDocumentStatusBy")
+  payrollSickReportFiles     PayrollSickReportFile[]       @relation("PayrollSickReportFileUploadedBy")
+  payrollSgkPerson           PayrollSgkPerson?             @relation("PayrollSgkPersonUser")
+  payrollSgkPeopleUpdated    PayrollSgkPerson[]            @relation("PayrollSgkPersonUpdatedBy")
   payrollSickReports         PayrollSickReport[]           @relation("PayrollSickReportUser")
   payrollSickReportsApproved PayrollSickReport[]           @relation("PayrollSickReportApprovedBy")
   payrollSickReportsClosed   PayrollSickReport[]           @relation("PayrollSickReportClosedBy")
   payrollSickReportsCreated  PayrollSickReport[]           @relation("PayrollSickReportCreatedBy")
   payrollWorkplacesUpdated   PayrollWorkplace[]            @relation("PayrollWorkplaceUpdatedBy")
+  payrollSeverances          PayrollSeverancePayment[]     @relation("PayrollSeveranceUser")
+  payrollSeverancesCreated   PayrollSeverancePayment[]     @relation("PayrollSeveranceCreatedBy")
+  payrollSeverancesUpdated   PayrollSeverancePayment[]     @relation("PayrollSeveranceUpdatedBy")
+  payrollParametersCreated   PayrollParameterSet[]         @relation("PayrollParameterCreatedBy")
+  payrollParametersUpdated   PayrollParameterSet[]         @relation("PayrollParameterUpdatedBy")
   // İSG: uzmanın firmaları ve ziyaret takvimi
-  isgFirms          IsgFirm[]          @relation("IsgFirmExpert")
-  isgFirmsCreated   IsgFirm[]          @relation("IsgFirmCreatedBy")
-  isgEntries        IsgCalendarEntry[] @relation("IsgEntryExpert")
-  isgEntriesCreated IsgCalendarEntry[] @relation("IsgEntryCreatedBy")
-  isgDayNotes       IsgDayNote[]
-  isgMonthPlans     IsgMonthPlan[]
-  isgCheckNotes     IsgCheckNote[]     @relation("IsgCheckNoteExpert")
-  kvkNotes          KvkNote[]
-  kvkLogs           KvkFirmLog[]
-  isgPlansSeen      IsgPlanSeen[]
+  isgFirms                   IsgFirm[]                    @relation("IsgFirmExpert")
+  isgFirmsCreated            IsgFirm[]                    @relation("IsgFirmCreatedBy")
+  isgEntries                 IsgCalendarEntry[]           @relation("IsgEntryExpert")
+  isgEntriesCreated          IsgCalendarEntry[]           @relation("IsgEntryCreatedBy")
+  isgDayNotes                IsgDayNote[]
+  isgMonthPlans              IsgMonthPlan[]
+  isgCheckNotes              IsgCheckNote[]               @relation("IsgCheckNoteExpert")
+  isgPlansSeen               IsgPlanSeen[]
+  kvkNotes                   KvkNote[]
+  kvkLogs                    KvkFirmLog[]
   // İSG Takip: kişinin aldığı eğitimler
-  isgTrainingRecords IsgTrainingRecord[] @relation("IsgTrainingPerson")
+  isgTrainingRecords         IsgTrainingRecord[]          @relation("IsgTrainingPerson")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -554,17 +578,21 @@ model AssignmentEvent {
 }
 
 model DailyEntry {
-  id          Int       @id @default(autoincrement())
-  userId      Int
-  vehicleId   Int
-  entryDate   DateTime  @db.Date
-  type        EntryType
-  description String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id            Int           @id @default(autoincrement())
+  userId        Int
+  /// Şirket aracıyla girilen kayıtta o günün aracı; şahsi araç ve toplu taşımada boş
+  vehicleId     Int?
+  transportMode TransportMode @default(COMPANY_VEHICLE)
+  /// Şahsi araçla girilen kayıtta, kaydın girildiği andaki plaka
+  personalPlate String?
+  entryDate     DateTime      @db.Date
+  type          EntryType
+  description   String
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
 
-  user    User    @relation(fields: [userId], references: [id])
-  vehicle Vehicle @relation(fields: [vehicleId], references: [id])
+  user    User     @relation(fields: [userId], references: [id])
+  vehicle Vehicle? @relation(fields: [vehicleId], references: [id])
 
   @@index([entryDate])
   @@index([userId, entryDate])
@@ -1139,7 +1167,22 @@ model GroupCompany {
   createdAt DateTime @default(now())
 
   profiles         PersonnelProfile[]
-  payrollWorkplace PayrollWorkplace?
+  /// Bordroda yazan işveren bilgileri (Nazlı, bordro PDF)
+  payrollWorkplace   PayrollWorkplace?
+  /// Bu firmanın SGK işyerleri, şube başına (E-Bildirge)
+  sgkWorkplaces      PayrollSgkWorkplace[]
+  payrollParameters  PayrollParameterSet[]
+  payrollBankExports PayrollBankExport[]
+
+  /// Üst firma (Hukuk Takip → Firmalar). İki kademe: alt firmanın altına firma bağlanmaz.
+  parentId     Int?
+  parent       GroupCompany?        @relation("GroupCompanyParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children     GroupCompany[]       @relation("GroupCompanyParent")
+  legalCases   LegalCase[]
+  legalLawyers LegalLawyerCompany[]
+  legalDebts   LegalDebt[]
+
+  @@index([parentId])
 }
 
 /// Unvan TR + EN birlikte (Excel'deki "Unvan" ve "Title")
@@ -1181,6 +1224,12 @@ model PersonnelProfile {
   // --- İletişim: şahsi ---
   personalEmails String[] @default([]) // Birden fazla olabilir
   personalPhone  String?
+
+  // --- Şahsi araç: sahaya kendi aracıyla çıkan çalışan için ---
+  // Günlük kayıtta "Şahsi araç" seçilince plaka buradan önerilir.
+  // Kişi kartından (İK) ve Profilim'den (kişinin kendisi) düzenlenir.
+  personalVehiclePlate String?
+  personalVehicleModel String?
 
   // --- İş bilgileri ---
   actualStartDate   DateTime?     @db.Date // İşe başlama (gerçek)
@@ -1714,6 +1763,7 @@ model Customer {
   switchboardCalls SwitchboardCall[]
   isgFirms         IsgFirm[]
   kvkFirm          KvkFirm?
+  legalDebts       LegalDebt[]
   codes            CustomerCode[]
   createdBy        User?               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   mergedInto       Customer?           @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
@@ -2116,6 +2166,8 @@ model Request {
   followers   RequestFollower[]
   events      RequestEvent[]
   reads       RequestRead[]
+  /// Talep işleme alınınca karşılayan kişiye açılan görev (Görev Yönetimi)
+  workTask    WorkTask?
 
   @@index([status])
   @@index([requesterId])
@@ -2239,6 +2291,8 @@ enum AuditModule {
   PROJECT_TASK
   WORK_TASK // Görev Yönetimi: görev, yorum ve dosya işlemleri
   ISG_TRACKING // İSG Takip: eğitim, makine, bakım ve kalibrasyon kayıtları
+  LEGAL // Hukuk Takip: dava, avukat ve firma kayıtları
+  PAYROLL // Bordro: Personel Parametreleri
 }
 
 model AuditLog {
@@ -2357,7 +2411,12 @@ model Offer {
   /// Firma listesinden seçildiyse; elle girilen firmada boş
   customerId      Int?
   customerName    String
-  customerAddress String?
+  customerAddress String? 
+    /// Firmada görüşülen kişi ve iletişim bilgileri. Firma seçilince Kokpit'teki son
+  /// ziyaret / Check-Up kaydından dolar; yoksa teklifi hazırlayan yazar. Boş olabilir.
+  contactName     String?
+  contactPhone    String?
+  contactEmail    String?
   offerDate       DateTime       @db.Date
   /// Tutar (TL, KDV hariç). OSGB'de kişi aralığının taban fiyatı.
   price           Int
@@ -3362,10 +3421,18 @@ model ReceivableRuleSetting {
   id            Int      @id @default(1)
   /// Bu tutarın üzerindeki borca mesaj gider
   minAmount     Decimal  @default(5000) @db.Decimal(16, 2)
+  /// Bu tutarın altındaki bakiyeye (kuruş farkı, küçük artık) hiç mesaj gitmez
+  minBalance    Decimal  @default(1000) @db.Decimal(16, 2)
+  /// Düzenli ödeyen: son bu kadar günde ödeme geldiyse ve açıkta tek fatura kaldıysa ya da kalan borç
+  /// gelen ödemenin regularRatio katını geçmiyorsa mesaj gitmez (0 gün = kapalı)
+  regularDays   Int      @default(30)
+  regularRatio  Decimal  @default(2) @db.Decimal(6, 2)
   /// Ya da en az bu kadar aylık fatura birikmişse
   minMonths     Int      @default(3)
   /// Aynı firmaya en erken kaç gün sonra yeniden mesaj gider
-  resendDays    Int      @default(15)
+  resendDays    Int      @default(10)
+  /// Mesaj gittikten sonra yeni Excel yüklenip bakiye yeniden okunmadan tekrar gitmez (karar 24 Aralık)
+  resendAfterImport Boolean @default(true)
   /// Art arda bu kadar şablona dönüş yoksa mesaj durur, firma "Aranmalı" olur
   maxUnanswered Int      @default(3)
   /// WhatsApp günlük sınırı: son 24 saatte en fazla bu kadar farklı numaraya şablon (Meta numara sınırı)
@@ -3487,43 +3554,43 @@ model DailyEntryReminder {
 }
 
 model ReceivableMessage {
-  id           Int            @id @default(autoincrement())
-  firmId       Int
-  firm         ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  id              Int            @id @default(autoincrement())
+  firmId          Int
+  firm            ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
   /// 905XXXXXXXXX
-  phone        String
+  phone           String
   /// Kapso'dan elle yazılan mesajda boş
-  templateName String
+  templateName    String
   /// Mesaja yazılan değerler: { title, balance, date }
-  params       Json
+  params          Json
   /// Gönderim anındaki bakiye. Kapso'dan elle yazılan mesajda boş.
-  balance      Decimal?       @db.Decimal(16, 2)
+  balance         Decimal?       @db.Decimal(16, 2)
   /// Elle yazılan cevap (Kapso'nun ekranından ya da Kokpit'ten). Kural ve 15 gün sayımına girmez.
   /// Kokpit'ten yazıldıysa sentById dolu.
-  manual       Boolean        @default(false)
+  manual          Boolean        @default(false)
   /// Elle yazılan mesajın metni (dosyada açıklaması)
-  text         String?
+  text            String?
   /// Kokpit'ten gönderilen dosya: "image" | "document"
-  mediaType    String?
-  mediaMime    String?
+  mediaType       String?
+  mediaMime       String?
   /// Dosyanın asıl adı (ekstre.pdf)
-  mediaName    String?
+  mediaName       String?
   /// uploads/receivables altındaki kopya
   mediaStoredName String?
   /// Müşterinin istediği gün hatırlatmasıyla gittiyse
-  reminderId   Int?
+  reminderId      Int?
   /// WhatsApp mesaj numarası (wamid). Kapso'ya iletilemediyse boş.
-  wamid        String?        @unique
+  wamid           String?        @unique
   /// Alıntıyla yanıt: yanıtlanan mesajın wamid'i (müşterinin ya da bizim)
-  replyTo      String?
-  status       OutboundStatus
-  error        String?
-  sentById     Int?
-  sentBy       User?          @relation("ReceivableMessageSentBy", fields: [sentById], references: [id], onDelete: SetNull)
-  sentAt       DateTime       @default(now())
-  deliveredAt  DateTime?
-  readAt       DateTime?
-  failedAt     DateTime?
+  replyTo         String?
+  status          OutboundStatus
+  error           String?
+  sentById        Int?
+  sentBy          User?          @relation("ReceivableMessageSentBy", fields: [sentById], references: [id], onDelete: SetNull)
+  sentAt          DateTime       @default(now())
+  deliveredAt     DateTime?
+  readAt          DateTime?
+  failedAt        DateTime?
 
   @@index([firmId, sentAt])
   @@index([phone, sentAt])
@@ -3531,12 +3598,12 @@ model ReceivableMessage {
 
 /// Firmadan gelen WhatsApp mesajı (cevap ya da buton)
 model ReceivableReply {
-  id             Int             @id @default(autoincrement())
+  id             Int                   @id @default(autoincrement())
   /// Numara bir firmayla eşleşmediyse boş
   firmId         Int?
-  firm           ReceivableFirm? @relation(fields: [firmId], references: [id], onDelete: SetNull)
+  firm           ReceivableFirm?       @relation(fields: [firmId], references: [id], onDelete: SetNull)
   phone          String
-  wamid          String          @unique
+  wamid          String                @unique
   /// Müşteri bir mesajı alıntılayarak yazdıysa o mesajın wamid'i
   replyTo        String?
   text           String?
@@ -3550,11 +3617,11 @@ model ReceivableReply {
   mediaName      String?
   action         ReplyAction?
   conversationId String?
-  receivedAt     DateTime        @default(now())
+  receivedAt     DateTime              @default(now())
   /// "İşlendi" denince dolar; boşsa cevap bekliyor
   handledAt      DateTime?
   handledById    Int?
-  handledBy      User?           @relation("ReceivableReplyHandledBy", fields: [handledById], references: [id], onDelete: SetNull)
+  handledBy      User?                 @relation("ReceivableReplyHandledBy", fields: [handledById], references: [id], onDelete: SetNull)
   seen           ReceivableReplySeen[]
 
   @@index([firmId, handledAt])
@@ -4170,6 +4237,30 @@ model SwitchboardCall {
   @@index([customerId])
 }
 
+/// Gelen aramaların akşam raporu: gün başına bir satır. Excel burada saklanır;
+/// e-postadaki dosya ile Koqpit'ten indirilen dosya aynıdır.
+model SwitchboardDailyReport {
+  id            Int       @id @default(autoincrement())
+  reportDate    DateTime  @unique @db.Date
+  /// Bu ana kadar kaydedilen aramalar raporda; sonrakiler ertesi rapora girer
+  cutoffAt      DateTime
+  callCount     Int
+  callbackCount Int
+  fileName      String
+  file          Bytes
+  /// PENDING → SENT; ya da FAILED (yeniden denenir) / OFF (e-posta kapalı)
+  mailStatus    String    @default("PENDING")
+  mailTo        String?
+  mailAttempts  Int       @default(0)
+  mailTriedAt   DateTime?
+  mailedAt      DateTime?
+  /// Koqpit bildirimi (zil) gidecek kişiler ve sekmeyi açıp görenler
+  recipientIds  Int[]     @default([])
+  seenByIds     Int[]     @default([])
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
 /**
  * ================================================================
  * Proje yönetimi
@@ -4501,13 +4592,13 @@ model IsgFirm {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  expert    User?              @relation("IsgFirmExpert", fields: [expertId], references: [id], onDelete: Restrict)
-  checkNotes IsgCheckNote[]
-  createdBy User?              @relation("IsgFirmCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  customer  Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  entries   IsgCalendarEntry[]
-  matchesAsPrivate  IsgFirmMatch[] @relation("IsgFirmMatchPrivate")
-  matchesAsOfficial IsgFirmMatch[] @relation("IsgFirmMatchOfficial")
+  expert            User?              @relation("IsgFirmExpert", fields: [expertId], references: [id], onDelete: Restrict)
+  checkNotes        IsgCheckNote[]
+  createdBy         User?              @relation("IsgFirmCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  customer          Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  entries           IsgCalendarEntry[]
+  matchesAsPrivate  IsgFirmMatch[]     @relation("IsgFirmMatchPrivate")
+  matchesAsOfficial IsgFirmMatch[]     @relation("IsgFirmMatchOfficial")
 
   @@unique([matchKey])
   @@index([expertId, status])
@@ -4751,79 +4842,79 @@ model PayrollPeriod {
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
 
-  closedBy    User?               @relation("PayrollPeriodClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
-  timesheets  PayrollTimesheet[]
-  adjustments PayrollAdjustment[]
-  slips       PayrollSlip[]
-  bankExports PayrollBankExport[]
+  closedBy              User?                         @relation("PayrollPeriodClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  timesheets            PayrollTimesheet[]
+  adjustments           PayrollAdjustment[]
+  slips                 PayrollSlip[]
+  bankExports           PayrollBankExport[]
+  garnishmentDeductions PayrollGarnishmentDeduction[]
 
   @@unique([year, month])
-  garnishmentDeductions PayrollGarnishmentDeduction[]
 }
 
 /// Aylık puantaj: ÇSYS ve izinlerden üretilir, elle düzeltilebilir
 model PayrollTimesheet {
-  id                   Int                    @id @default(autoincrement())
-  periodId             Int
-  userId               Int
-  status               PayrollTimesheetStatus @default(DRAFT)
+  id                      Int                    @id @default(autoincrement())
+  periodId                Int
+  userId                  Int
+  status                  PayrollTimesheetStatus @default(DRAFT)
   /// Fişin ücreti ve yöntemi (ücret kartından kopyalanır, fişte değiştirilebilir).
   /// Brüt'ten nete: aylık brüt; Net'ten brüte: aylık net (BES öncesi)
-  wageAmount           Decimal?               @db.Decimal(14, 2)
-  paymentMethod        PayrollPaymentMethod?
-  workedDays           Int                    @default(0)
+  wageAmount              Decimal?               @db.Decimal(14, 2)
+  paymentMethod           PayrollPaymentMethod?
+  workedDays              Int                    @default(0)
   /// Hafta tatili (cumartesi, pazar)
-  weekendDays          Int                    @default(0)
+  weekendDays             Int                    @default(0)
   /// İş gününe denk gelen resmi tatil
-  holidayDays          Int                    @default(0)
-  annualLeaveDays      Decimal                @default(0) @db.Decimal(5, 1)
+  holidayDays             Int                    @default(0)
+  annualLeaveDays         Decimal                @default(0) @db.Decimal(5, 1)
   /// Diğer ücretli izinler (mazeret, görevli)
-  paidLeaveDays        Decimal                @default(0) @db.Decimal(5, 1)
+  paidLeaveDays           Decimal                @default(0) @db.Decimal(5, 1)
   /// İstirahat (rapor): ücret ödenmez, prim gününden düşer
-  sickDays             Decimal                @default(0) @db.Decimal(5, 1)
-  unpaidLeaveDays      Decimal                @default(0) @db.Decimal(5, 1)
+  sickDays                Decimal                @default(0) @db.Decimal(5, 1)
+  unpaidLeaveDays         Decimal                @default(0) @db.Decimal(5, 1)
   /// İzinsiz gelmediği iş günleri
-  absentDays           Decimal                @default(0) @db.Decimal(5, 1)
+  absentDays              Decimal                @default(0) @db.Decimal(5, 1)
   /// İşe giriş öncesi / çıkış sonrası günler
-  outOfEmploymentDays  Int                    @default(0)
-  premiumDays          Int                    @default(30)
+  outOfEmploymentDays     Int                    @default(0)
+  premiumDays             Int                    @default(30)
   /// Onaylı fazla mesai (iş günü, hedefin üstü)
-  overtimeMinutes      Int                    @default(0)
+  overtimeMinutes         Int                    @default(0)
   /// Hafta tatilinde çalışma
-  weekendWorkMinutes   Int                    @default(0)
+  weekendWorkMinutes      Int                    @default(0)
   /// Resmi tatilde çalışılan gün
-  holidayWorkDays      Int                    @default(0)
-  /// Fazla sürelerle çalışma (haftalık 45 saate kadar, ×1,25)
-  overtime2Minutes     Int                    @default(0)
-  /// Gece mesaisi (×1,5)
-  nightWorkMinutes     Int                    @default(0)
+  holidayWorkDays         Int                    @default(0)
+  /// Fazla mesai 2 (ör. fazla sürelerle çalışma); katsayı Personel Parametreleri'nden
+  overtime2Minutes        Int                    @default(0)
+  /// Gece mesaisi; katsayı Personel Parametreleri'nden
+  nightWorkMinutes        Int                    @default(0)
   /// İstirahatin işverence ücreti ödenen günleri (prim gününü değiştirmez)
-  employerPaidSickDays Int                    @default(0)
+  employerPaidSickDays    Int                    @default(0)
   /// SGK eksik gün nedeni kodu (01 istirahat, 12 birden fazla, 15 devamsızlık, 21 diğer ücretsiz izin…)
-  missingDayReason     String?
-  shortWorkDays        Int                    @default(0)
-  remoteWorkDays       Int                    @default(0)
+  missingDayReason        String?
+  shortWorkDays           Int                    @default(0)
+  remoteWorkDays          Int                    @default(0)
   /// İşverenin ödediği özel sağlık sigortası primi (bilgi; listede tutar ve istisna olarak görünür)
-  employerHealthInsurance Decimal             @default(0) @db.Decimal(14, 2)
+  employerHealthInsurance Decimal                @default(0) @db.Decimal(14, 2)
   /// Bağlantılar (Toplu Puantaj Girişi ve kart): masraf merkezi, proje, yetki kodu
-  costCenter           String?
-  projectCode          String?
-  authCode             String?
-  createdById          Int?
-  updatedById          Int?
-  lateMinutes          Int                    @default(0)
+  costCenter              String?
+  projectCode             String?
+  authCode                String?
+  createdById             Int?
+  updatedById             Int?
+  lateMinutes             Int                    @default(0)
   /// Kesintiye esas geç kalma (0 = kesinti yok)
-  lateDeductionMinutes Int                    @default(0)
+  lateDeductionMinutes    Int                    @default(0)
   /// ÇSYS kaydı olmayan kişi: puantaj tam ay kabul edildi
-  noAttendanceData     Boolean                @default(false)
+  noAttendanceData        Boolean                @default(false)
   /// Elle değiştirildi: yeniden oluştururken üzerine yazılmaz
-  isManual             Boolean                @default(false)
-  note                 String?
-  generatedAt          DateTime?
-  approvedAt           DateTime?
-  approvedById         Int?
-  createdAt            DateTime               @default(now())
-  updatedAt            DateTime               @updatedAt
+  isManual                Boolean                @default(false)
+  note                    String?
+  generatedAt             DateTime?
+  approvedAt              DateTime?
+  approvedById            Int?
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
 
   period     PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
   user       User          @relation("PayrollTimesheetUser", fields: [userId], references: [id], onDelete: Cascade)
@@ -4836,94 +4927,103 @@ model PayrollTimesheet {
 
 /// Ek ödeme ve kesintiler (dönemlik)
 model PayrollAdjustment {
-  id          Int                   @id @default(autoincrement())
-  periodId    Int
-  userId      Int
-  kind        PayrollAdjustmentKind
-  title       String
-  amount      Decimal               @db.Decimal(14, 2)
-  note        String?
+  id               Int                   @id @default(autoincrement())
+  periodId         Int
+  userId           Int
+  kind             PayrollAdjustmentKind
+  title            String
+  amount           Decimal               @db.Decimal(14, 2)
+  note             String?
   /// DİA fişi: EARNING (ek kazanç), DEDUCTION (kesinti), AID (yardım)
-  category         String   @default("EARNING")
-  isNet            Boolean  @default(false)
+  category         String                @default("EARNING")
+  isNet            Boolean               @default(false)
   /// İşlem kodu (PayrollAdjustmentType.code)
   code             String?
   /// Fiş tarihi; dönem bu tarihin ayıdır
-  date             DateTime? @db.Date
+  date             DateTime?             @db.Date
   /// Birim (gün / saat sayısı)
-  quantity         Decimal? @db.Decimal(10, 2)
+  quantity         Decimal?              @db.Decimal(10, 2)
   /// AY, GUN, SAAT
-  paymentUnit      String   @default("AY")
+  paymentUnit      String                @default("AY")
   /// Girilen tutar (Gün/Saat ise birim başına); amount = bordroya yansıyan
-  unitAmount       Decimal? @db.Decimal(14, 2)
-  includeInPayroll Boolean  @default(true)
+  unitAmount       Decimal?              @db.Decimal(14, 2)
+  includeInPayroll Boolean               @default(true)
   updatedById      Int?
-  updatedAt        DateTime? @updatedAt
+  updatedAt        DateTime?             @updatedAt
   /// Sabit kazanç-kesintiden geldiyse kaynağı
-  recurringId Int?
-  createdById Int?
-  createdAt   DateTime              @default(now())
+  recurringId      Int?
+  createdById      Int?
+  createdAt        DateTime              @default(now())
 
   period    PayrollPeriod               @relation(fields: [periodId], references: [id], onDelete: Cascade)
   recurring PayrollRecurringAdjustment? @relation(fields: [recurringId], references: [id], onDelete: SetNull)
   user      User                        @relation("PayrollAdjustmentUser", fields: [userId], references: [id], onDelete: Cascade)
-  createdBy User?         @relation("PayrollAdjustmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy User?         @relation("PayrollAdjustmentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdBy User?                       @relation("PayrollAdjustmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?                       @relation("PayrollAdjustmentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@index([periodId, userId])
 }
 
 /// Hesaplanmış bordro satırı (kişi + dönem)
 model PayrollSlip {
-  id                            Int      @id @default(autoincrement())
+  id                            Int                  @id @default(autoincrement())
   periodId                      Int
   userId                        Int
-  monthlyGross                  Decimal  @db.Decimal(14, 2)
+  monthlyGross                  Decimal              @db.Decimal(14, 2)
   premiumDays                   Int
-  baseSalary                    Decimal  @db.Decimal(14, 2)
-  overtimePay                   Decimal  @db.Decimal(14, 2)
-  overtime2Pay                  Decimal  @default(0) @db.Decimal(14, 2)
-  nightWorkPay                  Decimal  @default(0) @db.Decimal(14, 2)
-  employerSickPay               Decimal  @default(0) @db.Decimal(14, 2)
+  baseSalary                    Decimal              @db.Decimal(14, 2)
+  overtimePay                   Decimal              @db.Decimal(14, 2)
+  overtime2Pay                  Decimal              @default(0) @db.Decimal(14, 2)
+  nightWorkPay                  Decimal              @default(0) @db.Decimal(14, 2)
+  employerSickPay               Decimal              @default(0) @db.Decimal(14, 2)
   paymentMethod                 PayrollPaymentMethod @default(GROSS)
-  weekendPay                    Decimal  @db.Decimal(14, 2)
-  holidayPay                    Decimal  @db.Decimal(14, 2)
-  lateDeduction                 Decimal  @db.Decimal(14, 2)
-  grossAdjustments              Decimal  @db.Decimal(14, 2)
-  grossEarnings                 Decimal  @db.Decimal(14, 2)
-  sgkBase                       Decimal  @db.Decimal(14, 2)
-  employeeSgk                   Decimal  @db.Decimal(14, 2)
-  employeeUnemployment          Decimal  @db.Decimal(14, 2)
-  disabilityDeduction           Decimal  @db.Decimal(14, 2)
-  incomeTaxBase                 Decimal  @db.Decimal(14, 2)
-  cumulativeTaxBaseBefore       Decimal  @db.Decimal(14, 2)
-  cumulativeTaxBaseAfter        Decimal  @db.Decimal(14, 2)
-  incomeTaxCalculated           Decimal  @db.Decimal(14, 2)
-  minimumWageIncomeTaxExemption Decimal  @db.Decimal(14, 2)
-  incomeTaxPayable              Decimal  @db.Decimal(14, 2)
-  stampTaxCalculated            Decimal  @db.Decimal(14, 2)
-  minimumWageStampExemption     Decimal  @db.Decimal(14, 2)
-  stampTaxPayable               Decimal  @db.Decimal(14, 2)
-  netBeforeBes                  Decimal  @db.Decimal(14, 2)
-  besDeduction                  Decimal  @db.Decimal(14, 2)
-  netPay                        Decimal  @db.Decimal(14, 2)
-  netEarnings                   Decimal  @db.Decimal(14, 2)
-  netDeductions                 Decimal  @db.Decimal(14, 2)
+  weekendPay                    Decimal              @db.Decimal(14, 2)
+  holidayPay                    Decimal              @db.Decimal(14, 2)
+  lateDeduction                 Decimal              @db.Decimal(14, 2)
+  grossAdjustments              Decimal              @db.Decimal(14, 2)
+  grossEarnings                 Decimal              @db.Decimal(14, 2)
+  sgkBase                       Decimal              @db.Decimal(14, 2)
+  employeeSgk                   Decimal              @db.Decimal(14, 2)
+  employeeUnemployment          Decimal              @db.Decimal(14, 2)
+  disabilityDeduction           Decimal              @db.Decimal(14, 2)
+  incomeTaxBase                 Decimal              @db.Decimal(14, 2)
+  cumulativeTaxBaseBefore       Decimal              @db.Decimal(14, 2)
+  cumulativeTaxBaseAfter        Decimal              @db.Decimal(14, 2)
+  incomeTaxCalculated           Decimal              @db.Decimal(14, 2)
+  minimumWageIncomeTaxExemption Decimal              @db.Decimal(14, 2)
+  incomeTaxPayable              Decimal              @db.Decimal(14, 2)
+  stampTaxCalculated            Decimal              @db.Decimal(14, 2)
+  minimumWageStampExemption     Decimal              @db.Decimal(14, 2)
+  stampTaxPayable               Decimal              @db.Decimal(14, 2)
+  netBeforeBes                  Decimal              @db.Decimal(14, 2)
+  besDeduction                  Decimal              @db.Decimal(14, 2)
+  netPay                        Decimal              @db.Decimal(14, 2)
+  netEarnings                   Decimal              @db.Decimal(14, 2)
+  netDeductions                 Decimal              @db.Decimal(14, 2)
   /// İcra/nafaka kesintisi (netDeductions'a dahil)
-  garnishmentDeduction          Decimal  @default(0) @db.Decimal(14, 2)
+  garnishmentDeduction          Decimal              @default(0) @db.Decimal(14, 2)
   /// Bankaya ödenecek: net + vergisiz ödemeler − kesintiler
-  payable                       Decimal  @db.Decimal(14, 2)
-  employerSgk                   Decimal  @db.Decimal(14, 2)
-  employerUnemployment          Decimal  @db.Decimal(14, 2)
-  treasuryDiscount              Decimal  @db.Decimal(14, 2)
-  employerCost                  Decimal  @db.Decimal(14, 2)
-  calculatedAt                  DateTime @default(now())
+  payable                       Decimal              @db.Decimal(14, 2)
+  employerSgk                   Decimal              @db.Decimal(14, 2)
+  employerUnemployment          Decimal              @db.Decimal(14, 2)
+  treasuryDiscount              Decimal              @db.Decimal(14, 2)
+  employerCost                  Decimal              @db.Decimal(14, 2)
+  calculatedAt                  DateTime             @default(now())
   /// Banka maaş ödeme listesine aktarıldığı dosya (Personel Puantaj Listesi "B")
   bankExportId                  Int?
+  /// Bankadan gelen sonuç: boş = listeye alındıysa "gönderildi"; PAID ödendi; RETURNED döndü
+  paymentStatus                 String?
+  /// Dönüş nedeni (yanlış IBAN, kapalı hesap…)
+  paymentNote                   String?
+  paymentStatusAt               DateTime?
+  paymentStatusById             Int?
+  /// Muhasebe fişine alındığı an (Personel Puantaj Listesi "M")
+  accountingExportedAt          DateTime?
 
   period     PayrollPeriod      @relation(fields: [periodId], references: [id], onDelete: Cascade)
   user       User               @relation("PayrollSlipUser", fields: [userId], references: [id], onDelete: Cascade)
   bankExport PayrollBankExport? @relation(fields: [bankExportId], references: [id], onDelete: SetNull)
+  paymentStatusBy User?         @relation("PayrollSlipPaymentStatusBy", fields: [paymentStatusById], references: [id], onDelete: SetNull)
 
   @@unique([periodId, userId])
   @@index([userId])
@@ -4932,61 +5032,61 @@ model PayrollSlip {
 /// Bordro Personel Kartı (DİA PER1001): Kişi kartında olmayan bordro / SGK bilgileri.
 /// Kimlik, iletişim, TC ve IBAN Kişi Kartı'nda (PersonnelProfile) kalır.
 model PayrollPersonnelCard {
-  userId              Int       @id
+  userId                   Int       @id
   // Personel kart bilgileri
-  authCode            String?
-  departmentCode      String?
+  authCode                 String?
+  departmentCode           String?
   // A Genel bilgiler
-  taxOffice           String?
-  taxNumber           String?
-  profession          String?
-  sgkNumber           String?
+  taxOffice                String?
+  taxNumber                String?
+  profession               String?
+  sgkNumber                String?
   /// SIGORTALI, EMEKLI, CIRAK, STAJYER, YABANCI, KISMI
-  insuranceGroup      String    @default("SIGORTALI")
-  entryBarcode        String?
-  exitBarcode         String?
+  insuranceGroup           String    @default("SIGORTALI")
+  entryBarcode             String?
+  exitBarcode              String?
   /// SGK işten ayrılış nedeni kodu (03 istifa, 04 işveren feshi …)
-  exitReasonSgk       String?
-  exitReasonIskur     String?
-  school              String?
-  schoolDepartment    String?
-  graduationDate      DateTime? @db.Date
-  groupCode           String?
-  specialCode         String?
-  accountCode         String?
-  agencyAccount       String?
-  kvkkConsent         Boolean   @default(false)
-  militaryStatus      String?
-  educationLevel      String?
-  applyDisabilityDeduction Boolean @default(true)
-  exConvict           Boolean   @default(false)
-  terrorVictim        Boolean   @default(false)
+  exitReasonSgk            String?
+  exitReasonIskur          String?
+  school                   String?
+  schoolDepartment         String?
+  graduationDate           DateTime? @db.Date
+  groupCode                String?
+  specialCode              String?
+  accountCode              String?
+  agencyAccount            String?
+  kvkkConsent              Boolean   @default(false)
+  militaryStatus           String?
+  educationLevel           String?
+  applyDisabilityDeduction Boolean   @default(true)
+  exConvict                Boolean   @default(false)
+  terrorVictim             Boolean   @default(false)
   /// INDEFINITE (belirsiz süreli), FIXED (belirli süreli)
-  contractType        String    @default("INDEFINITE")
-  contractEndDate     DateTime? @db.Date
-  transferredFrom     String?
-  candidate           String?
-  seniorityDate       DateTime? @db.Date
-  leaveSeniorityDate  DateTime? @db.Date
-  roles               String?
-  position            String?
-  location            String?
+  contractType             String    @default("INDEFINITE")
+  contractEndDate          DateTime? @db.Date
+  transferredFrom          String?
+  candidate                String?
+  seniorityDate            DateTime? @db.Date
+  leaveSeniorityDate       DateTime? @db.Date
+  roles                    String?
+  position                 String?
+  location                 String?
   // C Kimlik (Kişi Kartı'nda olmayanlar)
-  fatherName          String?
-  motherName          String?
-  birthPlace          String?
-  nationality         String?   @default("TC")
-  idSerialNo          String?
+  fatherName               String?
+  motherName               String?
+  birthPlace               String?
+  nationality              String?   @default("TC")
+  idSerialNo               String?
   // E Diğer
-  spouseWorking       Boolean   @default(false)
-  childrenCount       Int       @default(0)
+  spouseWorking            Boolean   @default(false)
+  childrenCount            Int       @default(0)
   // G Jandarma KBS, H Eğitim, İ Deneyim (liste olarak)
-  kbs                 Json?
-  education           Json?
-  experience          Json?
-  updatedById         Int?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  kbs                      Json?
+  education                Json?
+  experience               Json?
+  updatedById              Int?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
   user      User  @relation("PayrollPersonnelCardUser", fields: [userId], references: [id], onDelete: Cascade)
   updatedBy User? @relation("PayrollPersonnelCardUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
@@ -5024,6 +5124,11 @@ model PayrollBankExport {
   accountNumber String?
   accountSuffix String?
   format        String
+  /// Liste hangi firma için: null + allCompanies=false → firması girilmemiş personel
+  companyId     Int?
+  allCompanies  Boolean  @default(true)
+  /// Bankada görünen ödeme açıklaması (ör. ARALIK 2026 MAAS)
+  description   String?
   recordCount   Int
   totalAmount   Decimal  @db.Decimal(14, 2)
   createdById   Int?
@@ -5031,6 +5136,7 @@ model PayrollBankExport {
 
   period    PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
   createdBy User?         @relation("PayrollBankExportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  company   GroupCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
   slips     PayrollSlip[]
 
   @@index([periodId])
@@ -5056,31 +5162,31 @@ enum PayrollGarnishmentType {
 
 /// Personel İcra/Nafaka Takibi (DİA PER1090)
 model PayrollGarnishment {
-  id               Int                    @id @default(autoincrement())
-  type             PayrollGarnishmentType
-  fileNo           String
+  id             Int                    @id @default(autoincrement())
+  type           PayrollGarnishmentType
+  fileNo         String
   /// Sıra No: aynı kişinin icra dosyaları bu sırayla kesilir
-  sequence         Int                    @default(1)
-  userId           Int
-  date             DateTime               @db.Date
-  endDate          DateTime?              @db.Date
-  isClosed         Boolean                @default(false)
-  office           String?
-  bankName         String?
-  accountNo        String?
-  creditor         String?
+  sequence       Int                    @default(1)
+  userId         Int
+  date           DateTime               @db.Date
+  endDate        DateTime?              @db.Date
+  isClosed       Boolean                @default(false)
+  office         String?
+  bankName       String?
+  accountNo      String?
+  creditor       String?
   /// İcra müdürlüğü / alacaklı hesabı (personelin değil)
-  iban             String?
-  note             String?
-  totalAmount      Decimal                @db.Decimal(14, 2)
-  previouslyPaid   Decimal                @default(0) @db.Decimal(14, 2)
-  monthlyAmount    Decimal                @default(0) @db.Decimal(14, 2)
+  iban           String?
+  note           String?
+  totalAmount    Decimal                @db.Decimal(14, 2)
+  previouslyPaid Decimal                @default(0) @db.Decimal(14, 2)
+  monthlyAmount  Decimal                @default(0) @db.Decimal(14, 2)
   /// "1/4" gibi; aylık tutar boşsa netin bu oranı kesilir
-  ratio            String                 @default("1/4")
-  createdById      Int?
-  updatedById      Int?
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
+  ratio          String                 @default("1/4")
+  createdById    Int?
+  updatedById    Int?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
 
   user       User                          @relation("PayrollGarnishmentUser", fields: [userId], references: [id], onDelete: Cascade)
   createdBy  User?                         @relation("PayrollGarnishmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -5098,9 +5204,13 @@ model PayrollGarnishmentDeduction {
   userId        Int
   amount        Decimal  @db.Decimal(14, 2)
   createdAt     DateTime @default(now())
+  /// İcra/nafaka ödeme listesine alındığı an (bankaya gönderildi); iki kez ödenmesin
+  listedAt      DateTime?
+  listedById    Int?
 
   garnishment PayrollGarnishment @relation(fields: [garnishmentId], references: [id], onDelete: Cascade)
   period      PayrollPeriod      @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  listedBy    User?              @relation("PayrollGarnishmentDeductionListedBy", fields: [listedById], references: [id], onDelete: SetNull)
 
   @@unique([garnishmentId, periodId])
   @@index([periodId, userId])
@@ -5119,47 +5229,126 @@ model PayrollSgkDocument {
   /// SGK belge türü (01, 02, 07…; liste: src/constants/sgk-codes.ts)
   belgeTuru    String
   kanunNo      String
+  /// Belgenin verildiği SGK işyeri (eski belgelerde boş: yalnız şube adı var)
+  workplaceId  Int?
   rows         Json
   totals       Json
+  /// SAVED (dosyaya kaydedildi), SUBMITTED (SGK'ya verildi), ACCRUED (tahakkuk etti / onaylandı)
+  status       String    @default("SAVED")
+  /// SGK'ya (e-Bildirge ya da MUHSGK ile) verildiği gün
+  submittedAt  DateTime? @db.Date
+  /// Tahakkuk / onay günü
+  accrualDate  DateTime? @db.Date
+  statusNote   String?
+  statusById   Int?
+  statusAt     DateTime?
   createdById  Int?
   createdAt    DateTime @default(now())
 
-  createdBy User? @relation("PayrollSgkDocumentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy User?                @relation("PayrollSgkDocumentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  statusBy  User?                @relation("PayrollSgkDocumentStatusBy", fields: [statusById], references: [id], onDelete: SetNull)
+  workplace PayrollSgkWorkplace? @relation(fields: [workplaceId], references: [id], onDelete: SetNull)
 
   @@index([year, month])
+}
+
+/// SGK işyeri (DİA'da şube kartındaki SGK bilgileri). Aylık prim ve hizmet
+/// belgesi işyeri sicil numarasına göre verilir: 26 hane = 21 (sicil) + 2 (kontrol) + 3 (aracı).
+model PayrollSgkWorkplace {
+  id          Int      @id @default(autoincrement())
+  companyId   Int?
+  /// Şube adı (ör. MERKEZ)
+  name        String
+  /// İşyeri sicil numarasının ilk 21 hanesi
+  sicilNo     String
+  kontrolNo   String
+  /// Alt işveren (taşeron) yoksa 000
+  araciNo     String   @default("000")
+  unvan       String
+  /// SGK belgesine yazılan adres (en fazla 50 karakter)
+  adres       String
+  vergiNo     String?
+  /// SGK Vizite işyeri kodu (4 hane). Şifre saklanmaz: bağlanırken sorulur.
+  viziteIsyeriKodu String?
+  isActive    Boolean  @default(true)
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   GroupCompany?         @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  sickReports PayrollSickReport[]
+  updatedBy User?                 @relation("PayrollSgkWorkplaceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  people    PayrollSgkPerson[]
+  documents PayrollSgkDocument[]
+  payrollParameters PayrollParameterSet[]
+
+  @@unique([companyId, name])
+}
+
+/// E-Bildirge'nin kişi bilgileri (E-Bildirge ekranındaki "Personel SGK Bilgileri"):
+/// Personel Kartı'ndan ayrı tutulur. Boş alan, varsayılan kuralla doldurulur.
+model PayrollSgkPerson {
+  userId         Int      @id
+  /// SGK işyeri; boşsa firmasının (firması boşsa GENEL'in) tek aktif işyeri
+  workplaceId    Int?
+  /// Belge türü (13, 22, 29…); boşsa sigorta grubundan (01, 02, 07)
+  belgeTuru      String?
+  /// Kanun no (06111, 17103…); boşsa ücret kartındaki hazine indiriminden (05510 / 00000)
+  kanunNo        String?
+  /// İŞKUR meslek kodu (ör. 7233.07)
+  professionCode String?
+  updatedById    Int?
+  updatedAt      DateTime @updatedAt
+
+  user      User                 @relation("PayrollSgkPersonUser", fields: [userId], references: [id], onDelete: Cascade)
+  workplace PayrollSgkWorkplace? @relation(fields: [workplaceId], references: [id], onDelete: SetNull)
+  updatedBy User?                @relation("PayrollSgkPersonUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([workplaceId])
 }
 
 /// Personel Rapor Sorgulama (DİA PER6000): SGK istirahat raporları.
 /// Kokpit SGK Vizite servisine bağlanmaz; rapor bilgileri elle girilir,
 /// onay SGK Vizite'de de verilmelidir.
 model PayrollSickReport {
-  id              Int       @id @default(autoincrement())
-  userId          Int
+  id           Int       @id @default(autoincrement())
+  userId       Int
   /// HASTALIK, IS_KAZASI, MESLEK_HASTALIGI, ANALIK
-  caseType        String    @default("HASTALIK")
-  trackingNo      String?
-  reportNo        String?
-  facility        String?
+  caseType     String    @default("HASTALIK")
+  trackingNo   String?
+  reportNo     String?
+  facility     String?
   /// AYAKTA, YATARAK
-  treatment       String    @default("AYAKTA")
-  startDate       DateTime  @db.Date
-  endDate         DateTime  @db.Date
-  returnDate      DateTime? @db.Date
-  note            String?
+  treatment    String    @default("AYAKTA")
+  startDate    DateTime  @db.Date
+  endDate      DateTime  @db.Date
+  returnDate   DateTime? @db.Date
+  note         String?
   /// PENDING (onaylanmayan), APPROVED (onaylanan), CLOSED (okundu/kapatıldı)
-  status          String    @default("PENDING")
+  status       String    @default("PENDING")
   /// Onayda işverenin bildirimi: çalışmadı (true) / çalıştı (false)
-  didNotWork      Boolean?
-  approvedById    Int?
-  approvedAt      DateTime?
-  closedById      Int?
-  closedAt        DateTime?
+  didNotWork   Boolean?
+  approvedById Int?
+  approvedAt   DateTime?
+  closedById   Int?
+  closedAt     DateTime?
   /// "İzin Oluştur" ile açılan izin
   leaveId         Int?      @unique
+  /// SGK Vizite'deki rapor kimliği (MEDULARAPORID); SGK'dan çekilen raporlarda dolu
+  medulaRaporId   String?   @unique
+  /// Raporun geldiği SGK işyeri (SGK'dan çekilenlerde)
+  sgkWorkplaceId  Int?
+  /// SGK'dan en son ne zaman okundu
+  sgkSyncedAt     DateTime?
+  /// SGK'ya gönderilen son işlemin sonucu (onay, okundu/kapat): sonucKod ve açıklama
+  sgkResult       String?
+  sgkResultAt     DateTime?
   createdById     Int?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
+  files      PayrollSickReportFile[]
+  sgkWorkplace PayrollSgkWorkplace? @relation(fields: [sgkWorkplaceId], references: [id], onDelete: SetNull)
   user       User  @relation("PayrollSickReportUser", fields: [userId], references: [id], onDelete: Cascade)
   approvedBy User? @relation("PayrollSickReportApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
   closedBy   User? @relation("PayrollSickReportClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
@@ -5169,6 +5358,54 @@ model PayrollSickReport {
   @@index([status, startDate])
 }
 
+/// Rapor belgesi (PDF / fotoğraf). Sağlık bilgisi: dosyalar özlük evrakı klasöründe,
+/// yalnız bordro yetkisiyle verilir; yükleme, açılış ve silme PayrollSickReportFileLog'a yazılır.
+model PayrollSickReportFile {
+  id           Int      @id @default(autoincrement())
+  reportId     Int
+  fileName     String
+  storedName   String   @unique
+  mimeType     String
+  size         Int
+  uploadedById Int?
+  createdAt    DateTime @default(now())
+
+  report     PayrollSickReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  uploadedBy User?             @relation("PayrollSickReportFileUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([reportId])
+}
+
+/// Rapor belgesi erişim kaydı (yükleme, açılış, silme). Belge silinse de kayıt kalır (ilişki yok).
+model PayrollSickReportFileLog {
+  id           Int      @id @default(autoincrement())
+  fileId       Int
+  reportId     Int?
+  /// Raporun sahibi
+  targetUserId Int
+  viewerId     Int
+  /// UPLOAD, VIEW, DELETE
+  action       String
+  fileName     String?
+  createdAt    DateTime @default(now())
+
+  @@index([targetUserId])
+  @@index([fileId])
+}
+
+/// Bordro muhasebe fişinin hesap kodları. Girilmeyen kalem için Tek Düzen
+/// Hesap Planı'na göre varsayılan kod kullanılır (payroll-accounting.service).
+model PayrollAccountingAccount {
+  /// Kalem anahtarı, ör. GROSS_EXPENSE, NET_PAYABLE
+  key         String   @id
+  code        String
+  name        String
+  updatedById Int?
+  updatedAt   DateTime @updatedAt
+
+  updatedBy User? @relation("PayrollAccountingAccountUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
 /// Bordroda yazan işveren / işyeri bilgileri. Grup şirketi başına bir kayıt;
 /// companyId boş olan kayıt, firması girilmemiş personel için kullanılır.
 model PayrollWorkplace {
@@ -5176,11 +5413,14 @@ model PayrollWorkplace {
   companyId      Int?     @unique
   /// İşverenin ticari unvanı
   tradeName      String?
-  /// SGK işyeri sicil numarası (26 hane)
+  /// Kullanılmıyor: SGK sicili şubeye göre verilir, PayrollSgkWorkplace'te tutulur
   sgkWorkplaceNo String?
   taxOffice      String?
   taxNumber      String?
   address        String?
+  /// Maaşların ödendiği banka ve firma hesabı (banka ödeme listesinin başlığında)
+  bankName       String?
+  bankIban       String?
   updatedById    Int?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -5201,11 +5441,13 @@ model PayrollEmployerContact {
   updatedAt   DateTime @updatedAt
 }
 
-/* ================================================================
+/**
+ * ================================================================
  * Görev Yönetimi: projelerden bağımsız görevler. Ekip yöneticisi kendi
  * ekibinin üyelerine, "Bütün görevleri yönet" izni olan herkese görev atar.
  * Durum ve öncelik değerleri Proje Yönetimi ile ortaktır.
- * ================================================================ */
+ * ================================================================
+ */
 
 model WorkTask {
   id               Int          @id @default(autoincrement())
@@ -5222,6 +5464,8 @@ model WorkTask {
   closedAt         DateTime?
   /// İlişkili proje (isteğe bağlı; yalnızca kartta ve raporda adı görünür)
   projectId        Int?
+  /// Yazılım talebinden oluştuysa talep: kişi, durum, başlık ve son tarih talepten gelir
+  requestId        Int?         @unique
   lastActivityAt   DateTime     @default(now())
   /// Son hareketi yapan kişi (kendi hareketi rozette sayılmaz)
   lastActivityById Int?
@@ -5231,6 +5475,7 @@ model WorkTask {
   assignee    User                 @relation("WorkTaskAssignee", fields: [assigneeId], references: [id])
   createdBy   User                 @relation("WorkTaskCreatedBy", fields: [createdById], references: [id])
   project     Project?             @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  request     Request?             @relation(fields: [requestId], references: [id], onDelete: SetNull)
   comments    WorkTaskComment[]
   attachments WorkTaskAttachment[]
   events      WorkTaskEvent[]
@@ -5372,19 +5617,19 @@ model IsgTrainingRecord {
 
 /// Makine. Garanti bitişi = satın alma tarihi + garanti süresi (serviste hesaplanır).
 model IsgMachine {
-  id              Int       @id @default(autoincrement())
-  name            String
-  brand           String?
-  modelName       String?
-  serialNumber    String?
-  location        String?
-  supplier        String?
-  purchaseDate    DateTime? @db.Date
-  warrantyMonths  Int?
-  warrantyEndDate DateTime? @db.Date
+  id                  Int       @id @default(autoincrement())
+  name                String
+  brand               String?
+  modelName           String?
+  serialNumber        String?
+  location            String?
+  supplier            String?
+  purchaseDate        DateTime? @db.Date
+  warrantyMonths      Int?
+  warrantyEndDate     DateTime? @db.Date
   /// Kalibrasyon gerektiren makinelerde kayıt yoksa "Yapılmadı" görünür
-  requiresCalibration Boolean @default(false)
-  note            String?   @db.Text
+  requiresCalibration Boolean   @default(false)
+  note                String?   @db.Text
 
   /// Satın alma sözleşmesi
   contractFileName   String?
@@ -5619,4 +5864,513 @@ model KvkFirmLog {
   user User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([firmId, createdAt])
+}
+
+/* ---------------------------------------------------------------------------
+   Hukuk Takip: grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri
+   --------------------------------------------------------------------------- */
+
+enum LegalCaseType {
+  LAWSUIT // Dava
+  ENFORCEMENT // İcra takibi
+  MEDIATION // Arabuluculuk
+  NOTICE // İhtarname
+}
+
+enum LegalCaseStatus {
+  PREPARATION // Hazırlık
+  PENDING // Derdest
+  DECIDED // Karar verildi
+  APPEAL // İstinafta
+  CASSATION // Temyizde
+  FINALIZED // Kesinleşti
+  CLOSED // Kapandı
+}
+
+/// Firmamızın dosyadaki tarafı
+enum LegalPartyRole {
+  CLAIMANT // Davacı / alacaklı
+  DEFENDANT // Davalı / borçlu
+}
+
+enum LegalOutcome {
+  WON // Kazanıldı
+  LOST // Kaybedildi
+  PARTIAL // Kısmen
+  SETTLED // Sulh
+  WITHDRAWN // Feragat
+}
+
+enum LegalRisk {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum LegalExpenseType {
+  FEE // Harç
+  EXPERT // Bilirkişi
+  ATTORNEY // Vekâlet ücreti
+  NOTIFICATION // Tebligat / posta
+  OTHER // Diğer
+}
+
+enum LegalDocumentType {
+  PETITION // Dilekçe
+  DECISION // Karar
+  MINUTES // Tutanak
+  POWER_OF_ATTORNEY // Vekâletname
+  EXPERT_REPORT // Bilirkişi raporu
+  NOTICE // İhtarname
+  OTHER // Diğer
+}
+
+/// Avukat ya da hukuk bürosu. Unvanında "Avukat" geçen kişilerin kaydı liste
+/// açılınca kendiliğinden oluşur; dışarıdan avukatta userId boş, name dolu.
+model LegalLawyer {
+  id     Int  @id @default(autoincrement())
+  userId Int? @unique
+  /// Yalnızca dışarıdan avukat / büro. Kokpit kişisinin adı, telefonu ve e-postası User'dan okunur.
+  name   String?
+  phone  String?
+  email  String?
+  /// Baro sicil no
+  barNo  String?
+  /// Vekâletname bitiş tarihi
+  powerOfAttorneyEnd DateTime? @db.Date
+  /// Elle eklendi: unvanında "Avukat" geçmese de listede kalır
+  addedManually      Boolean   @default(false)
+  isActive           Boolean   @default(true)
+  updatedById        Int?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user      User?                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  companies LegalLawyerCompany[]
+  cases     LegalCase[]
+  debts     LegalDebt[]
+}
+
+/// Avukatın baktığı firmalar. Hiç kayıt yoksa avukat bütün firmalarda çıkar;
+/// üst firma seçilirse onun alt firmalarını da kapsar.
+model LegalLawyerCompany {
+  lawyerId  Int
+  companyId Int
+
+  lawyer  LegalLawyer  @relation(fields: [lawyerId], references: [id], onDelete: Cascade)
+  company GroupCompany @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([lawyerId, companyId])
+  @@index([companyId])
+}
+
+model LegalCase {
+  id        Int             @id @default(autoincrement())
+  companyId Int
+  lawyerId  Int?
+  type      LegalCaseType   @default(LAWSUIT)
+  status    LegalCaseStatus @default(PREPARATION)
+  subject   String
+  /// Mahkeme / icra dairesi / arabulucu / noter
+  court     String?
+  /// Esas no / dosya no
+  fileNo    String?
+  decisionNo         String?
+  partyRole          LegalPartyRole?
+  counterparty       String?
+  counterpartyLawyer String?
+  openedAt           DateTime?     @db.Date
+  /// Dava değeri (TL)
+  amount             Decimal?      @db.Decimal(14, 2)
+  risk               LegalRisk?
+  /// Yalnızca karar verilen, kesinleşen ve kapanan dosyada
+  outcome            LegalOutcome?
+  description        String?       @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  company   GroupCompany     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  lawyer    LegalLawyer?     @relation(fields: [lawyerId], references: [id], onDelete: Restrict)
+  notes     LegalCaseNote[]
+  hearings  LegalHearing[]
+  deadlines LegalDeadline[]
+  expenses  LegalExpense[]
+  documents LegalDocument[]
+
+  @@index([companyId, deletedAt])
+  @@index([lawyerId, deletedAt])
+}
+
+/// Son durum notları: en yenisi listede "son durum" olarak görünür
+model LegalCaseNote {
+  id     Int      @id @default(autoincrement())
+  caseId Int
+  date   DateTime @db.Date
+  text   String   @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  legalCase LegalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, deletedAt])
+}
+
+model LegalHearing {
+  id     Int      @id @default(autoincrement())
+  caseId Int
+  date   DateTime @db.Date
+  /// "10:30"
+  time   String?
+  room   String?
+  result String?  @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  legalCase LegalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, deletedAt])
+  @@index([date])
+}
+
+/// Son tarihler: cevap, itiraz, istinaf... Yasal süre hesaplanmaz, tarih elle girilir.
+model LegalDeadline {
+  id          Int       @id @default(autoincrement())
+  caseId      Int
+  title       String
+  dueDate     DateTime  @db.Date
+  isCompleted Boolean   @default(false)
+  note        String?   @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  legalCase LegalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, deletedAt])
+  @@index([dueDate])
+}
+
+model LegalExpense {
+  id     Int              @id @default(autoincrement())
+  caseId Int
+  type   LegalExpenseType
+  date   DateTime         @db.Date
+  amount Decimal          @db.Decimal(14, 2)
+  isPaid Boolean          @default(false)
+  note   String?          @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  legalCase LegalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, deletedAt])
+}
+
+model LegalDocument {
+  id         Int               @id @default(autoincrement())
+  caseId     Int
+  type       LegalDocumentType
+  fileName   String
+  storedName String            @unique
+  mimeType   String
+  size       Int
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  legalCase LegalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, deletedAt])
+}
+
+/* ---------------------------------------------------------------------------
+   Hukuk Takip → Alacak Takibi: borcunu ödemeyen müşteriler
+   (ihtar → arabuluculuk → icra → kapandı)
+   --------------------------------------------------------------------------- */
+
+enum LegalDebtStage {
+  NOTICE // İhtar
+  MEDIATION // Arabuluculuk
+  ENFORCEMENT // İcra
+  CLOSED // Kapandı
+}
+
+enum LegalDebtResult {
+  COLLECTED // Tahsil edildi
+  PARTIAL // Kısmen tahsil edildi
+  UNCOLLECTED // Tahsil edilemedi
+  DROPPED // Takipten vazgeçildi
+}
+
+/// Müşterinin bizimle çalışma durumu
+enum LegalCustomerStatus {
+  ACTIVE // Aktif
+  PASSIVE // Pasif
+  TERMINATED // Sözleşme feshedildi
+}
+
+enum LegalNoticeDelivery {
+  WAITING // Gönderildi, tebliğ bekleniyor
+  DELIVERED // Tebliğ edildi
+  RETURNED // Adrese ulaşılamadı
+}
+
+enum LegalPaymentMethod {
+  CARD // Kredi kartı
+  TRANSFER // Havale / EFT
+  CHEQUE // Çek
+  CASH // Nakit
+  OTHER // Diğer
+}
+
+model LegalDebt {
+  id         Int  @id @default(autoincrement())
+  /// Alacaklı grup firmamız (Excel "Hizmet veren")
+  companyId  Int
+  /// Kokpit firması; eşleşmediyse boş
+  customerId Int?
+  /// Borçlu ünvanı, kayıt anındaki hâli
+  debtorName String
+  lawyerId   Int?
+  /// Tahsilat sorumlusu
+  collectorId    Int?
+  /// Son aşama (LegalDebtStep'teki en yeni kayıt)
+  stage          LegalDebtStage
+  /// Yalnızca kapanan dosyada
+  result         LegalDebtResult?
+  customerStatus LegalCustomerStatus?
+  noticeDelivery LegalNoticeDelivery?
+  /// İhtar çekilen tutar (TL)
+  noticeAmount       Decimal?  @db.Decimal(14, 2)
+  /// Muacceliyet (TL): ihtar tutarının sözleşmeden doğan kısmı
+  accelerationAmount Decimal?  @db.Decimal(14, 2)
+  /// Güncel bakiye (TL): elle girilir, eksi = müşteri alacaklı
+  balance            Decimal?  @db.Decimal(14, 2)
+  balanceAt          DateTime?
+  /// Görüşülen kişiler ve telefonları
+  contact            String?   @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  company   GroupCompany        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  customer  Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  lawyer    LegalLawyer?        @relation(fields: [lawyerId], references: [id], onDelete: Restrict)
+  collector User?               @relation(fields: [collectorId], references: [id], onDelete: SetNull)
+  steps     LegalDebtStep[]
+  payments  LegalDebtPayment[]
+  notes     LegalDebtNote[]
+  documents LegalDebtDocument[]
+
+  @@index([companyId, deletedAt])
+  @@index([lawyerId, deletedAt])
+  @@index([customerId])
+}
+
+/// Aşama geçmişi: ihtar, arabuluculuk, icra, kapanış
+model LegalDebtStep {
+  id     Int            @id @default(autoincrement())
+  debtId Int
+  stage  LegalDebtStage
+  /// Excel'de tarihi yazmayan kayıtlarda boş
+  date   DateTime?      @db.Date
+  /// Arabuluculuk / icra dosya no
+  fileNo String?
+  note   String?        @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  debt LegalDebt @relation(fields: [debtId], references: [id], onDelete: Restrict)
+
+  @@index([debtId, deletedAt])
+}
+
+model LegalDebtPayment {
+  id     Int                @id @default(autoincrement())
+  debtId Int
+  date   DateTime           @db.Date
+  amount Decimal            @db.Decimal(14, 2)
+  method LegalPaymentMethod
+  note   String?            @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  debt LegalDebt @relation(fields: [debtId], references: [id], onDelete: Restrict)
+
+  @@index([debtId, deletedAt])
+}
+
+model LegalDebtNote {
+  id     Int      @id @default(autoincrement())
+  debtId Int
+  date   DateTime @db.Date
+  text   String   @db.Text
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  debt LegalDebt @relation(fields: [debtId], references: [id], onDelete: Restrict)
+
+  @@index([debtId, deletedAt])
+}
+
+model LegalDebtDocument {
+  id         Int               @id @default(autoincrement())
+  debtId     Int
+  type       LegalDocumentType
+  fileName   String
+  storedName String            @unique
+  mimeType   String
+  size       Int
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  debt LegalDebt @relation(fields: [debtId], references: [id], onDelete: Restrict)
+
+  @@index([debtId, deletedAt])
+}
+
+/// Kıdem, İhbar Tazminatı Fişi (DİA PER1030 listesi, PER1031 Kıdem-İhbar Hesapla).
+/// Girilen değerler ve kaydedildiği andaki hesap sonucu saklanır (sonradan
+/// parametre ya da ücret değişse de fiş değişmez). Bordroya dokunmaz.
+model PayrollSeverancePayment {
+  id                Int       @id @default(autoincrement())
+  userId            Int
+  startDate         DateTime  @db.Date
+  endDate           DateTime  @db.Date
+  /// Aylık brüt ücret, TL (yerel): dövizli ücrette döviz tutarı × kur
+  monthlyGross      Decimal   @db.Decimal(14, 2)
+  /// Ücretin döviz türü (DİA "Döviz Türü"); TL ise döviz tutarı = yerel
+  currency          String    @default("TL")
+  exchangeRate      Decimal   @default(1) @db.Decimal(14, 4)
+  /// Döviz cinsinden aylık brüt ücret
+  foreignGross      Decimal?  @db.Decimal(14, 2)
+  /// Giydirilmiş ücrete eklenen düzenli ödemeler (yemek, yol …)
+  otherPayments     Decimal   @default(0) @db.Decimal(14, 2)
+  /// Çıkış ayına kadarki kümülatif gelir vergisi matrahı (ihbarın dilimi için)
+  cumulativeTaxBase Decimal   @default(0) @db.Decimal(14, 2)
+  unpaidLeaveDays   Int       @default(0)
+  /// Elle eklenen gün (DİA "+ Gün Sayısı")
+  extraDays         Int       @default(0)
+  includeNotice     Boolean
+  includeSeverance  Boolean
+  /// Cari fiş tarihi
+  ledgerDate        DateTime? @db.Date
+  /// Muhasebeleştirme tarihi
+  accountingDate    DateTime? @db.Date
+  /// MUHSGK beyan dönemi: EXIT (çıkış tarihi), LEDGER (cari fiş), ACCOUNTING (muhasebeleştirme)
+  muhsgkPeriod      String    @default("EXIT")
+  includeInMuhsgk   Boolean   @default(true)
+  // Hesap sonucu (kayıt anındaki)
+  totalDays         Int
+  noticeDays        Int
+  severanceBase     Decimal   @db.Decimal(14, 2)
+  severanceGross    Decimal   @db.Decimal(14, 2)
+  severanceStampTax Decimal   @db.Decimal(14, 2)
+  severanceNet      Decimal   @db.Decimal(14, 2)
+  noticeGross       Decimal   @db.Decimal(14, 2)
+  noticeIncomeTax   Decimal   @db.Decimal(14, 2)
+  noticeStampTax    Decimal   @db.Decimal(14, 2)
+  noticeNet         Decimal   @db.Decimal(14, 2)
+  createdById       Int?
+  updatedById       Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user      User  @relation("PayrollSeveranceUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("PayrollSeveranceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("PayrollSeveranceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([endDate])
+}
+
+/// Personel Parametresi (DİA PER3000 listesi / PER3001 ekranı): bordro hesabının yasal
+/// rakamları ve oranları. Firma, şube (SGK işyeri) ve departmana göre yıl yıl tanımlanır;
+/// hesap kişiye uyan en özel aktif tanımla yapılır (constants/payroll-params.ts).
+model PayrollParameterSet {
+  id          Int      @id @default(autoincrement())
+  year        Int
+  /// null = GENEL (tüm firmalar)
+  companyId   Int?
+  /// SGK işyeri (şube); null = tüm şubeler
+  workplaceId Int?
+  /// Personel Kartı'ndaki departman kodu; null = tüm departmanlar
+  department  String?
+  description String
+  isActive    Boolean  @default(true)
+  /// Tanımlama alanları (ParameterValues)
+  values      Json
+  /// 1 Gelir Vergisi Dilimleri
+  incomeTax   Json
+  /// 2 Sigorta Matrah ve Oranları
+  insurance   Json
+  /// 3 İhbar Tazminat Süreleri
+  notice      Json
+  /// 4 AGİ, Sakatlık İndirimi, Eğitim Tazminatı
+  allowances  Json
+  /// 5 Sosyal Yardım Parametreleri
+  social      Json
+  createdById Int?
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   GroupCompany?        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  workplace PayrollSgkWorkplace? @relation(fields: [workplaceId], references: [id], onDelete: Cascade)
+  createdBy User?                @relation("PayrollParameterCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?                @relation("PayrollParameterUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([year])
 }

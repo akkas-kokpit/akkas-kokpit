@@ -41,6 +41,7 @@ services:
       CHECKUP_REPORT_DIR: /app/uploads/checkup-reports
       OFFER_FILE_DIR: /app/uploads/offers
       ISG_TRACKING_FILE_DIR: /app/uploads/isg-tracking
+      LEGAL_FILE_DIR: /app/uploads/legal
       GOTENBERG_URL: http://gotenberg:3000
       PERSONNEL_ENCRYPTION_KEY: ${PERSONNEL_ENCRYPTION_KEY}
       PDKS_QR_CODE: "${PDKS_QR_CODE}"
@@ -69,6 +70,12 @@ services:
       # Gönderilmemiş müşteri ziyareti hatırlatması (telefon bildirimi, varsayılan kapalı)
       SALES_VISIT_REMINDERS: "${SALES_VISIT_REMINDERS:-off}"
       SALES_VISIT_REMINDER_TIME: "${SALES_VISIT_REMINDER_TIME:-18:30}"
+      # Gelen aramalar akşam raporu (Excel, e-posta + Koqpit; varsayılan kapalı).
+      # EMAILS boşsa Erkan Akkaş'ın Kişiler'deki adresine gider.
+      SWITCHBOARD_REPORT: "${SWITCHBOARD_REPORT:-off}"
+      SWITCHBOARD_REPORT_TIME: "${SWITCHBOARD_REPORT_TIME:-19:00}"
+      SWITCHBOARD_REPORT_EMAILS: "${SWITCHBOARD_REPORT_EMAILS:-}"
+      SWITCHBOARD_REPORT_CC: "${SWITCHBOARD_REPORT_CC:-}"
       # E-posta (izin bildirimleri vb.). SMTP_HOST boşsa e-posta gönderilmez.
       # MAIL_TEST_TO canlıya bilerek eklenmez: eklenirse bütün e-postalar tek adrese gider.
       MAIL_ENABLED: "${MAIL_ENABLED:-true}"

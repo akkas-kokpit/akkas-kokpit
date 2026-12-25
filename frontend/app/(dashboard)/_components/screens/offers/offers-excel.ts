@@ -30,6 +30,9 @@ const COLUMNS: { header: string; width: number }[] = [
   { header: "Teklif no", width: 17 },
   { header: "Tarih", width: 12 },
   { header: "Firma", width: 62 },
+  { header: "İlgili kişi", width: 24 },
+  { header: "Telefon", width: 17 },
+  { header: "E-posta", width: 30 },
   { header: "Alan", width: 14 },
   { header: "Teklif türü", width: 30 },
   { header: "Tutar (KDV hariç, TL)", width: 25 },
@@ -38,10 +41,10 @@ const COLUMNS: { header: string; width: number }[] = [
   { header: "Durum", width: 17 },
   { header: "Sözleşme", width: 22 },
 ];
-const PRICE_COLUMN = 6;
-const STATUS_COLUMN = 9;
+const PRICE_COLUMN = 9;
+const STATUS_COLUMN = 12;
 /** Ortalanan kısa sütunlar: Tarih, Alan, Dönem, Durum */
-const CENTER_COLUMNS = new Set([2, 4, 7, 9]);
+const CENTER_COLUMNS = new Set([2, 7, 10, 12]);
 
 /** Hücre hizası: kenardan bir boşluk içeride, tutar sağda, kısa sütunlar ortada */
 function align(column: number) {
@@ -111,6 +114,9 @@ export async function downloadOffersExcel(offers: OfferListItem[], title: string
       item.usesNumber ? item.number : "–",
       excelDate(item.offerDate),
       item.customerName,
+      item.contactName ?? "",
+      item.contactPhone ?? "",
+      item.contactEmail ?? "",
       item.areaName,
       typeNameWithPeriod(item.typeName, item.paymentPeriod),
       item.totalPrice ?? item.price,

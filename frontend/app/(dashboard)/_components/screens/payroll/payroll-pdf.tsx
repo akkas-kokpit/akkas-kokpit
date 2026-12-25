@@ -98,6 +98,9 @@ function EmployerHeader({ employer, title, period, paymentDate, extra }: {
       <View style={s.employer}>
         <Text style={s.employerName}>{employerName(employer)}</Text>
         <View style={s.kv}><Text style={s.kvLabel}>Adres</Text><Text style={s.kvValue}>{dash(employer?.address)}</Text></View>
+        {employer?.branchName && (
+          <View style={s.kv}><Text style={s.kvLabel}>Şube (SGK işyeri)</Text><Text style={s.kvValue}>{employer.branchName}</Text></View>
+        )}
         <View style={s.kv}><Text style={s.kvLabel}>SGK işyeri sicil no</Text><Text style={s.kvValue}>{dash(sgkNoText(employer?.sgkWorkplaceNo))}</Text></View>
         <View style={s.kv}>
           <Text style={s.kvLabel}>Vergi dairesi / no</Text>
@@ -214,7 +217,7 @@ function PayslipPage({ detail, printedAt, font }: { detail: SlipDetail; printedA
         <Box
           title="İŞVEREN PAYLARI (BİLGİ)"
           items={[
-            { label: "SGK işveren payı", value: slip.employerSgk },
+            { label: slip.sgdp ? "SGDP işveren payı (%24,75)" : slip.trainee ? "SGK primi (3308: okul / MEB öder)" : "SGK işveren payı", value: slip.employerSgk },
             { label: "İşsizlik işveren payı", value: slip.employerUnemployment },
             { label: "Hazine yardımı (indirim)", value: slip.treasuryDiscount, minus: true },
             { label: "Toplam işveren maliyeti", value: slip.employerCost, strong: true },
@@ -391,23 +394,29 @@ export async function downloadPayslipsPdf(details: SlipDetail[]) {
 
 /**
  * Aylık ücret bordrosu: yatay, kişi başına bir satır, imza sütunu ve genel
- * toplam. Her işveren (firma) ayrı bordro sayfasında başlar.
+ * toplam. Her SGK işyeri (şube) ayrı bordro sayfasında başlar.
  */
 export async function downloadPayrollRegisterPdf(details: SlipDetail[]) {
   if (details.length === 0) return;
   const first = details[0];
   const groups = new Map<string, SlipDetail[]>();
+  // SGK sicili şubeye göre verilir: her SGK işyeri (şube) ayrı bordro
   for (const detail of [...details].sort((a, b) => a.slip.person.sicilNo.localeCompare(b.slip.person.sicilNo))) {
-    const key = detail.employer?.companyName ?? "";
+    const key = detail.employer?.workplaceKey ?? "";
     groups.set(key, [...(groups.get(key) ?? []), detail]);
   }
+  const groupLabel = (rows: SlipDetail[]) => rows[0].employer?.branchName ?? rows[0].employer?.companyName ?? "";
   const font = freshFont();
   const printedAt = stamp();
   const title = `Ücret bordrosu · ${MONTH_NAMES[first.period.month - 1]} ${first.period.year}`;
   const blob = await pdf(
     <Document title={title}>
       {[...groups.entries()]
-        .sort(([a], [b]) => a.localeCompare(b, "tr"))
+        .sort(([, a], [, b]) => {
+          // Şubeler adına göre; şubesi ve firması belli olmayanlar en sonda
+          const [x, y] = [groupLabel(a), groupLabel(b)];
+          return x === "" ? 1 : y === "" ? -1 : x.localeCompare(y, "tr");
+        })
         .map(([key, rows]) => (
           <RegisterPage key={key || "-"} details={rows} printedAt={printedAt} font={font} />
         ))}

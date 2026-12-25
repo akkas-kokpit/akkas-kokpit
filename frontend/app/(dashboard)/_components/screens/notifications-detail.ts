@@ -37,7 +37,13 @@ import { fetchConversations, formatListTime } from "@/lib/chat";
 
 import { fetchDayVisits, fetchMyVisits, visitDateTime } from "@/lib/visitors";
 import { fetchMyShipments, fetchOpenShipments, waitingLabel } from "@/lib/shipments";
-import { callerTitle, fetchDayCalls, fetchMyCalls } from "@/lib/calls";
+import {
+  CALL_REPORTS_HREF,
+  callerTitle,
+  fetchDayCalls,
+  fetchMyCalls,
+  fetchUnseenCallReports,
+} from "@/lib/calls";
 
 import { fetchPendingReplies, REPLY_ACTION_LABELS } from "@/lib/receivables";
 
@@ -618,6 +624,23 @@ const pendingCalls: Loader = async () => {
     }));
 };
 
+/** Akşam raporu: görülmemiş günlük gelen arama raporları */
+const callReports: Loader = async () => {
+  const reports = await fetchUnseenCallReports();
+  return reports.map((report) => ({
+    key: String(report.id),
+    title: "Günlük gelen arama raporu",
+    meta: join([
+      dateLabel(report.date),
+      report.callCount > 0 ? `${report.callCount} arama` : "Arama yok",
+      report.callbackCount > 0 && `${report.callbackCount} geri aranacak`,
+    ]),
+    tag: "Yeni",
+    tone: "info" as const,
+    href: CALL_REPORTS_HREF,
+  }));
+};
+
 /** Aramalarım: bana düşen, geri dönülmemiş aramalar (listeyi çekmek görüldü saymaz) */
 const myPendingCalls: Loader = async () => {
   const { calls } = await fetchMyCalls();
@@ -683,6 +706,7 @@ export const DETAIL_LOADERS: Record<string, Loader> = {
   "/kargolar": waitingShipments,
   "/kargolarim": myShipmentArrivals,
   "/iletisim-merkezi": pendingCalls,
+  [CALL_REPORTS_HREF]: callReports,
   "/aramalarim": myPendingCalls,
 };
 

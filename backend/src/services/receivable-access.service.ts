@@ -1,4 +1,5 @@
 import { AppError } from "../errors/app-error.js";
+import { foreignPhone, isForeignNumber } from "../utils/foreign-phone.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import type { Db } from "./customer-registry.js";
 import { applyMobileOverride, firmRefOf, getFirmDetail } from "./receivable-collection.service.js";
@@ -242,6 +243,9 @@ export function strictMobile(value: unknown): string | null {
  */
 export function strictPhone(value: unknown): { number: string; mobile: boolean } | null {
   if (typeof value !== "string") return null;
+  // Yabancı numara (+49…, 0044…): ülke koduyla tutulur, WhatsApp gider (sabit hat ayırt edilemez)
+  const foreign = foreignPhone(value);
+  if (foreign) return { number: foreign, mobile: true };
   const text = value.trim();
   if (!text || /[^\d\s()+\-.]/.test(text) || (text.match(/\+/g)?.length ?? 0) > 1) return null;
   if (text.includes("+") && !text.startsWith("+")) return null;
@@ -258,19 +262,23 @@ export function strictPhone(value: unknown): { number: string; mobile: boolean }
 }
 
 /** 90XXXXXXXXXX cep mi (WhatsApp gider) */
-const isMobileNumber = (n: string) => /^905\d{9}$/.test(n);
+const isMobileNumber = (n: string) => /^905\d{9}$/.test(n) || isForeignNumber(n);
 
 const cleanMobile = (value: unknown) => {
   const mobile = strictMobile(value);
   if (!mobile) {
-    throw badRequest("Cep numarası 0 5xx xxx xx xx biçiminde, tek ve geçerli bir Türkiye cep numarası olmalı.");
+    throw badRequest(
+      "Cep numarası 0 5xx xxx xx xx biçiminde tek bir Türkiye cep numarası olmalı. Yabancı numarayı ülke koduyla yazın (ör. +49 176 1234 5678).",
+    );
   }
   return mobile;
 };
 const cleanPhone = (value: unknown) => {
   const phone = strictPhone(value);
   if (!phone) {
-    throw badRequest("Numara 0 5xx xxx xx xx (cep) ya da 0 212 xxx xx xx (sabit hat) biçiminde tek bir Türkiye numarası olmalı.");
+    throw badRequest(
+      "Numara 0 5xx xxx xx xx (cep) ya da 0 212 xxx xx xx (sabit hat) biçiminde olmalı. Yabancı numarayı ülke koduyla yazın (ör. +49 176 1234 5678).",
+    );
   }
   return phone;
 };

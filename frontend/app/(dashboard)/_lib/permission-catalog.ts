@@ -29,6 +29,26 @@ const ACTION_PERMISSIONS = {
     group: "İSG Takip",
     note: "Eğitim, makine, bakım ve kalibrasyon kaydı ekler, düzenler, sertifika ve belge yükler, eğitim türlerini yönetir.",
   },
+  "legal:view-all": {
+    label: "Hukuk Takip: tüm davaları görüntüle",
+    group: "Hukuk Takip",
+    note: "Bütün firmaların ve avukatların dosyalarını görür, Excel'e aktarır, değişiklik yapamaz. Sayfayı kendiliğinden açar.",
+  },
+  "legal:manage": {
+    label: "Hukuk kayıtlarını yönet",
+    group: "Hukuk Takip",
+    note: "Bütün dosyaları görür; dava, duruşma, son tarih, masraf ve belge ekler, düzenler, kaldırır; avukatların baktığı firmaları belirler. Sayfayı kendiliğinden açar.",
+  },
+  "legal-debts:view": {
+    label: "Alacak Takibi: görüntüle",
+    group: "Hukuk Takip",
+    note: "Hukuk Takip'te yalnızca Alacak Takibi sekmesini açar: bütün borçlu müşterileri görür, Excel'e aktarır. Mahkeme davalarını görmez.",
+  },
+  "legal-debts:manage": {
+    label: "Alacak Takibi: yönet",
+    group: "Hukuk Takip",
+    note: "Borçlu müşteri ekler, Excel'den yükler, aşamasını değiştirir; ödeme, not ve belge girer. Mahkeme davalarını görmez. Tahsilat ekibine bu verilir.",
+  },
   "chat:create-group": {
     label: "KİS'te grup kur",
     group: "Kokpit İletişim Sistemi (KİS)",
@@ -92,7 +112,7 @@ const ACTION_PERMISSIONS = {
   "receivables:manage": {
     label: "Tahsilat: firma ayarı, hatırlatma ve kurallar",
     group: "Tahsilat",
-    note: "Yalnız görebildiği firmalarda: mesaj gitmesin / sadece aransın ayarı, hatırlatma günü, aylık fatura tutarı. Kural rakamları (5.000 TL, 3 ay) da bu yetkiyle değişir",
+    note: "Yalnız görebildiği firmalarda: mesaj gitmesin / sadece aransın ayarı, hatırlatma günü, aylık fatura tutarı. Genel mesaj kurallarını (5.000 TL, 3 ay…) değiştirmek için ayrıca \"Tahsilat yöneticisi (tüm firmalar ve genel ayarlar)\" de gerekir",
   },
   "receivables:import": {
     label: "Tahsilat: DİA Excel'i yükle",
@@ -100,9 +120,9 @@ const ACTION_PERMISSIONS = {
     note: "Cari Borçlar'da DİA bakiye Excel'ini yükleme. Sayfayı açmak için \"Cari borçları görüntüle\" de verilmeli",
   },
   "receivables:view-all": {
-    label: "Tahsilat: tüm firmaları gör, ata ve taşı",
+    label: "Tahsilat yöneticisi (tüm firmalar ve genel ayarlar)",
     group: "Tahsilat",
-    note: "Cari Borçlar'da bütün firmaları görür, Tahsilat Takibi'ni kişilere atar, firmaları başka tahsilata taşır. Bu yetki yoksa kişi yalnız kendisine atanan firmaları görür",
+    note: "Cari Borçlar'da bütün firmaları görür, Tahsilat Takibi'ni kişilere atar, firmaları başka tahsilata taşır. Genel durum'daki WhatsApp gönderim kartını görür; \"Firma ayarı\" yetkisiyle birlikte genel mesaj kurallarını da değiştirir. Bu yetki yoksa kişi yalnız kendisine atanan firmaları görür",
   },
 
   "assets:edit": {
@@ -209,7 +229,13 @@ const ACTION_PERMISSIONS = {
   "tasks:manage-all": {
     label: "Bütün görevleri yönet",
     group: "Görev Yönetimi",
-    note: "Ekip ayırmadan bütün çalışanlara görev atar; Görev Raporları'nda bütün ekipleri ve kişileri görür. Ekip yöneticisi bu izin olmadan yalnız kendi ekibine görev atar ve onu görür",
+    note: "Ekip ayırmadan bütün çalışanlara görev atar; Görev Raporları sayfasını açar ve orada bütün ekipleri ve kişileri görür. Ekip yöneticisi bu izin olmadan yalnız kendi ekibine görev atar",
+  },
+
+  "task-reports:team": {
+    label: "Görev Raporları: ekibinin işleri",
+    group: "Görev Yönetimi",
+    note: "Görev Raporları sayfasını açar. Ekip yöneticisi yönettiği ekiplerin panosunu görür ve kart sürükleyerek görev aktarır; yönetici olmayan kişi üyesi olduğu ekiplerin panosunu görür, görevleri açıp okur ama aktaramaz ve yorum yazamaz",
   },
 
   "offers:view-all": {
@@ -261,6 +287,8 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
     "Muhasebeden gelen cari listesini (Excel) yükler. Önce ne olacağı gösterilir: yeni firmalar, mevcut firmaya eklenecek birimler (OSGB, PATENT…), kontrol edilmesi gerekenler. Onaylanınca yazılır. Hiçbir firma silinmez ya da pasife alınmaz",
   "work-reports:view":
     "Sayfayı açar; kişi yalnızca kendisine gönderilen raporları görür (herkesin raporunu sadece Admin görür). Ekip yöneticileri ve kendisine rapor gönderilmiş kişiler bu izin olmadan da sayfayı görür",
+  "legal:view":
+    "Sayfayı açar; kişi yalnızca avukat olarak seçildiği dosyaları görür, değişiklik yapamaz. Avukatlara bu verilir",
   "leaves:view": "Kendi izin bakiyesini ve geçmişini görür, izin talep eder, bekleyen talebini geri çeker",
   "leaves:approve":
     "Herkesin izinlerini görür ve Excel'e aktarır; onaylanan izinler zilinde bilgi olarak görünür. İzin onaylamaz (onay ekip yöneticisinde, yöneticisi olmayanlarınki \"Yöneticisi olmayanların izinlerini onayla\" yetkisinde)",
@@ -273,7 +301,7 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
   "tasks:view":
     "Kendisine atanan görevleri görür, durumunu değiştirir, yorum ve dosya ekler. Ekip yöneticisiyse buradan kendi ekibinin üyelerine görev de atar",
   "task-reports:view":
-    "Kimin üstünde ne iş var: kişilerin sütun olduğu bir panoda açık, geciken, tamamlanan ve iptal edilen görevler; kart sürüklenerek görev başka kişiye aktarılır. Ekip yöneticisi yalnız kendi ekiplerini görür; ekip yöneticisi olmayan biri için ayrıca \"Bütün görevleri yönet\" gerekir",
+    "Görev Raporları sayfasını açar ve panoda yalnız kendi işlerini (kendi sütununu) görür. Ekibinin işleri için \"Görev Raporları: ekibinin işleri\", herkes için \"Bütün görevleri yönet\" verilir; bu ikisi sayfayı kendiliğinden de açar",
   "my-vehicle-requests:view":
     "Araç talebi açar, talebinin sonucunu görür ve bekleyen talebini geri çeker",
   "leave-requests:view":
@@ -281,7 +309,7 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
 };
 
 function pageInfo(permission: PagePermission): PermissionInfo {
-  // Aynı izin birden fazla sayfada olabilir (ör. günlük/haftalık araç raporu);
+  // Aynı izin birden fazla sayfada olabilir (ör. aynı modülün iki ekranı);
   // açıklama ve başlık ilk sayfadan alınır.
   const items = navigationItems.filter((item) => item.permission === permission);
   const first = items[0];

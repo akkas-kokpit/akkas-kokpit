@@ -15,7 +15,9 @@ export type PayrollTileKind =
   | "kidem"
   | "icra"
   | "ebildirge"
-  | "rapor";
+  | "rapor"
+  | "muhasebe"
+  | "parametre";
 
 /** 24×24 çizgi simgeler */
 const GLYPHS: Record<PayrollTileKind, string[]> = {
@@ -27,6 +29,10 @@ const GLYPHS: Record<PayrollTileKind, string[]> = {
   icra: ["M13.5 3.5l7 7", "M10 7l7 7", "M13.8 9.2L5 18", "M3 21h9"],
   ebildirge: ["M6 3h8l4 4v14H6z", "M14 3v4h4", "M12 18v-7", "M9 14l3-3 3 3"],
   rapor: ["M7 5h10v16H7z", "M9.5 3h5v4h-5z", "M12 11v6M9 14h6"],
+  // Defter: iki sütun (borç / alacak)
+  // Sürgüler: yıl yıl girilen bordro rakamları
+  parametre: ["M4 7h16M4 12h16M4 17h16", "M8 5v4M15 10v4M10 15v4"],
+  muhasebe: ["M4 4h16v16H4z", "M12 4v16", "M6.5 8h3.5M6.5 11h3.5M14 8h3.5M14 11h3.5", "M6.5 16h11"],
 };
 
 const RADIUS = 24;

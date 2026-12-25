@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Building2, Factory, FileDown, HandCoins, Lock, LockOpen, ReceiptText, RefreshCw, Wallet } from "lucide-react";
+import { Building2, Factory, FileDown, FileSpreadsheet, HandCoins, Lock, LockOpen, ReceiptText, RefreshCw, Wallet } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
@@ -93,14 +93,21 @@ export function PayrollHubScreen() {
   }
 
   /** Ayın bordroları PDF olarak: ücret pusulaları ya da bordro listesi */
-  function downloadMonth(kind: "slips" | "register") {
+  function downloadMonth(kind: "slips" | "register" | "carsaf") {
     void act(kind, async () => {
       const { slips } = await fetchSlips(year, month);
       if (slips.length === 0) return { tone: "info", text: "Bu ay için hesaplanmış bordro yok. Önce bordroyu hesaplayın." };
-      const [details, pdfs] = await Promise.all([fetchSlipDetails(slips.map((slip) => slip.id)), import("./payroll-pdf")]);
-      if (kind === "slips") await pdfs.downloadPayslipsPdf(details);
-      else await pdfs.downloadPayrollRegisterPdf(details);
-      const done = kind === "slips" ? `${details.length} kişinin ücret pusulası indirildi.` : `${MONTH_NAMES[month - 1]} ${year} bordrosu indirildi.`;
+      const details = await fetchSlipDetails(slips.map((slip) => slip.id));
+      if (kind === "carsaf") await (await import("./carsaf-bordro")).downloadCarsafExcel(details);
+      else {
+        const pdfs = await import("./payroll-pdf");
+        if (kind === "slips") await pdfs.downloadPayslipsPdf(details);
+        else await pdfs.downloadPayrollRegisterPdf(details);
+      }
+      const done =
+        kind === "slips"
+          ? `${details.length} kişinin ücret pusulası indirildi.`
+          : `${MONTH_NAMES[month - 1]} ${year} çarşaf bordrosu indirildi.`;
       const gaps = bordroGaps(details);
       return gaps ? { tone: "info", text: `${done} Eksik bilgi: ${gaps}` } : { tone: "success", text: done };
     });
@@ -130,7 +137,11 @@ export function PayrollHubScreen() {
       title: "Banka Maaş Ödeme Listesi",
       kind: "banka",
       href: "/bordrolama/banka-maas",
-      status: c ? `${c.bankExportedSlips}/${c.slips} bordro dosyada` : undefined,
+      status: c
+        ? c.returnedPayments
+          ? `${c.returnedPayments} ödeme bankadan döndü`
+          : `${c.bankExportedSlips}/${c.slips} bordro dosyada`
+        : undefined,
       progress: c ? ratio(c.bankExportedSlips, c.slips) : null,
       progressLabel: "Halka: banka dosyasına giren bordro oranı",
     },
@@ -140,7 +151,13 @@ export function PayrollHubScreen() {
       href: "/bordrolama/ek-odeme",
       status: c ? `${c.adjustments} kalem` : undefined,
     },
-    { title: "Kıdem-İhbar Listesi", kind: "kidem" },
+    {
+      title: "Muhasebe Fişi",
+      kind: "muhasebe",
+      href: "/bordrolama/muhasebe",
+      status: c ? (c.slips ? "Maaş tahakkuk fişi" : "Önce bordroyu hesaplayın") : undefined,
+    },
+    { title: "Kıdem-İhbar Listesi", kind: "kidem", href: "/bordrolama/kidem-ihbar", status: "Tazminat fişleri" },
     {
       title: "Personel İcra/Nafaka Takibi",
       kind: "icra",
@@ -161,6 +178,7 @@ export function PayrollHubScreen() {
       href: "/bordrolama/rapor-sorgulama",
       status: c ? (c.pendingReports > 0 ? `${c.pendingReports} rapor onay bekliyor` : "Bekleyen rapor yok") : undefined,
     },
+    { title: "Personel Parametreleri", kind: "parametre", href: "/bordrolama/parametreler", status: "Yasal rakam ve oranlar" },
   ];
 
   return (
@@ -221,7 +239,7 @@ export function PayrollHubScreen() {
 
           <section className="rounded-2xl border border-border bg-card p-4">
             <h2 className="mb-3 text-sm font-semibold">Bordrolama İşlemleri</h2>
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               {tiles.map((tile) => (
                 <li key={tile.title}>
                   <TileLink tile={tile} />
@@ -295,9 +313,13 @@ export function PayrollHubScreen() {
                 </Button>
               )}
               <span className="mx-1 h-6 w-px bg-border" />
+              <Button variant="outline" disabled={!c?.slips || busy !== null} onClick={() => downloadMonth("carsaf")}>
+                <FileSpreadsheet aria-hidden />
+                Çarşaf bordro (Excel)
+              </Button>
               <Button variant="outline" disabled={!c?.slips || busy !== null} onClick={() => downloadMonth("register")}>
                 <FileDown aria-hidden />
-                Ücret bordrosu (PDF)
+                Çarşaf bordro (PDF)
               </Button>
               <Button variant="outline" disabled={!c?.slips || busy !== null} onClick={() => downloadMonth("slips")}>
                 <FileDown aria-hidden />

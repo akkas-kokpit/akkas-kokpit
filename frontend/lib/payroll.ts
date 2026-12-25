@@ -1,4 +1,5 @@
-import { apiFetch } from "@/lib/api";
+import { API_URL, ApiError, apiFetch } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth-storage";
 
 /**
  * Bordro hesaplama (backend: /payroll). Tutarlar kuruş kaybı olmasın diye
@@ -177,6 +178,8 @@ export type PeriodSummary = {
     activeGarnishments: number;
     /** Ayla kesişen, onaylanmamış istirahat raporları */
     pendingReports: number;
+    /** Bankadan dönen, yeniden ödenmeyi bekleyen maaşlar */
+    returnedPayments?: number;
   };
   totals: { gross: string; payable: string; employerCost: string };
 };
@@ -304,6 +307,14 @@ export type Slip = {
   premiumDays: number;
   /** Banka maaş ödeme listesine aktarıldıysa dosya numarası */
   bankExportId?: number | null;
+  /** Emekli çalışan: SGK yerine SGDP kesildi (işçi %7,5, işveren %24,75) */
+  sgdp?: boolean;
+  /** Çırak / stajyer (3308): SGK primi yok */
+  trainee?: boolean;
+  /** Bankadan gelen sonuç: PAID ödendi, RETURNED döndü */
+  paymentStatus?: "PAID" | "RETURNED" | null;
+  /** Muhasebe fişine alındıysa */
+  accountingExportedAt?: string | null;
   paymentMethod: PaymentMethod;
   overtime2Pay: string;
   nightWorkPay: string;
@@ -362,13 +373,15 @@ export type SlipTotals = Pick<
 /** Bordroya yansıyan bütün kalem türleri (Ek Ödeme ve Kesinti Fişleri dahil) */
 export type SlipAdjustmentKind = AdjustmentKind | "NET_GROSSUP_EARNING" | "GROSS_DEDUCTION";
 
-/** Bordroda yazan işveren / işyeri bilgileri */
+/** Firma başına işveren bilgileri (Bordrolama › İşyeri bilgileri) */
 export type WorkplaceInfo = {
   tradeName: string | null;
-  sgkWorkplaceNo: string | null;
   taxOffice: string | null;
   taxNumber: string | null;
   address: string | null;
+  /** Maaşların ödendiği banka ve firma hesabı IBAN'ı */
+  bankName?: string | null;
+  bankIban?: string | null;
 };
 
 export type Workplace = WorkplaceInfo & {
@@ -384,9 +397,26 @@ export type SlipDetail = {
   period: { year: number; month: number; status: PeriodStatus; paymentDate?: string | null };
   /** PDF bordro için: TC kimlik no, SGK sicil no, görevi */
   identity?: { tcNo: string | null; sgkNo: string | null; jobTitle: string | null };
-  employer?: WorkplaceInfo & { companyName: string | null };
+  /** Firma bilgileri + kişinin SGK işyeri (şube; E-Bildirge › İşyerleri) */
+  employer?: WorkplaceInfo & {
+    companyName: string | null;
+    /** SGK işyeri sicil no (26 hane); kişinin SGK işyeri belli değilse null */
+    sgkWorkplaceNo: string | null;
+    /** Şube (SGK işyeri) adı, ör. "OSGB · MERKEZ" */
+    branchName: string | null;
+    /** Bordroyu şubeye göre bölmek için */
+    workplaceKey: string;
+  };
   timesheet: Timesheet | null;
-  adjustments: { id: number; kind: SlipAdjustmentKind; title: string; amount: string }[];
+  adjustments: {
+    id: number;
+    kind: SlipAdjustmentKind;
+    title: string;
+    amount: string;
+    /** Gün/saat ile girilen fişte birim sayısı */
+    quantity?: string | null;
+    paymentUnit?: string;
+  }[];
   /** İcra/nafaka kesintileri, dosya bazında */
   garnishments?: { type: "ICRA" | "NAFAKA"; fileNo: string; amount: string }[];
 };
@@ -424,9 +454,13 @@ export const generateTimesheets = (year: number, month: number, overwrite: boole
 
 export type TimesheetCard = {
   timesheet: Timesheet;
+  /** Personel Kartı'ndaki sigorta grubu, ör. "Emekli (SGDP)" */
+  insuranceGroup?: string;
   monthDays: number;
   dailyHours: number;
   monthlyHours: number;
+  /** Personel Parametreleri: ücret gün sayısı ve katsayılar */
+  rates?: { monthDays: number; overtime1: number; overtime2: number; night: number; weekend: number; holiday: number };
   wageCard: WageCard | null;
   adjustments: { id: number; kind: AdjustmentKind; title: string; amount: string; note: string | null; recurringId: number | null }[];
   /** Yalnız Ek Ödeme ve Kesinti Fişleri'nden düzenlenen kalemler (net ek kazanç, brüt kesinti, bordroya aktarılmayan) */
@@ -451,6 +485,8 @@ export type PuantajRow = {
   timesheet: Timesheet;
   slip: Slip | null;
   extras: { mealExempt: string; mealTaxable: string; healthInsurance: string; healthInsuranceExempt: string };
+  /** E-Bildirge'ye alındı mı: SAVED (dosya kaydedildi), SUBMITTED (SGK'ya verildi), ACCRUED (tahakkuk etti) */
+  sgk?: { status: "SAVED" | "SUBMITTED" | "ACCRUED" | string } | null;
 };
 
 export const fetchPuantajFisleri = (year: number, month: number | null) =>
@@ -589,6 +625,8 @@ export type BulkPerson = PayrollPerson & {
 
 export type BulkScreen = {
   period: { year: number; month: number; status: PeriodStatus };
+  /** Günlük çalışma saati (Personel Parametreleri) */
+  dailyHours?: number;
   stats: { sixMonthAverage: number; monthStart: number; joined: number; left: number; monthEnd: number };
   prepared: number;
   notPrepared: number;
@@ -753,22 +791,33 @@ export const deleteRecurring = (userId: number, id: number) =>
 // Banka Maaş Ödeme Listesi
 // ---------------------------------------------------------------------------
 
-export type BankFormat = "EXCEL" | "TXT";
+/** Banka listesinde ödeyen firma hesabı (İşyeri bilgileri'nden) */
+export type BankPayer = { companyName: string | null; bankName: string | null; bankIban: string | null };
 
 export type BankScreen = {
   period: { year: number; month: number; status: PeriodStatus };
-  formats: { key: BankFormat; label: string }[];
-  branches: string[];
-  slipCount: number;
-  exportedCount: number;
-  total: string;
+  /** Dönemin maaş ödeme tarihi (YYYY-AA-GG) */
+  paymentDate: string | null;
+  /** Ör. ARALIK 2026 MAAS */
+  defaultDescription: string;
+  /** "all" tüm personel, "none" firmasız, sayı: firma */
+  companies: {
+    key: string;
+    label: string;
+    slipCount: number;
+    exportedCount: number;
+    returnedCount: number;
+    returnedTotal: string;
+    total: string;
+    payer: BankPayer;
+  }[];
   exports: {
     id: number;
     createdAt: string;
     createdBy: string | null;
     paymentDate: string;
-    branch: string | null;
-    format: BankFormat;
+    scope: string;
+    description: string | null;
     recordCount: number;
     totalAmount: string;
   }[];
@@ -776,13 +825,12 @@ export type BankScreen = {
 
 export type BankExportResult = {
   exportId: number;
-  format: BankFormat;
   fileName: string;
-  content: string | null;
+  scope: string;
+  payer: BankPayer;
   description: string;
   paymentDate: string;
-  company: { bankCode: string | null; branchCode: string | null; accountNumber: string | null; accountSuffix: string | null };
-  rows: { sicilNo: string; name: string; tcNo: string | null; iban: string; amount: string }[];
+  rows: { sicilNo: string; name: string; iban: string; amount: string }[];
   excluded: { name: string; reason: string }[];
   count: number;
   total: string;
@@ -793,14 +841,92 @@ export const fetchBankScreen = (year: number, month: number) => apiFetch<BankScr
 export const createBankExport = (body: {
   year: number;
   month: number;
-  branch: string | null;
+  company: "all" | "none" | number;
   paymentDate: string;
-  bankCode: string | null;
-  branchCode: string | null;
-  accountNumber: string | null;
-  accountSuffix: string | null;
-  format: BankFormat;
+  description: string;
+  /** Yalnız bankadan dönenler */
+  onlyReturned?: boolean;
 }) => apiFetch<BankExportResult>("/payroll/bank/export", post(body));
+
+export type BankPaymentStatus = "NOT_LISTED" | "SENT" | "PAID" | "RETURNED";
+
+export type BankPaymentRow = {
+  slipId: number;
+  sicilNo: string;
+  name: string;
+  company: string | null;
+  amount: string;
+  listedAt: string | null;
+  paymentDate: string | null;
+  status: BankPaymentStatus;
+  note: string | null;
+  statusAt: string | null;
+  statusBy: string | null;
+};
+
+export const fetchBankPayments = (year: number, month: number) =>
+  apiFetch<{ rows: BankPaymentRow[] }>(`/payroll/bank/payments?${q(year, month)}`).then((r) => r.rows);
+export const setBankPaymentStatus = (body: { year: number; month: number; slipIds: number[]; status: "SENT" | "PAID" | "RETURNED"; note: string | null }) =>
+  apiFetch<{ rows: BankPaymentRow[] }>("/payroll/bank/payments/status", post(body)).then((r) => r.rows);
+
+/* ------------------------------------------------------------------------ */
+/* Muhasebe fişi                                                              */
+/* ------------------------------------------------------------------------ */
+
+export type AccountingAccount = {
+  key: string;
+  label: string;
+  code: string;
+  name: string;
+  defaultCode: string;
+  defaultName: string;
+  isDefault: boolean;
+};
+
+export type AccountingVoucher = {
+  year: number;
+  month: number;
+  status: PeriodStatus;
+  /** Daha önce muhasebe fişine alınmış bordro sayısı */
+  exportedBefore: number;
+  slipCount: number;
+  /** Bu ay muhasebeleşen Kıdem-İhbar Fişi sayısı */
+  severanceCount?: number;
+  vouchers: {
+    /** PAYROLL: maaş tahakkuku, SEVERANCE: kıdem-ihbar tazminatı */
+    kind?: "PAYROLL" | "SEVERANCE";
+    company: string | null;
+    date: string;
+    description: string;
+    personCount: number;
+    lines: { key: string; code: string; name: string; description: string; debit: string; credit: string }[];
+    totalDebit: string;
+    totalCredit: string;
+    people: {
+      sicilNo: string;
+      name: string;
+      gross: string;
+      employeeSgk: string;
+      employeeUnemployment: string;
+      incomeTax: string;
+      stampTax: string;
+      bes: string;
+      garnishment: string;
+      otherDeductions: string;
+      payable: string;
+      employerSgk: string;
+      employerUnemployment: string;
+      treasury: string;
+    }[];
+  }[];
+};
+
+export const fetchAccountingAccounts = () =>
+  apiFetch<{ accounts: AccountingAccount[] }>("/payroll/accounting/accounts").then((r) => r.accounts);
+export const saveAccountingAccounts = (accounts: { key: string; code: string; name: string }[]) =>
+  apiFetch<{ accounts: AccountingAccount[] }>("/payroll/accounting/accounts", put({ accounts })).then((r) => r.accounts);
+export const buildAccountingVoucher = (year: number, month: number, markExported: boolean) =>
+  apiFetch<AccountingVoucher>("/payroll/accounting/voucher", post({ year, month, markExported }));
 
 /* ------------------------------------------------------------------------ */
 /* Ek Ödeme ve Kesinti Fişleri (DİA PER1300)                                  */
@@ -933,6 +1059,297 @@ export type GarnishmentInput = {
   ratio: string;
 };
 
+/** Ayın icra/nafaka kesintisi: dosyanın hesabına gönderilecek ödeme */
+export type GarnishmentPayment = {
+  id: number;
+  garnishmentId: number;
+  type: GarnishmentType;
+  fileNo: string;
+  /** İcra müdürlüğü ya da nafaka alacaklısı */
+  receiver: string;
+  office: string | null;
+  creditor: string | null;
+  /** Borçlu personel */
+  debtor: string;
+  sicilNo: string;
+  iban: string | null;
+  bankName: string | null;
+  accountNo: string | null;
+  ibanProblem: string | null;
+  amount: string;
+  description: string;
+  /** Daha önce ödeme listesine alındıysa */
+  listedAt: string | null;
+  listedBy: string | null;
+};
+
+export type GarnishmentPaymentScreen = {
+  period: { year: number; month: number; status: PeriodStatus };
+  paymentDate: string | null;
+  payer: BankPayer | null;
+  rows: GarnishmentPayment[];
+};
+
+export type GarnishmentPaymentResult = {
+  fileName: string;
+  paymentDate: string;
+  payer: BankPayer;
+  rows: GarnishmentPayment[];
+  excluded: GarnishmentPayment[];
+  count: number;
+  total: string;
+};
+
+export const fetchGarnishmentPayments = (year: number, month: number) =>
+  apiFetch<GarnishmentPaymentScreen>(`/payroll/icra/payments?${q(year, month)}`);
+export const createGarnishmentPaymentList = (body: { year: number; month: number; ids: number[]; paymentDate: string }) =>
+  apiFetch<GarnishmentPaymentResult>("/payroll/icra/payments", post(body));
+
+// ---------------------------------------------------------------------------
+// Personel Parametreleri (DİA PER3000 / PER3001; backend: payroll-parameters.service.ts)
+// Sayılar metin: tutarlar "33030.00", yüzdeler "3" (yüzde 3), oranlar "0.00759"
+// ---------------------------------------------------------------------------
+
+export type ParameterValues = {
+  dailyWorkHours: string;
+  monthDays: string;
+  overtimeLimitHours: string;
+  hazardClass: string;
+  minimumWageH1: string;
+  minimumWageH2: string;
+  minimumWageUnder16: string;
+  stampTaxRate: string;
+  employerPaidSickDays: string;
+  sgkCeilingH1: string;
+  severanceCeilingH1: string;
+  holidayOvertimeFactor: string;
+  weekendOvertimeFactor: string;
+  nightOvertimeFactor: string;
+  overtime1Factor: string;
+  argeMinimumWageMultiple: string;
+  holidayOvertimeAddsToOvertime: boolean;
+  shortTermRateFromBranch: boolean;
+  sgkCeilingH2: string;
+  severanceCeilingH2: string;
+  besRate: string;
+  yearlyOvertimeLimitHours: string;
+  overtimeBy4691: boolean;
+  overtime2Factor: string;
+  weekendAddsToOvertime: boolean;
+  nightAddsToOvertime: boolean;
+  minimumWageExemptionByArgeDays: boolean;
+  treasuryDiscountRate: string;
+  treasuryDiscountRateManufacturing: string;
+};
+export type IncomeTaxRow = { label: string; from: string; to: string | null; rate: string };
+export const INSURANCE_GROUP_LABELS = {
+  SIGORTA_YOK: "Sigorta Yok",
+  SIGORTALI: "Sigortalı",
+  EMEKLI: "Emekli",
+  STAJYER_CIRAK: "Stajyer Veya Çırak",
+  YABANCI: "Yabancı",
+  DIGER: "Diğer",
+} as const;
+export type InsuranceGroup = keyof typeof INSURANCE_GROUP_LABELS;
+export type InsuranceRow = {
+  group: InsuranceGroup;
+  employeeUnemployment: string | null;
+  employerUnemployment: string | null;
+  shortTerm: string | null;
+  longTermEmployer: string | null;
+  longTermEmployee: string | null;
+  longTermState: string | null;
+  gssEmployer: string | null;
+  gssEmployee: string | null;
+  gssState: string | null;
+  stateIncentive: string | null;
+};
+export type NoticePeriod = { fromMonth: number; toMonth: number; days: number };
+export type AllowanceValues = {
+  agiSelf: string;
+  agiSpouse: string;
+  agiFirstTwoChildren: string;
+  agiThirdChild: string;
+  agiFourthChild: string;
+  disability1: string;
+  disability2: string;
+  disability3: string;
+  educationAllowanceCeiling: string;
+};
+export type SocialValues = {
+  mealSgkDaily: string;
+  mealGvDaily: string;
+  mealDvDaily: string;
+  childSgkMonthly: string;
+  childGvUnderSix: string;
+  childGvMonthly: string;
+  familySgkMonthly: string;
+  familyGvMonthly: string;
+  besGvPercent: string;
+  lifeInsuranceGvPercent: string;
+  healthInsuranceGvPercent: string;
+  employerHealthInsuranceGvPercent: string;
+};
+export type ParameterSetInput = {
+  year: number;
+  companyId: number | null;
+  workplaceId: number | null;
+  department: string | null;
+  description: string;
+  isActive: boolean;
+  values: ParameterValues;
+  incomeTax: IncomeTaxRow[];
+  insurance: InsuranceRow[];
+  notice: NoticePeriod[];
+  allowances: AllowanceValues;
+  social: SocialValues;
+};
+export type ParameterSet = ParameterSetInput & {
+  id: number;
+  company: string | null;
+  workplace: string | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+export type ParameterListData = {
+  rows: ParameterSet[];
+  companies: { id: number; name: string }[];
+  workplaces: { id: number; companyId: number | null; label: string }[];
+  departments: string[];
+};
+
+export const fetchParameterSets = (query: { companyId: string; status: "active" | "passive" | "all"; year?: number }) => {
+  const params = new URLSearchParams({ status: query.status });
+  if (query.companyId !== "all") params.set("companyId", query.companyId);
+  if (query.year) params.set("year", String(query.year));
+  return apiFetch<ParameterListData>(`/payroll/parametreler?${params}`);
+};
+export const fetchParameterSet = (id: number) => apiFetch<ParameterSet>(`/payroll/parametreler/${id}`);
+export const createParameterSet = (body: ParameterSetInput) => apiFetch<ParameterSet>("/payroll/parametreler", post(body));
+export const updateParameterSet = (id: number, body: ParameterSetInput) => apiFetch<ParameterSet>(`/payroll/parametreler/${id}`, put(body));
+export const deleteParameterSets = (ids: number[]) => apiFetch<{ deleted: number }>("/payroll/parametreler/delete", post({ ids }));
+
+// ---------------------------------------------------------------------------
+// Kıdem, İhbar Tazminatı Fişleri (DİA PER1030 / PER1031; backend: payroll-severance.service.ts)
+// ---------------------------------------------------------------------------
+
+export const MUHSGK_PERIODS = { EXIT: "Çıkış Tarihi", LEDGER: "Cari Fiş Tarihi", ACCOUNTING: "Muhasebeleştirme Tarihi" } as const;
+export type MuhsgkPeriod = keyof typeof MUHSGK_PERIODS;
+
+export const SEVERANCE_CURRENCIES = ["TL", "USD", "EUR", "GBP"] as const;
+export type SeveranceCurrency = (typeof SEVERANCE_CURRENCIES)[number];
+
+/** Hesap girdileri (tutarlar "36000.00" biçiminde) */
+export type SeveranceCalcInput = {
+  startDate: string;
+  endDate: string;
+  /** Döviz cinsinden aylık brüt (TL'de yerel) */
+  monthlyGross: string;
+  currency: SeveranceCurrency;
+  exchangeRate: string;
+  otherPayments: string;
+  cumulativeTaxBase: string;
+  unpaidLeaveDays: number;
+  extraDays: number;
+  includeNotice: boolean;
+  includeSeverance: boolean;
+};
+export type SeveranceInput = SeveranceCalcInput & {
+  userId: number;
+  ledgerDate: string | null;
+  accountingDate: string | null;
+  muhsgkPeriod: MuhsgkPeriod;
+  includeInMuhsgk: boolean;
+};
+export type SeverancePreview = {
+  summary: string;
+  localGross: string;
+  entitledSeverance: boolean;
+  entitledNoticeDays: number;
+  years: number;
+  months: number;
+  days: number;
+  totalDays: number;
+  severanceEligible: boolean;
+  ceiling: string;
+  dressedWage: string;
+  severanceBase: string;
+  severanceGross: string;
+  severanceStampTax: string;
+  severanceNet: string;
+  noticeWeeks: number;
+  noticeDays: number;
+  noticeGross: string;
+  noticeIncomeTax: string;
+  noticeStampTax: string;
+  noticeNet: string;
+  totalNet: string;
+};
+export type SeveranceDefaults = {
+  person: PayrollPerson;
+  department: string | null;
+  exitCode: string | null;
+  rights: { severance: boolean; notice: boolean } | null;
+  startDate: string | null;
+  endDate: string;
+  monthlyGross: string | null;
+  otherPayments: string;
+  otherPaymentTitles: string[];
+  cumulativeTaxBase: string;
+  unpaidLeaveDays: number;
+  /** Kişinin daha önce açılmış kıdem-ihbar fişleri */
+  existing: { id: number; endDate: string; totalNet: string }[];
+};
+export type Severance = Omit<SeveranceInput, "userId"> & {
+  id: number;
+  person: PayrollPerson;
+  department: string | null;
+  localGross: string;
+  workplace?: string | null;
+  years: number;
+  months: number;
+  days: number;
+  totalDays: number;
+  noticeDays: number;
+  severanceBase: string;
+  severanceGross: string;
+  severanceStampTax: string;
+  severanceNet: string;
+  noticeGross: string;
+  noticeIncomeTax: string;
+  noticeStampTax: string;
+  noticeNet: string;
+  totalNet: string;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+export type SeveranceSlip = Severance & {
+  employer: { title: string | null; sicil: string | null; taxNumber: string | null; taxOffice: string | null; address: string | null; branch: string | null };
+  tcNo: string | null;
+  sgkNumber: string | null;
+  department: string | null;
+  severanceInWords: string;
+  noticeInWords: string;
+};
+
+export const fetchSeverances = (year: number, companyId: string) =>
+  apiFetch<{ rows: Severance[]; companies: { id: number; name: string }[] }>(
+    `/payroll/kidem-ihbar?year=${year}${companyId === "all" ? "" : `&companyId=${companyId}`}`,
+  );
+export const fetchSeverance = (id: number) => apiFetch<Severance>(`/payroll/kidem-ihbar/${id}`);
+export const fetchSeveranceDefaults = (userId: number, endDate?: string) =>
+  apiFetch<SeveranceDefaults>(`/payroll/kidem-ihbar/bilgiler/${userId}${endDate ? `?endDate=${endDate}` : ""}`);
+export const previewSeverance = (body: SeveranceCalcInput & { userId?: number | null }) => apiFetch<SeverancePreview>("/payroll/kidem-ihbar/hesapla", post(body));
+export const createSeverance = (body: SeveranceInput) => apiFetch<Severance>("/payroll/kidem-ihbar", post(body));
+export const updateSeverance = (id: number, body: SeveranceInput) => apiFetch<Severance>(`/payroll/kidem-ihbar/${id}`, put(body));
+export const deleteSeverances = (ids: number[]) => apiFetch<{ deleted: number }>("/payroll/kidem-ihbar/delete", post({ ids }));
+/** Bordro çıktısı: TC kimlik no çözülür, erişim kayda geçer */
+export const fetchSeveranceSlip = (id: number) => apiFetch<SeveranceSlip>(`/payroll/kidem-ihbar/${id}/bordro`);
+
 export const fetchGarnishments = (status: "active" | "closed" | "all") =>
   apiFetch<{ garnishments: Garnishment[] }>(`/payroll/icra?status=${status}`).then((r) => r.garnishments);
 export const fetchGarnishment = (id: number) => apiFetch<Garnishment>(`/payroll/icra/${id}`);
@@ -950,7 +1367,8 @@ export const SGK_BELGE_TIPLERI: Record<SgkBelgeTipi, string> = { ASIL: "Asıl", 
 export type SgkInput = {
   year: number;
   month: number;
-  branch: string | null;
+  /** SGK işyeri; null = tüm işyerleri (yalnız önizleme) */
+  workplaceId: number | null;
   belgeTipi: SgkBelgeTipi;
   sigortaGrubu: string;
   belgeTuru: string;
@@ -994,6 +1412,8 @@ export type SgkLine = {
   sicilNo: string;
   firstName: string;
   lastName: string;
+  /** İlk soyadı (Kişi Kartı'ndaki kızlık soyadı) */
+  firstSurname: string | null;
   tcNo: string | null;
   days: number;
   pek: string;
@@ -1012,30 +1432,129 @@ export type SgkLine = {
 
 export type SgkGroup = { belgeTuru: string; kanunNo: string; totals: SgkTotals; lines: SgkLine[] };
 
+/** SGK işyeri (DİA'da şube kartındaki SGK bilgileri): sicil 21 + kontrol 2 + aracı 3 hane */
+export type SgkWorkplace = {
+  id: number;
+  companyId: number | null;
+  company: string | null;
+  name: string;
+  sicilNo: string;
+  kontrolNo: string;
+  araciNo: string;
+  fullSicil: string;
+  unvan: string;
+  adres: string;
+  vergiNo: string | null;
+  isActive: boolean;
+  cardCount: number;
+  documentCount: number;
+};
+
+export type SgkWorkplaceInput = Pick<SgkWorkplace, "companyId" | "name" | "sicilNo" | "kontrolNo" | "araciNo" | "unvan" | "adres" | "vergiNo" | "isActive">;
+
+/** Belgenin başındaki işyeri bilgileri */
+export type SgkWorkplaceHeader = {
+  id: number;
+  label: string;
+  company: string | null;
+  name: string;
+  sicilNo: string;
+  kontrolNo: string;
+  araciNo: string;
+  fullSicil: string;
+  unvan: string;
+  adres: string;
+  vergiNo: string | null;
+  isActive: boolean;
+};
+
+export const workplaceLabel = (w: { company: string | null; name: string }) => (w.company ? `${w.company} · ${w.name}` : w.name);
+
 export type SgkScreen = {
   periodStatus: PeriodStatus | null;
   slipCount: number;
-  branches: string[];
+  workplaces: SgkWorkplace[];
+  companies: { id: number; name: string }[];
   belgeTurleri: SgkOption[];
   /** name kodla birlikte gösterilir */
   kanunlar: SgkOption[];
   sigortaGruplari: Record<string, string>;
   documents: {
     id: number;
-    branch: string | null;
+    workplaceId: number | null;
+    workplace: string | null;
     documentType: SgkBelgeTipi;
     belgeTuru: string;
     kanunNo: string;
     totals: SgkTotals;
+    status: SgkDocumentStatus;
+    submittedAt: string | null;
+    accrualDate: string | null;
+    statusNote: string | null;
+    statusBy: string | null;
+    statusAt: string | null;
     createdAt: string;
     createdBy: string | null;
   }[];
 };
 
+export type SgkDocumentStatus = "SAVED" | "SUBMITTED" | "ACCRUED";
+export const SGK_DOCUMENT_STATUSES: Record<SgkDocumentStatus, string> = {
+  SAVED: "Dosyaya kaydedildi",
+  SUBMITTED: "SGK'ya verildi",
+  ACCRUED: "Tahakkuk etti",
+};
+export type SgkDocumentStatusInput = { status: SgkDocumentStatus; submittedAt: string | null; accrualDate: string | null; note: string | null };
+export const setSgkDocumentStatus = (id: number, body: SgkDocumentStatusInput) =>
+  apiFetch<{ updated: number }>(`/payroll/e-bildirge/belgeler/${id}/durum`, put(body));
+export const deleteSgkDocument = (id: number) => apiFetch<{ deleted: number }>(`/payroll/e-bildirge/belgeler/${id}`, { method: "DELETE" });
+
 export const fetchSgkScreen = (year: number, month: number) => apiFetch<SgkScreen>(`/payroll/e-bildirge?${q(year, month)}`);
-export const previewSgk = (body: SgkInput) => apiFetch<{ groups: SgkGroup[] }>("/payroll/e-bildirge/preview", post(body));
+export type SgkPreview = {
+  workplace: SgkWorkplaceHeader | null;
+  /** SGK işyeri bulunamayan kişiler (hiçbir belgeye girmez) */
+  unassigned: string[];
+  issues: {
+    /** Eksik günü var, nedeni seçilmemiş: belge kaydedilmez */
+    missingReason: string[];
+    /** Meslek kodu girilmemiş */
+    profession: string[];
+    /** Ay içinde çıkışı var, çıkış nedeni girilmemiş */
+    exitReason: string[];
+  };
+  groups: SgkGroup[];
+};
+export const previewSgk = (body: SgkInput) => apiFetch<SgkPreview>("/payroll/e-bildirge/preview", post(body));
 export const exportSgk = (body: SgkInput) =>
-  apiFetch<{ fileName: string; missingTc: string[]; groups: SgkGroup[] }>("/payroll/e-bildirge/export", post(body));
+  apiFetch<{ fileName: string; workplace: SgkWorkplaceHeader; missingTc: string[]; groups: SgkGroup[] }>("/payroll/e-bildirge/export", post(body));
+
+export const fetchSgkWorkplaces = () =>
+  apiFetch<{ workplaces: SgkWorkplace[]; companies: { id: number; name: string }[] }>("/payroll/sgk-isyerleri");
+export const createSgkWorkplace = (body: SgkWorkplaceInput) => apiFetch<SgkWorkplace>("/payroll/sgk-isyerleri", post(body));
+export const updateSgkWorkplace = (id: number, body: SgkWorkplaceInput) => apiFetch<SgkWorkplace>(`/payroll/sgk-isyerleri/${id}`, put(body));
+/** Personel SGK Bilgileri (E-Bildirge): boş alan varsayılan kurala bırakılır */
+export type SgkPerson = {
+  userId: number;
+  sicilNo: string;
+  firstName: string;
+  lastName: string;
+  isActive: boolean;
+  company: string | null;
+  /** Kişi Kartı'ndaki kızlık soyadı: belgede "İlk Soyadı" */
+  maidenName: string | null;
+  workplaceId: number | null;
+  belgeTuru: string | null;
+  kanunNo: string | null;
+  professionCode: string | null;
+  /** Boş alanlarda kullanılan değerler */
+  defaults: { workplaceId: number | null; belgeTuru: string; kanunNo: string };
+};
+export type SgkPersonInput = Pick<SgkPerson, "workplaceId" | "belgeTuru" | "kanunNo" | "professionCode">;
+export const fetchSgkPeople = () =>
+  apiFetch<{ people: SgkPerson[]; belgeTurleri: SgkOption[]; kanunlar: SgkOption[] }>("/payroll/sgk-personel");
+export const saveSgkPerson = (userId: number, body: SgkPersonInput) => apiFetch<{ saved: number }>(`/payroll/sgk-personel/${userId}`, put(body));
+
+export const deleteSgkWorkplace = (id: number) => apiFetch<{ deleted: number }>(`/payroll/sgk-isyerleri/${id}`, { method: "DELETE" });
 
 /* ------------------------------------------------------------------------ */
 /* Personel Rapor Sorgulama (DİA PER6000)                                     */
@@ -1058,15 +1577,30 @@ export const REPORT_STATUS_LABELS: Record<ReportStatus, string> = {
 export type SickReport = {
   id: number;
   person: PayrollPerson;
+  /** Kişinin SGK işyeri (şube); yalnız listede dolu, bulunamazsa boş */
+  workplace?: { id: number; companyId: number | null; label: string } | null;
   caseType: ReportCaseType;
   trackingNo: string | null;
   reportNo: string | null;
+  /** SGK Vizite'den geldiyse rapor kimliği */
+  medulaRaporId: string | null;
+  /** SGK'ya gönderilen son işlemin sonucu */
+  sgkResult: string | null;
+  sgkResultAt: string | null;
   facility: string | null;
   treatment: "AYAKTA" | "YATARAK";
   startDate: string;
   endDate: string;
   returnDate: string | null;
   days: number;
+  /** İşverenin SGK'ya bildirim vermesi gerekir mi (hastalıkta ≤ 2 gün: hayır) */
+  approvalRequired: boolean;
+  /** Bildirim için son gün: bitiş ayını izleyen ayın 26'sı (iş gününe kayar) */
+  deadline: string | null;
+  daysLeft: number | null;
+  /** Rapor bitti mi: onay ancak bitişten sonra verilir */
+  canApprove: boolean;
+  deadlineState: "NOT_REQUIRED" | "WAITING" | "OK" | "SOON" | "OVERDUE" | null;
   note: string | null;
   status: ReportStatus;
   didNotWork: boolean | null;
@@ -1075,9 +1609,13 @@ export type SickReport = {
   closedBy: string | null;
   closedAt: string | null;
   leaveId: number | null;
+  /** Rapor belgeleri (PDF / fotoğraf) */
+  files: SickReportFile[];
   createdBy: string | null;
   createdAt: string;
 };
+
+export type SickReportFile = { id: number; fileName: string; mimeType: string; size: number; createdAt: string };
 
 export type SickReportInput = {
   userId: number;
@@ -1098,8 +1636,14 @@ export type ReportSearch = {
   date?: string;
   trackingNo?: string;
   caseType: ReportCaseType | "ALL";
-  branch?: string;
+  /** Grup şirketi id'si; "0" = firmasız */
+  companyId?: string;
+  /** SGK işyeri id'si; "0" = işyeri bulunamayanlar */
+  workplaceId?: string;
 };
+
+/** Rapor Sorgulama'da Firma / Şube seçimi: SGK işyerleri */
+export type ReportWorkplace = { id: number; companyId: number | null; company: string | null; name: string; label: string };
 
 export type EmployerContact = {
   contactName: string | null;
@@ -1113,14 +1657,68 @@ export type EmployerContact = {
 export const fetchReports = (search: ReportSearch) => {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(search)) if (value) params.set(key, String(value));
-  return apiFetch<{ reports: SickReport[] }>(`/payroll/raporlar?${params}`).then((r) => r.reports);
+  return apiFetch<{ reports: SickReport[]; reminders: ReportReminders; workplaces: ReportWorkplace[] }>(`/payroll/raporlar?${params}`);
 };
+/** Süzgeçten bağımsız: son günü yaklaşan ve geçen onaylanmamış raporlar */
+export type ReportReminders = { soon: string[]; overdue: string[] };
+/** İzin Oluştur sonrası: puantajı yeniden hazırlanması gereken aylar (Rapor Sorgulama puantaja dokunmaz) */
+export type TimesheetRefresh = { year: number; month: number; result: "stale" | "manual" | "approved" | "closed" | "none" };
 export const createReport = (body: SickReportInput) => apiFetch<SickReport>("/payroll/raporlar", post(body));
 export const updateReport = (id: number, body: SickReportInput) => apiFetch<SickReport>(`/payroll/raporlar/${id}`, put(body));
 export const deleteReports = (ids: number[]) => apiFetch<{ deleted: number }>("/payroll/raporlar/delete", post({ ids }));
 export const approveReports = (ids: number[], didNotWork: boolean) =>
-  apiFetch<{ updated: number }>("/payroll/raporlar/approve", post({ ids, didNotWork }));
-export const closeReports = (ids: number[]) => apiFetch<{ updated: number }>("/payroll/raporlar/close", post({ ids }));
-export const createLeaveFromReport = (id: number) => apiFetch<{ leaveId: number }>(`/payroll/raporlar/${id}/leave`, post({}));
+  apiFetch<{ updated: number; sentToSgk: number; manualOnly: number; rejected: string[] }>("/payroll/raporlar/approve", post({ ids, didNotWork }));
+export const closeReports = (ids: number[]) => apiFetch<{ updated: number; rejected: string[] }>("/payroll/raporlar/close", post({ ids }));
+
+/** SGK Vizite bağlantısı: şifre saklanmaz, SGK oturumu 30 dakika */
+export type ViziteWorkplace = {
+  id: number;
+  label: string;
+  viziteIsyeriKodu: string | null;
+  connected: boolean;
+  minutesLeft: number | null;
+  kullaniciAdi: string | null;
+};
+export type ViziteFetchResult = { found: number; created: number; updated: number; missing: string[]; skipped: string[]; limitReached: boolean };
+export const fetchViziteStatus = () => apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite");
+export const connectVizite = (body: { workplaceId: number; kullaniciAdi: string; isyeriKodu: string; sifre: string }) =>
+  apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/baglan", post(body));
+export const disconnectVizite = (workplaceId: number) =>
+  apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/baglantiyi-kes", post({ workplaceId }));
+export const fetchFromVizite = (body: { workplaceId: number; mode: "DATE" | "TC"; date?: string; tcNo?: string }) =>
+  apiFetch<ViziteFetchResult>("/payroll/vizite/raporlar", post(body));
+export const fetchViziteContact = (workplaceId: number) =>
+  apiFetch<{ email: string | null; phone: string | null }>(`/payroll/vizite/iletisim?workplaceId=${workplaceId}`);
+export const saveViziteContact = (body: { workplaceId: number; email: string; phone: string }) =>
+  apiFetch<{ email: string | null; phone: string | null }>("/payroll/vizite/iletisim", put(body));
+export const createLeaveFromReport = (id: number) =>
+  apiFetch<{ leaveId: number; timesheets: TimesheetRefresh[] }>(`/payroll/raporlar/${id}/leave`, post({}));
 export const fetchEmployerContact = () => apiFetch<EmployerContact>("/payroll/isveren-iletisim");
 export const saveEmployerContact = (body: EmployerContact) => apiFetch<EmployerContact>("/payroll/isveren-iletisim", put(body));
+
+/** Rapor belgesi ekler (PDF, Word ya da görsel; en fazla 10 MB) */
+export const uploadReportFile = (reportId: number, file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  return apiFetch<SickReportFile>(`/payroll/raporlar/${reportId}/belgeler`, { method: "POST", body: form });
+};
+export const deleteReportFile = (reportId: number, fileId: number) =>
+  apiFetch<{ deleted: number }>(`/payroll/raporlar/${reportId}/belgeler/${fileId}`, { method: "DELETE" });
+
+/** Rapor belgesini giriş bilgisiyle indirir (her açılış kişinin hassas bilgi kaydına yazılır) */
+export async function fetchReportFileBlob(reportId: number, fileId: number): Promise<Blob> {
+  const token = getAccessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/payroll/raporlar/${reportId}/belgeler/${fileId}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  } catch {
+    throw new ApiError("Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.", 0, "NETWORK_ERROR");
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new ApiError(data?.message ?? "Belge açılamadı.", response.status, data?.code);
+  }
+  return response.blob();
+}

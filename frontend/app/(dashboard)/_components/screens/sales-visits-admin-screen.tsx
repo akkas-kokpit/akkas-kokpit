@@ -1227,22 +1227,22 @@ export function SalesVisitsAdminScreen() {
           <table className="w-full min-w-[860px] table-fixed border-collapse text-[13px]">
             <thead className="sticky top-0 z-10 bg-card">
               <tr className="text-left text-xs text-subtle">
-                <th scope="col" aria-sort={sortAria("date")} className="w-[104px] border-b border-border px-3 py-2 font-medium">
+                                <th scope="col" aria-sort={sortAria("date")} className="w-[11%] border-b border-border px-3 py-2 font-medium">
                   <SortButton label="Tarih" column="date" sort={sort} onSort={toggleSort} />
                 </th>
-                <th scope="col" aria-sort={sortAria("rep")} className="w-[130px] border-b border-border px-3 py-2 font-medium">
+                                <th scope="col" aria-sort={sortAria("rep")} className="w-[14%] border-b border-border px-3 py-2 font-medium">
                   <SortButton label="Satışçı" column="rep" sort={sort} onSort={toggleSort} />
                 </th>
-                <th scope="col" aria-sort={sortAria("firm")} className="border-b border-border px-3 py-2 font-medium">
+                                <th scope="col" aria-sort={sortAria("firm")} className="w-[27%] border-b border-border px-3 py-2 font-medium">
                   <SortButton label="Firma" column="firm" sort={sort} onSort={toggleSort} />
                 </th>
-                <th scope="col" className="w-[150px] border-b border-border px-3 py-2 font-medium">
+                                <th scope="col" className="w-[16%] border-b border-border px-3 py-2 font-medium">
                   Görüşülen
                 </th>
-                <th scope="col" className="w-[78px] border-b border-border px-3 py-2 font-medium">
+                               <th scope="col" className="w-[9%] border-b border-border px-3 py-2 font-medium">
                   Tür
                 </th>
-                <th scope="col" className="w-[230px] border-b border-border px-3 py-2 font-medium">
+                                  <th scope="col" className="w-[23%] border-b border-border px-3 py-2 font-medium">
                   Hizmetler
                 </th>
               </tr>

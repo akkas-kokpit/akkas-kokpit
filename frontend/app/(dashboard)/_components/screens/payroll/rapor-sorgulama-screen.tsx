@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarPlus, CheckCheck, ExternalLink, MailOpen, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { CalendarPlus, CheckCheck, ExternalLink, FileText, MailOpen, Paperclip, Pencil, PlugZap, Plus, Search, Trash2, Unplug, X } from "lucide-react";
 
-import { SidePanel } from "@/components/side-panel";
+import { PayrollSidePanel as SidePanel } from "./payroll-side-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -12,20 +12,34 @@ import {
   closeReports,
   createLeaveFromReport,
   createReport,
+  deleteReportFile,
   deleteReports,
   fetchEmployerContact,
+  fetchReportFileBlob,
   fetchReports,
+  connectVizite,
+  disconnectVizite,
+  fetchFromVizite,
+  fetchViziteContact,
+  fetchViziteStatus,
+  saveViziteContact,
   fetchWageCards,
   personName,
   REPORT_CASE_LABELS,
   REPORT_STATUS_LABELS,
   saveEmployerContact,
   updateReport,
+  uploadReportFile,
   type EmployerContact,
   type PayrollPerson,
   type ReportCaseType,
+  type ReportReminders,
   type ReportSearch,
+  type ReportWorkplace,
+  type ViziteWorkplace,
+  type TimesheetRefresh,
   type SickReport,
+  type SickReportFile,
   type SickReportInput,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
@@ -37,6 +51,40 @@ import { errorText, FormField, Notice, PayrollActionBar, PayrollHeader, selectCl
 
 const VIZITE_URL = "https://uyg.sgk.gov.tr/vizite/welcome.do";
 
+/** Son gün sütunu: SGK'ya bildirim için son gün ve durumu */
+function DeadlineCell({ report }: { report: SickReport }) {
+  if (!report.approvalRequired) return <span className="text-muted-foreground">Gerekmez</span>;
+  const date = trDate(report.deadline);
+  if (report.status !== "PENDING") return <span>{date}</span>;
+  const state = report.deadlineState;
+  return (
+    <span className="whitespace-nowrap">
+      {date}{" "}
+      {state === "OVERDUE" && <b className="text-rose-600 dark:text-rose-400">· geçti</b>}
+      {state === "SOON" && <b className="text-amber-700 dark:text-amber-300">· {report.daysLeft} gün</b>}
+      {state === "WAITING" && <span className="text-muted-foreground">· rapor sürüyor</span>}
+    </span>
+  );
+}
+
+const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+
+/** İzin Oluştur sonrası: puantajı yeniden hazırlanması gereken aylar (bu ekran puantaja dokunmaz) */
+function refreshText(results: TimesheetRefresh[]) {
+  const parts = results
+    .filter((r) => r.result !== "none")
+    .map((r) => {
+      const month = `${MONTHS[r.month - 1]} ${r.year}`;
+      if (r.result === "stale") return `${month} puantajını Personel Puantaj Listesi'nden yeniden hazırlayın`;
+      if (r.result === "closed") return `${month} dönemi kapalı; rapor günleri için dönemi açıp puantajı yeniden hazırlayın`;
+      if (r.result === "approved") return `${month} puantajı onaylı; onayı kaldırıp yeniden hazırlayın`;
+      return `${month} puantajı elle değiştirilmiş; rapor günlerini puantaj kartında düzeltin`;
+    });
+  return parts.length
+    ? `Rapor günlerinin prim gününden düşmesi için: ${parts.join(". ")}.`
+    : "Bu aylar için henüz puantaj yok; puantaj hazırlanınca rapor günleri prim gününden düşer.";
+}
+
 function today() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -46,14 +94,18 @@ const COLUMNS: GridColumn<SickReport>[] = [
   { key: "status", label: "Durum", value: (r) => REPORT_STATUS_LABELS[r.status] },
   { key: "sicil", label: "Sicil No", value: (r) => r.person.sicilNo },
   { key: "name", label: "Adı Soyadı", value: (r) => `${r.person.firstName} ${r.person.lastName}` },
-  { key: "branch", label: "Şube", value: (r) => r.person.branch ?? "MERKEZ" },
+  // Şube: kişinin SGK işyeri (E-Bildirge'deki "Kişiler" ile aynı), ekip değil
+  { key: "branch", label: "Şube", value: (r) => r.workplace?.label ?? "İşyeri yok" },
   { key: "case", label: "Vaka", value: (r) => REPORT_CASE_LABELS[r.caseType] },
   { key: "tracking", label: "Rapor Takip No", value: (r) => r.trackingNo ?? "" },
+  { key: "source", label: "Kaynak", value: (r) => (r.medulaRaporId ? "SGK" : "Elle") },
+  { key: "sgkResult", label: "SGK Sonucu", value: (r) => r.sgkResult ?? "", hidden: true },
   { key: "reportNo", label: "Rapor No", value: (r) => r.reportNo ?? "" },
   { key: "start", label: "Başlangıç", value: (r) => r.startDate, render: (r) => trDate(r.startDate) },
   { key: "end", label: "Bitiş", value: (r) => r.endDate, render: (r) => trDate(r.endDate) },
   { key: "return", label: "İşbaşı", value: (r) => r.returnDate, render: (r) => trDate(r.returnDate) },
   { key: "days", label: "Gün", align: "right", numeric: "int", value: (r) => r.days, total: "sum" },
+  { key: "deadline", label: "Bildirim Son Gün", value: (r) => r.deadline ?? "", render: (r) => <DeadlineCell report={r} /> },
   { key: "facility", label: "Tesis", value: (r) => r.facility ?? "" },
   { key: "treatment", label: "Ayakta/Yatarak", value: (r) => (r.treatment === "YATARAK" ? "Yatarak" : "Ayakta") },
   {
@@ -62,6 +114,7 @@ const COLUMNS: GridColumn<SickReport>[] = [
     value: (r) => (r.didNotWork === null ? "" : r.didNotWork ? "Çalışmadı" : "Çalıştı"),
   },
   { key: "leave", label: "İzin", value: (r) => (r.leaveId ? "Oluşturuldu" : "") },
+  { key: "files", label: "Belge", align: "right", numeric: "int", value: (r) => r.files.length, render: (r) => (r.files.length ? r.files.length : "") },
   { key: "approvedBy", label: "Onaylayan", value: (r) => r.approvedBy ?? "" },
   { key: "approvedAt", label: "Onay Tarihi", value: (r) => r.approvedAt, render: (r) => (r.approvedAt ? new Date(r.approvedAt).toLocaleDateString("tr-TR") : "") },
   { key: "note", label: "Açıklama", value: (r) => r.note ?? "", hidden: true },
@@ -71,13 +124,19 @@ const COLUMNS: GridColumn<SickReport>[] = [
 /** Personel Rapor Sorgulama (DİA PER6000) */
 export function RaporSorgulamaScreen() {
   const router = useRouter();
-  const [branch, setBranch] = useState("");
+  const [companyId, setCompanyId] = useState("");
+  const [workplaceId, setWorkplaceId] = useState("");
+  const [workplaces, setWorkplaces] = useState<ReportWorkplace[]>([]);
+  /** SGK Vizite oturumları (şifre saklanmaz; SGK oturumu 30 dakika) */
+  const [vizite, setVizite] = useState<ViziteWorkplace[]>([]);
+  const [viziteOpen, setViziteOpen] = useState(false);
   const [status, setStatus] = useState<ReportSearch["status"]>("PENDING");
   const [mode, setMode] = useState<ReportSearch["mode"]>("DATE");
   const [date, setDate] = useState(today());
   const [trackingNo, setTrackingNo] = useState("");
   const [caseType, setCaseType] = useState<ReportSearch["caseType"]>("HASTALIK");
   const [rows, setRows] = useState<SickReport[] | null>(null);
+  const [reminders, setReminders] = useState<ReportReminders>({ soon: [], overdue: [] });
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -87,9 +146,41 @@ export function RaporSorgulamaScreen() {
   const [contact, setContact] = useState<"view" | "edit" | null>(null);
   const [people, setPeople] = useState<PayrollPerson[]>([]);
 
-  const search = useCallback(async () => {
+  const loadVizite = useCallback(() => {
+    fetchViziteStatus().then((r) => setVizite(r.workplaces)).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    loadVizite();
+    // Kalan dakika ve süresi dolan bağlantı için
+    const timer = setInterval(loadVizite, 60_000);
+    return () => clearInterval(timer);
+  }, [loadVizite]);
+  const connected = vizite.filter((w) => w.connected);
+  // search her dakikalık durum yenilemesinde yeniden çalışmasın (seçim kaybolmasın)
+  const connectedRef = useRef(connected);
+  useEffect(() => {
+    connectedRef.current = connected;
+  });
+
+  const search = useCallback(async (withSgk = false) => {
     try {
-      setRows(await fetchReports({ status, mode, date: mode === "DATE" ? date : undefined, trackingNo: mode === "TRACKING" ? trackingNo : undefined, caseType, branch: branch || undefined }));
+      // Rapor Sorgula (SGK'ya bağlıyken, tarihe göre): önce SGK'daki raporlar alınır
+      const targets = withSgk && mode === "DATE" ? connectedRef.current.filter((w) => !workplaceId || String(w.id) === workplaceId) : [];
+      const notes: string[] = [];
+      for (const w of targets) {
+        const r = await fetchFromVizite({ workplaceId: w.id, mode: "DATE", date });
+        notes.push(
+          `${w.label}: SGK'da ${r.found} rapor, ${r.created} yeni, ${r.updated} güncellendi` +
+            (r.missing.length ? `; Kokpit'te TC'si bulunamayan: ${r.missing.join(", ")}` : "") +
+            (r.skipped.length ? `; alınamayan: ${r.skipped.join(", ")}` : "") +
+            (r.limitReached ? "; SGK en çok 100 rapor döndürür, okunanları kapatıp yeniden sorgulayın" : ""),
+        );
+      }
+      if (notes.length) setMessage(`${notes.join(". ")}.`);
+      const result = await fetchReports({ status, mode, date: mode === "DATE" ? date : undefined, trackingNo: mode === "TRACKING" ? trackingNo : undefined, caseType, companyId: companyId || undefined, workplaceId: workplaceId || undefined });
+      setRows(result.reports);
+      setWorkplaces(result.workplaces);
+      setReminders(result.reminders);
       setSelected(new Set());
       setError(null);
     } catch (err) {
@@ -97,7 +188,7 @@ export function RaporSorgulamaScreen() {
     }
     // Rapor Sorgula düğmesine basınca çalışır; tarih/takip no yazarken değil
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, caseType, branch, mode]);
+  }, [status, caseType, companyId, workplaceId, mode]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -108,9 +199,16 @@ export function RaporSorgulamaScreen() {
     fetchWageCards().then((cards) => setPeople(cards.map((card) => card.person))).catch(() => undefined);
   }, []);
 
-  const branches = useMemo(() => [...new Set(people.map((p) => p.branch ?? "MERKEZ"))].sort((a, b) => a.localeCompare(b, "tr")), [people]);
+  // Firma ve Şube seçenekleri SGK işyerlerinden (E-Bildirge ile aynı)
+  const companies = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const w of workplaces) map.set(String(w.companyId ?? 0), w.company ?? "Firmasız (GENEL)");
+    return [...map].sort((a, b) => a[1].localeCompare(b[1], "tr"));
+  }, [workplaces]);
+  const branchOptions = workplaces.filter((w) => !companyId || String(w.companyId ?? 0) === companyId);
   const chosen = (rows ?? []).filter((row) => selected.has(row.id));
   const single = chosen.length === 1 ? chosen[0] : null;
+  const running = chosen.filter((row) => !row.canApprove);
 
   async function run(action: () => Promise<string>) {
     setBusy(true);
@@ -134,27 +232,34 @@ export function RaporSorgulamaScreen() {
 
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-3">
         <FormField label="Firma">
-          <select className={cn(selectClass, "min-w-40")} disabled>
-            <option>GENEL</option>
+          <select
+            className={cn(selectClass, "min-w-40")}
+            value={companyId}
+            onChange={(e) => {
+              setCompanyId(e.target.value);
+              setWorkplaceId("");
+            }}
+          >
+            <option value="">Tüm firmalar</option>
+            {companies.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </FormField>
         <FormField label="Şube">
-          <select className={cn(selectClass, "min-w-40")} value={branch} onChange={(e) => setBranch(e.target.value)}>
+          <select className={cn(selectClass, "min-w-40")} value={workplaceId} onChange={(e) => setWorkplaceId(e.target.value)}>
             <option value="">Tüm şubeler</option>
-            {branches.map((name) => <option key={name} value={name}>{name}</option>)}
+            {branchOptions.map((w) => <option key={w.id} value={String(w.id)}>{companyId ? w.name : w.label}</option>)}
+            <option value="0">İşyeri bulunamayanlar</option>
           </select>
         </FormField>
-        <Button
-          variant="outline"
-          onClick={() => {
-            if (window.confirm("SGK Vizite uygulaması yeni sekmede açılacak. Giriş SGK işyeri kullanıcı adı ve şifrenizle sitede yapılır; Kokpit bu bilgileri tutmaz. Devam edilsin mi?")) {
-              window.open(VIZITE_URL, "_blank", "noopener,noreferrer");
-            }
-          }}
-        >
-          <ExternalLink aria-hidden />
+        <Button variant="outline" onClick={() => setViziteOpen(true)}>
+          <PlugZap aria-hidden />
           SGK Viz.Uyg.Bağlan
         </Button>
+        {connected.length > 0 && (
+          <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+            SGK bağlı: {connected.map((w) => `${w.label} (${w.minutesLeft} dk)`).join(", ")}
+          </span>
+        )}
         <div className="ml-auto flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setContact("view")}>İşveren İletişim Bilgilerini Görüntüle</Button>
           <Button variant="outline" onClick={() => setContact("edit")}>İşveren İletişim Bilgilerini Güncelle</Button>
@@ -174,7 +279,7 @@ export function RaporSorgulamaScreen() {
         className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-3"
         onSubmit={(e) => {
           e.preventDefault();
-          void search();
+          void search(true);
         }}
       >
         <FormField label="Rapor Arama">
@@ -205,10 +310,22 @@ export function RaporSorgulamaScreen() {
           Rapor Sorgula
         </Button>
         <p className="basis-full text-xs text-muted-foreground">
-          Tarihe göre: o gün istirahatli olanlar ve o gün girilen raporlar. Kokpit SGK&apos;ya bağlanmaz; raporları SGK Vizite&apos;den bakıp &quot;Rapor Ekle&quot; ile girin.
+          {connected.length > 0
+            ? "SGK'ya bağlısınız: Rapor Sorgula (tarihe göre) önce SGK'daki açık raporları getirir; Onayla ve Okundu/Kapat SGK'dan gelen raporlarda SGK'ya da gider."
+            : "Tarihe göre: o gün istirahatli olanlar ve o gün girilen raporlar. SGK'daki raporları getirmek için önce \"SGK Viz.Uyg.Bağlan\" ile bağlanın; bağlanmadan \"Rapor Ekle\" ile elle girilebilir."}
         </p>
       </form>
 
+      {reminders.overdue.length > 0 && (
+        <Notice tone="error">
+          SGK bildirim süresi geçmiş {reminders.overdue.length} rapor: {reminders.overdue.join(", ")}. Geç bildirimde de idari para cezası uygulanır; SGK Vizite&apos;de hemen onaylayın.
+        </Notice>
+      )}
+      {reminders.soon.length > 0 && (
+        <Notice tone="info">
+          Bildirim son günü 7 gün içinde olan {reminders.soon.length} rapor: {reminders.soon.join(", ")}.
+        </Notice>
+      )}
       {error && <Notice tone="error">{error}</Notice>}
       {message && <Notice tone="success">{message}</Notice>}
 
@@ -254,8 +371,8 @@ export function RaporSorgulamaScreen() {
           onClick={() =>
             single &&
             void run(async () => {
-              await createLeaveFromReport(single.id);
-              return `${personName(single.person)} için ${trDate(single.startDate)} – ${trDate(single.endDate)} İstirahat izni oluşturuldu. Puantajı yeniden hazırlayınca rapor günleri prim gününden düşer.`;
+              const result = await createLeaveFromReport(single.id);
+              return `${personName(single.person)} için ${trDate(single.startDate)} – ${trDate(single.endDate)} İstirahat izni oluşturuldu. ${refreshText(result.timesheets)}`;
             })
           }
         >
@@ -265,14 +382,20 @@ export function RaporSorgulamaScreen() {
         <Button
           variant="secondary"
           disabled={chosen.length === 0 || busy || chosen.every((row) => row.status === "CLOSED")}
-          onClick={() => void run(async () => `${(await closeReports(chosen.map((row) => row.id))).updated} rapor okundu olarak kapatıldı.`)}
+          onClick={() =>
+            void run(async () => {
+              const result = await closeReports(chosen.map((row) => row.id));
+              return `${result.updated} rapor okundu olarak kapatıldı.${result.rejected.length ? ` SGK'da kapatılamayanlar: ${result.rejected.join("; ")}.` : ""}`;
+            })
+          }
         >
           <MailOpen aria-hidden />
           Rapor Okundu/Kapat
         </Button>
         <Button
           variant="destructive"
-          disabled={chosen.length === 0 || busy || chosen.some((row) => row.status !== "PENDING")}
+          disabled={chosen.length === 0 || busy || chosen.some((row) => row.status !== "PENDING") || running.length > 0}
+          title={running.length > 0 ? "Bildirim rapor bittikten sonra verilir: seçilenlerden biri hâlâ sürüyor." : undefined}
           onClick={() => setApproving(true)}
         >
           <CheckCheck aria-hidden />
@@ -295,22 +418,38 @@ export function RaporSorgulamaScreen() {
             setMessage(text);
             void search();
           }}
+          onFilesChanged={() => void search()}
         />
       )}
       {approving && (
         <ApprovePanel
           count={chosen.length}
+          fromSgk={chosen.filter((row) => row.medulaRaporId).length}
           onClose={() => setApproving(false)}
           onApprove={(didNotWork) => {
             setApproving(false);
             void run(async () => {
               const result = await approveReports(chosen.map((row) => row.id), didNotWork);
-              return `${result.updated} rapor "${didNotWork ? "çalışmadı" : "çalıştı"}" bildirimiyle onaylandı. Aynı onayı SGK Vizite'de de verin.`;
+              const parts = [`${result.updated} rapor "${didNotWork ? "çalışmadı" : "çalıştı"}" bildirimiyle onaylandı`];
+              if (result.sentToSgk) parts.push(`${result.sentToSgk} tanesi SGK'ya gönderildi`);
+              if (result.manualOnly) parts.push(`elle girilen ${result.manualOnly} raporun onayını SGK Vizite'de de verin`);
+              if (result.rejected.length) parts.push(`SGK'nın kabul etmedikleri (Kokpit'te de onaylanmadı): ${result.rejected.join("; ")}`);
+              return `${parts.join(". ")}.`;
             });
           }}
         />
       )}
-      {contact && <ContactPanel editable={contact === "edit"} onClose={() => setContact(null)} />}
+      {contact && <ContactPanel editable={contact === "edit"} connected={connected} onClose={() => setContact(null)} />}
+      {viziteOpen && (
+        <ViziteConnectPanel
+          workplaces={vizite}
+          onChange={(next) => {
+            setVizite(next);
+            setMessage(null);
+          }}
+          onClose={() => setViziteOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -320,11 +459,13 @@ function ReportPanel({
   people,
   onClose,
   onSaved,
+  onFilesChanged,
 }: {
   report: SickReport | null;
   people: PayrollPerson[];
   onClose: () => void;
   onSaved: (message: string) => void;
+  onFilesChanged: () => void;
 }) {
   const readOnly = !!report && report.status !== "PENDING";
   const [form, setForm] = useState<SickReportInput>(() =>
@@ -368,7 +509,7 @@ function ReportPanel({
   }
 
   return (
-    <SidePanel label="İstirahat raporu" onClose={onClose} size="lg">
+    <SidePanel label="İstirahat raporu" onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4 p-5">
         <div>
           <h2 className="text-lg font-semibold">{report ? "İstirahat raporu" : "Rapor ekle"}</h2>
@@ -381,7 +522,7 @@ function ReportPanel({
               label="Personel"
               code={person?.sicilNo ?? ""}
               name={person ? personName(person) : ""}
-              items={people.filter((p) => p.isActive || p.id === form.userId).map((p) => ({ key: p.id, code: p.sicilNo, name: personName(p), hint: p.branch ?? "" }))}
+              items={people.filter((p) => p.isActive || p.id === form.userId).map((p) => ({ key: p.id, code: p.sicilNo, name: personName(p) }))}
               onPick={(key) => set({ userId: Number(key) })}
               disabled={readOnly}
             />
@@ -421,7 +562,12 @@ function ReportPanel({
             </FormField>
           </div>
         </fieldset>
-        {readOnly && <Notice tone="info">Onaylanmış ya da kapatılmış rapor değiştirilemez.</Notice>}
+        {report ? (
+          <ReportFiles reportId={report.id} initial={report.files} onChanged={onFilesChanged} />
+        ) : (
+          <p className="text-xs text-muted-foreground">Rapor belgesini (PDF ya da fotoğraf) rapor kaydedildikten sonra ekleyebilirsiniz.</p>
+        )}
+        {readOnly && <Notice tone="info">Onaylanmış ya da kapatılmış rapor değiştirilemez; belge eklenebilir.</Notice>}
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex gap-2">
           {!readOnly && <Button type="submit" disabled={busy}>Kaydet</Button>}
@@ -432,7 +578,96 @@ function ReportPanel({
   );
 }
 
-function ApprovePanel({ count, onClose, onApprove }: { count: number; onClose: () => void; onApprove: (didNotWork: boolean) => void }) {
+/** Rapor belgeleri: sağlık bilgisi, her açılış kişinin hassas bilgi kaydına yazılır */
+function ReportFiles({ reportId, initial, onChanged }: { reportId: number; initial: SickReportFile[]; onChanged: () => void }) {
+  const [files, setFiles] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function upload(list: FileList | null) {
+    if (!list?.length) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const added: SickReportFile[] = [];
+      for (const file of Array.from(list)) added.push(await uploadReportFile(reportId, file));
+      setFiles((current) => [...current, ...added]);
+      onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function open(file: SickReportFile) {
+    // Sekmeyi tıklamayla aç (açılır pencere engellenmesin), dosya gelince içine yükle
+    const tab = window.open("", "_blank");
+    try {
+      const url = URL.createObjectURL(await fetchReportFileBlob(reportId, file.id));
+      if (tab) tab.location.href = url;
+      else window.location.assign(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      tab?.close();
+      setError(errorText(err));
+    }
+  }
+
+  async function remove(file: SickReportFile) {
+    if (!window.confirm(`"${file.fileName}" silinsin mi?`)) return;
+    try {
+      await deleteReportFile(reportId, file.id);
+      setFiles((current) => current.filter((item) => item.id !== file.id));
+      onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Rapor belgesi</h3>
+        <label className={cn("inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-input px-2.5 py-1 text-sm hover:bg-muted", busy && "pointer-events-none opacity-60")}>
+          <Paperclip className="size-4" aria-hidden />
+          {busy ? "Yükleniyor…" : "Belge Ekle"}
+          <input
+            type="file"
+            className="sr-only"
+            multiple
+            accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx"
+            onChange={(e) => {
+              void upload(e.target.files);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </div>
+      {files.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Belge eklenmemiş. PDF, Word ya da fotoğraf; en fazla 10 MB.</p>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {files.map((file) => (
+            <li key={file.id} className="flex items-center gap-2 text-sm">
+              <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <button type="button" className="min-w-0 flex-1 truncate text-left underline-offset-2 hover:underline" onClick={() => void open(file)}>
+                {file.fileName}
+              </button>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{Math.max(1, Math.round(file.size / 1024))} KB</span>
+              <Button type="button" size="sm" variant="ghost" aria-label="Belgeyi sil" onClick={() => void remove(file)}>
+                <Trash2 aria-hidden />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+    </section>
+  );
+}
+
+function ApprovePanel({ count, fromSgk, onClose, onApprove }: { count: number; fromSgk: number; onClose: () => void; onApprove: (didNotWork: boolean) => void }) {
   const [didNotWork, setDidNotWork] = useState(true);
   return (
     <SidePanel label="Raporu onayla" onClose={onClose}>
@@ -451,7 +686,11 @@ function ApprovePanel({ count, onClose, onApprove }: { count: number; onClose: (
           <input type="radio" name="work" className="accent-teal-600" checked={!didNotWork} onChange={() => setDidNotWork(false)} />
           Sigortalı rapor süresinde çalışmıştır
         </label>
-        <Notice tone="info">Bu onay Kokpit&apos;te kaydedilir. SGK&apos;ya bildirim için aynı onayı SGK Vizite&apos;de de verin.</Notice>
+        <Notice tone="info">
+          {fromSgk > 0
+            ? `SGK'dan gelen ${fromSgk} rapor için bildirim SGK Vizite'ye gönderilir; SGK kabul etmezse Kokpit'te de onaylanmaz.${count > fromSgk ? ` Elle girilen ${count - fromSgk} raporun onayını SGK Vizite'de ayrıca verin.` : ""}`
+            : "Bu raporlar elle girildi: onay Kokpit'te kaydedilir, SGK'ya bildirim için aynı onayı SGK Vizite'de de verin."}
+        </Notice>
         <div className="flex gap-2">
           <Button onClick={() => onApprove(didNotWork)}>Onayla</Button>
           <Button variant="outline" onClick={onClose}>Vazgeç</Button>
@@ -461,10 +700,38 @@ function ApprovePanel({ count, onClose, onApprove }: { count: number; onClose: (
   );
 }
 
-function ContactPanel({ editable, onClose }: { editable: boolean; onClose: () => void }) {
+function ContactPanel({ editable, connected, onClose }: { editable: boolean; connected: ViziteWorkplace[]; onClose: () => void }) {
   const [form, setForm] = useState<EmployerContact | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // SGK'daki kayıt (bağlıyken): e-posta ve cep telefonu
+  const [sgkWorkplace, setSgkWorkplace] = useState(connected[0]?.id ?? null);
+  const [sgk, setSgk] = useState<{ email: string; phone: string } | null>(null);
+  const [sgkError, setSgkError] = useState<string | null>(null);
+  const [sgkSaved, setSgkSaved] = useState(false);
+
+  useEffect(() => {
+    if (sgkWorkplace === null) return;
+    fetchViziteContact(sgkWorkplace)
+      .then((r) => {
+        setSgk({ email: r.email ?? "", phone: r.phone ?? "" });
+        setSgkError(null);
+      })
+      .catch((err) => setSgkError(errorText(err)));
+  }, [sgkWorkplace]);
+
+  async function saveSgk() {
+    if (sgkWorkplace === null || !sgk) return;
+    setSgkError(null);
+    setSgkSaved(false);
+    try {
+      const r = await saveViziteContact({ workplaceId: sgkWorkplace, email: sgk.email, phone: sgk.phone });
+      setSgk({ email: r.email ?? "", phone: r.phone ?? "" });
+      setSgkSaved(true);
+    } catch (err) {
+      setSgkError(errorText(err));
+    }
+  }
 
   useEffect(() => {
     fetchEmployerContact().then(setForm).catch((err) => setError(errorText(err)));
@@ -508,13 +775,161 @@ function ContactPanel({ editable, onClose }: { editable: boolean; onClose: () =>
             {field("address", "Adres")}
           </>
         )}
-        <p className="text-xs text-muted-foreground">Kokpit&apos;te tutulur. SGK&apos;daki kayıt için aynı bilgileri SGK Vizite&apos;de güncelleyin.</p>
+        <p className="text-xs text-muted-foreground">Kokpit&apos;te tutulur.</p>
         {error && <Notice tone="error">{error}</Notice>}
         {saved && <Notice tone="success">Kaydedildi.</Notice>}
+
+        <div className="mt-2 flex flex-col gap-3 rounded-xl border border-border p-3">
+          <h3 className="text-sm font-semibold">SGK Vizite&apos;deki kayıt</h3>
+          {connected.length === 0 ? (
+            <p className="text-xs text-muted-foreground">SGK&apos;daki e-posta ve cep telefonunu görmek ya da güncellemek için önce &quot;SGK Viz.Uyg.Bağlan&quot; ile bağlanın.</p>
+          ) : (
+            <>
+              {connected.length > 1 && (
+                <FormField label="SGK işyeri">
+                  <select className={selectClass} value={sgkWorkplace ?? ""} onChange={(e) => setSgkWorkplace(Number(e.target.value))}>
+                    {connected.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
+                  </select>
+                </FormField>
+              )}
+              <FormField label="E-posta (SGK)">
+                <Input type="email" value={sgk?.email ?? ""} readOnly={!editable} onChange={(e) => setSgk((v) => (v ? { ...v, email: e.target.value } : v))} />
+              </FormField>
+              <FormField label="Cep telefonu (SGK)">
+                <Input type="tel" placeholder="05XXXXXXXXX" value={sgk?.phone ?? ""} readOnly={!editable} onChange={(e) => setSgk((v) => (v ? { ...v, phone: e.target.value } : v))} />
+              </FormField>
+              {sgkError && <Notice tone="error">{sgkError}</Notice>}
+              {sgkSaved && <Notice tone="success">SGK&apos;da güncellendi.</Notice>}
+              {editable && (
+                <div>
+                  <Button type="button" variant="outline" disabled={!sgk} onClick={() => void saveSgk()}>SGK&apos;ya kaydet</Button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
         <div className="flex gap-2">
           {editable && <Button type="submit">Kaydet</Button>}
           <Button type="button" variant="outline" onClick={onClose}>Kapat</Button>
         </div>
+      </form>
+    </SidePanel>
+  );
+}
+
+/**
+ * SGK Viz.Uyg.Bağlan: Vizite kullanıcı kodu, işyeri kodu ve web servis şifresi.
+ * Şifre Kokpit'te saklanmaz; SGK'nın verdiği 30 dakikalık oturum sunucuda tutulur.
+ */
+function ViziteConnectPanel({
+  workplaces,
+  onChange,
+  onClose,
+}: {
+  workplaces: ViziteWorkplace[];
+  onChange: (next: ViziteWorkplace[]) => void;
+  onClose: () => void;
+}) {
+  const [workplaceId, setWorkplaceId] = useState(workplaces.find((w) => !w.connected)?.id ?? workplaces[0]?.id ?? null);
+  const chosen = workplaces.find((w) => w.id === workplaceId) ?? null;
+  const [kullaniciAdi, setKullaniciAdi] = useState("");
+  const [isyeriKodu, setIsyeriKodu] = useState(chosen?.viziteIsyeriKodu ?? "");
+  const [sifre, setSifre] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (workplaceId === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await connectVizite({ workplaceId, kullaniciAdi, isyeriKodu, sifre });
+      setSifre("");
+      onChange(result.workplaces);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SidePanel label="SGK Vizite bağlantısı" onClose={onClose}>
+      <form onSubmit={submit} className="flex flex-col gap-4 p-5" autoComplete="off">
+        <div>
+          <h2 className="text-lg font-semibold">SGK Vizite bağlantısı</h2>
+          <p className="text-sm text-muted-foreground">
+            SGK&apos;nın Vizite web servisine bağlanır. Şifre Kokpit&apos;te saklanmaz; bağlantı SGK&apos;nın verdiği 30 dakika boyunca açık kalır, sonra yeniden sorulur.
+          </p>
+        </div>
+
+        {workplaces.length === 0 ? (
+          <Notice tone="error">Tanımlı SGK işyeri yok. Önce E-Bildirge Hazırlama &gt; İşyerleri&apos;nden işyeri ekleyin.</Notice>
+        ) : (
+          <>
+            <FormField label="SGK işyeri">
+              <select
+                className={selectClass}
+                value={workplaceId ?? ""}
+                onChange={(e) => {
+                  const id = Number(e.target.value);
+                  setWorkplaceId(id);
+                  setIsyeriKodu(workplaces.find((w) => w.id === id)?.viziteIsyeriKodu ?? "");
+                }}
+              >
+                {workplaces.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.label}
+                    {w.connected ? ` · bağlı (${w.minutesLeft} dk)` : ""}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Kullanıcı kodu (TC kimlik no)">
+              <Input inputMode="numeric" maxLength={11} value={kullaniciAdi} onChange={(e) => setKullaniciAdi(e.target.value.replace(/\D/g, ""))} required />
+            </FormField>
+            <FormField label="İşyeri kodu">
+              <Input inputMode="numeric" maxLength={4} value={isyeriKodu} onChange={(e) => setIsyeriKodu(e.target.value.replace(/\D/g, ""))} required />
+            </FormField>
+            <FormField label="Web servis şifresi">
+              <Input type="password" autoComplete="new-password" value={sifre} onChange={(e) => setSifre(e.target.value)} required />
+            </FormField>
+            <p className="text-xs text-muted-foreground">
+              Bilgiler e-Bildirge / Vizite&apos;ye giriş bilgileridir; web servis şifresi SGK&apos;dan ayrıca alınır.
+            </p>
+            {error && <Notice tone="error">{error}</Notice>}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={busy || workplaceId === null}>
+                <PlugZap aria-hidden />
+                {chosen?.connected ? "Yeniden bağlan" : "Bağlan"}
+              </Button>
+              {chosen?.connected && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    if (workplaceId !== null) void disconnectVizite(workplaceId).then((r) => onChange(r.workplaces));
+                  }}
+                >
+                  <Unplug aria-hidden />
+                  Bağlantıyı kes
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  if (window.confirm("SGK Vizite sitesi yeni sekmede açılacak. Devam edilsin mi?")) window.open(VIZITE_URL, "_blank", "noopener,noreferrer");
+                }}
+              >
+                <ExternalLink aria-hidden />
+                Vizite sitesini aç
+              </Button>
+              <Button type="button" variant="outline" onClick={onClose}>Kapat</Button>
+            </div>
+          </>
+        )}
       </form>
     </SidePanel>
   );

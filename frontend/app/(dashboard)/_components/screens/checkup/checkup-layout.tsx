@@ -27,26 +27,30 @@ import { REPORT_STATUS } from "./checkup-report-panel";
 
 export function CheckupHeader({
   title,
+  subtitle = "Firma Bilgi Formu",
   completion,
   onBack,
 }: {
   title: string;
+  subtitle?: string;
   completion: Completion;
-  onBack: () => void;
+  onBack?: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="flex flex-col gap-1.5">
-        <button
-          type="button"
-          onClick={onBack}
-          className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          Firma listesi
-        </button>
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+            Firma listesi
+          </button>
+        )}
         <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">{title}</h1>
-        <p className="text-sm text-muted-foreground">Firma Bilgi Formu</p>
+        <p className="text-sm text-muted-foreground">{subtitle}</p>
       </div>
 
       <div className="flex w-full flex-col gap-2 sm:max-w-[320px]">
@@ -592,13 +596,13 @@ export function CheckupFooter({
   sectionsMenu?: ReactNode;
   onDelete: () => void;
   onDownloadPdf: () => void;
-  onBack: () => void;
+  onBack?: () => void;
 }) {
   return (
     <div
       data-checkup-footer
-      className="sticky bottom-0 z-30 -mx-1 flex items-center gap-2 border-t border-border bg-background/95 px-1 py-3 backdrop-blur sm:gap-3 sm:py-4"
-    >
+      className="sticky bottom-0 z-30 -mx-1 mt-auto bg-gradient-to-t from-background from-60% to-transparent px-1 pt-4 md:-bottom-10 md:-mb-10 md:pb-3 lg:-bottom-[50px] lg:-mb-[50px]"
+    ><div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card px-4 py-2.5 shadow-lg sm:gap-3">
       {sectionsMenu}
 
       {showDelete && (
@@ -622,7 +626,7 @@ export function CheckupFooter({
       <div
         role="status"
         aria-live="polite"
-        className="hidden min-w-0 flex-1 items-center justify-end gap-2 text-sm sm:flex"
+        className="hidden items-center gap-2 whitespace-nowrap text-sm sm:flex"
       >
         {isSaving ? (
           <span className="text-muted-foreground">Kaydediliyor...</span>
@@ -657,18 +661,20 @@ export function CheckupFooter({
         </span>
       </Button>
       {/* Telefonda kısa "Liste", bilgisayarda "Listeye dön" */}
-      <Button
-        type="button"
-        variant="outline"
-        onClick={onBack}
-        aria-label="Listeye dön"
-        title="Listeye dön"
-        className="h-10 gap-2 px-3"
-      >
-        <ArrowLeft className="size-4 sm:hidden" aria-hidden />
-        <span className="sm:hidden">Liste</span>
-        <span className="hidden sm:inline">Listeye dön</span>
-      </Button>
+      {onBack && (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onBack}
+          aria-label="Listeye dön"
+          title="Listeye dön"
+          className="h-10 gap-2 px-3"
+        >
+          <ArrowLeft className="size-4 sm:hidden" aria-hidden />
+          <span className="sm:hidden">Liste</span>
+          <span className="hidden sm:inline">Listeye dön</span>
+        </Button>
+      )}
       <Button
         type="submit"
         disabled={isSaving}
@@ -682,6 +688,7 @@ export function CheckupFooter({
         )}
         {isSaving ? "Kaydediliyor..." : "Kaydet"}
       </Button>
+            </div>
     </div>
   );
 }

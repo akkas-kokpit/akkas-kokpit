@@ -180,19 +180,22 @@ export function TrainingsTab({
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <select
-            className={`${inputClass} w-48`}
-            value={typeId}
-            aria-label="Eğitim türü"
-            onChange={(e) => setTypeId(e.target.value)}
-          >
-            <option value="">Bütün eğitimler</option>
-            {trainingTypes.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+          {/* inputClass w-full içerdiği için genişlik sarmalayıcıdan verilir */}
+          <div className="w-56">
+            <select
+              className={inputClass}
+              value={typeId}
+              aria-label="Eğitim türü"
+              onChange={(e) => setTypeId(e.target.value)}
+            >
+              <option value="">Bütün eğitimler</option>
+              {trainingTypes.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
           {canManage && (
             <>
               <button type="button" className={buttonClass} onClick={() => setTypesOpen(true)}>

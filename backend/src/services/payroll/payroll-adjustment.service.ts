@@ -12,7 +12,9 @@
  * - Yardım, Net      → nete eklenir (vergisiz)
  * - Yardım, Brüt     → brüte eklenir
  * Tutar boş bırakılıp Ödeme Türü Gün/Saat ile birim girilirse tutar ücretten
- * bulunur: Gün = aylık brüt / 30 × birim, Saat = aylık brüt / 225 × birim.
+ * bulunur: Gün = aylık brüt / ay gün sayısı × birim, Saat = aylık brüt / (ay gün sayısı ×
+ * günlük çalışma saati) × birim. Gün sayısı ve saat, kişiye uyan Personel Parametreleri
+ * tanımından gelir (2026 GENEL: 30 gün, 7,5 saat → 225); hesap payroll.service.ts computeSlip.
  */
 
 import { prisma } from "../../config/env.js";

@@ -10,6 +10,7 @@ import type {
   ActivityItem,
   CancelledItem,
   DailyVehicleReport,
+  OwnTransportItem,
   ReportVehicle,
   UsageSegment,
   VehicleUsageRow,
@@ -205,6 +206,82 @@ function describeWithPassengers(
   return result || null;
 }
 
+type OwnTransportRecord = Awaited<
+  ReturnType<ReportRepository["findOwnTransportEntries"]>
+>[number];
+
+/** Kişinin o gün sürücü olduğu son şirket aracının plakası */
+function assignedPlateOn(
+  rows: VehicleUsageRow[],
+  userId: number,
+  date: string,
+): string | null {
+  const dayFrom = istanbulDayStart(date).getTime();
+  const dayTo = istanbulDayStart(addDays(date, 1)).getTime();
+  let latest: { plate: string; startedAt: string } | null = null;
+
+  for (const row of rows) {
+    for (const segment of row.segments) {
+      if (
+        segment.user.id === userId &&
+        Date.parse(segment.from) < dayTo &&
+        Date.parse(segment.to) > dayFrom &&
+        (!latest || segment.startedAt > latest.startedAt)
+      ) {
+        latest = { plate: row.vehicle.plate, startedAt: segment.startedAt };
+      }
+    }
+  }
+  return latest?.plate ?? null;
+}
+
+/**
+ * Şahsi araç / toplu taşıma kayıtlarını gün + kişi + ulaşım bazında toplar.
+ * Kişinin o gün şirket aracı var ama onunla hiç kayıt girmemişse araç
+ * "kullanılmadı" sayılır (Günlük görünüm ile aynı kural).
+ */
+function toOwnTransport(
+  records: OwnTransportRecord[],
+  rows: VehicleUsageRow[],
+  usedCompanyVehicle: (date: string, userId: number) => boolean,
+): OwnTransportItem[] {
+  const groups = new Map<
+    string,
+    { item: OwnTransportItem; entries: { description: string }[] }
+  >();
+
+  for (const record of records) {
+    if (record.transportMode === "COMPANY_VEHICLE") continue;
+    const date = record.entryDate.toISOString().slice(0, 10);
+    const plate =
+      record.transportMode === "PERSONAL_VEHICLE" ? record.personalPlate : null;
+    const key = [date, record.user.id, record.transportMode, plate].join("|");
+    const group = groups.get(key) ?? {
+      item: {
+        date,
+        user: record.user,
+        mode: record.transportMode,
+        plate,
+        description: null,
+        unusedPlate: usedCompanyVehicle(date, record.user.id)
+          ? null
+          : assignedPlateOn(rows, record.user.id, date),
+      },
+      entries: [],
+    };
+    group.entries.push(record);
+    groups.set(key, group);
+  }
+
+  return [...groups.values()]
+    .map(({ item, entries }) => ({ ...item, description: describeDay(entries) }))
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        fullName(a.user).localeCompare(fullName(b.user), "tr"),
+    );
+}
+
 function toCancelled(record: CancelledRecord): CancelledItem {
   return {
     assignmentId: record.id,
@@ -382,11 +459,16 @@ export class ReportService {
       entries,
       managerNotes,
       dayPassengerRows,
+      ownTransportRecords,
     ] = await Promise.all([
       this.collect(from, to, [date], now),
       this.reportRepository.findEntries(toDateOnly(date)),
       this.reportRepository.findManagerNotes(toDateOnly(date)),
       this.reportRepository.findDayPassengers(toDateOnly(date)),
+      this.reportRepository.findOwnTransportEntries(
+        toDateOnly(date),
+        toDateOnly(date),
+      ),
     ]);
     const dayPassengers = groupDayPassengers(dayPassengerRows);
 
@@ -446,6 +528,9 @@ export class ReportService {
       generatedAt: now.toISOString(),
       vehicles: rows,
       unusedVehicles: unused,
+      ownTransport: toOwnTransport(ownTransportRecords, rows, (_, userId) =>
+        entriesByUser.has(userId),
+      ),
       cancellations,
       activity,
       totals: {
@@ -618,6 +703,7 @@ export class ReportService {
       entriesByDay,
       managerNotesByDay,
       dayPassengersByDay,
+      ownTransportRecords,
     ] = await Promise.all([
       this.collect(from, to, days, now),
       Promise.all(
@@ -630,6 +716,10 @@ export class ReportService {
         days.map((day) =>
           this.reportRepository.findDayPassengers(toDateOnly(day)),
         ),
+      ),
+      this.reportRepository.findOwnTransportEntries(
+        toDateOnly(start),
+        toDateOnly(addDays(start, 6)),
       ),
     ]);
 
@@ -783,6 +873,9 @@ export class ReportService {
         (a, b) =>
           b.poolMinutes - a.poolMinutes ||
           fullName(a.user).localeCompare(fullName(b.user), "tr"),
+      ),
+      ownTransport: toOwnTransport(ownTransportRecords, rows, (day, userId) =>
+        entriesByDayAndUser.get(day)?.has(userId) ?? false,
       ),
       cancellations,
       activity,

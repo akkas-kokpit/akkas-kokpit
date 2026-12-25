@@ -306,7 +306,7 @@ export function EmailPanel({
   const user = useSessionUser();
   const customer = document === "contract" ? offer.contract!.customerName : offer.customerName;
 
-  const [to, setTo] = useState(offer.salesVisit?.email ?? "");
+  const [to, setTo] = useState(offer.contactEmail ?? offer.salesVisit?.email ?? "");
   const [cc, setCc] = useState("");
   // Konu: önce firma adı, sonra belge türü (PDF'in dosya adıyla aynı sıra).
   // Teklif numarası müşteriye giden metinlerde yazmaz; PDF'te var.
@@ -630,7 +630,7 @@ export function WhatsappPanel({
   const user = useSessionUser();
   const shareFiles = canShareFiles();
 
-  const [phone, setPhone] = useState(offer.salesVisit?.phone ?? "");
+  const [phone, setPhone] = useState(offer.contactPhone ?? offer.salesVisit?.phone ?? "");
   const [message, setMessage] = useState(() =>
     whatsappMessage(offer, document, `${user.firstName} ${user.lastName}`.trim()),
   );

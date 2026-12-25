@@ -9,13 +9,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { formatTL, money, round2, toFixed2 } from "../src/services/payroll/money.js";
+import { formatTL, money, round2, toFixed2, ZERO } from "../src/services/payroll/money.js";
 import {
   calculateMonthlyPayroll,
   calculateSeverance,
   solveGrossForNet,
   type MonthlyPayrollInput,
 } from "../src/services/payroll/payroll-engine.js";
+import { setParameterSets } from "../src/constants/payroll-params.js";
+import { GENEL_2026 } from "./fixtures/payroll-parameters-2026.js";
+
+// Rakamlar kodda değil, Personel Parametreleri'nde: testte 2026 GENEL tanımı yüklenir
+setParameterSets([GENEL_2026]);
 
 const january = (gross: string, besEnrolled: boolean): MonthlyPayrollInput => ({
   year: 2026,
@@ -167,4 +172,58 @@ test("Kıdem: tavan ve bir yıldan kısa hizmet", () => {
   assert.equal(short.severanceEligible, false);
   assert.equal(tl(short.severanceGross), "0.00");
   assert.equal(short.noticeWeeks, 4);
+});
+
+test("Emekli çalışan (SGDP) · 50.000 brüt", () => {
+  // SGDP: işçi %7,5, işveren %22,5 + kısa vadeli %2,25; işsizlik ve Hazine indirimi yok
+  const r = calculateMonthlyPayroll({ ...january("50000.00", false), treasuryDiscount: "standard", sgdp: true });
+  assert.equal(tl(r.employeeSgk), "3750.00");
+  assert.equal(tl(r.employeeUnemployment), "0.00");
+  assert.equal(tl(r.incomeTaxBase), "46250.00");
+  assert.equal(tl(r.minimumWageIncomeTaxExemption), "4211.33");
+  assert.equal(tl(r.stampTaxPayable), "128.80");
+  assert.equal(tl(r.employerSgk), "12375.00");
+  assert.equal(tl(r.employerUnemployment), "0.00");
+  assert.equal(tl(r.treasuryDiscount), "0.00");
+  assert.equal(tl(r.employerCost), "62375.00");
+  // Net, yuvarlanmamış vergilerden bulunur: yuvarlanmış kalemlerle en fazla 1 kuruş fark
+  const diff = r.netPay - (r.grossEarnings - r.employeeSgk - r.incomeTaxPayable - r.stampTaxPayable);
+  assert.ok(diff <= money("0.01") && diff >= -money("0.01"));
+
+  // Aynı brüt, normal sigortalı: %14 + %1 kesilir, Hazine indirimi düşer
+  const normal = calculateMonthlyPayroll({ ...january("50000.00", false), treasuryDiscount: "standard" });
+  assert.equal(tl(normal.employeeSgk), "7000.00");
+  assert.equal(tl(normal.employeeUnemployment), "500.00");
+  assert.equal(tl(normal.treasuryDiscount), "1000.00");
+  assert.ok(r.netPay > normal.netPay);
+});
+
+test("çırak / stajyer (3308): SGK yok, asgari ücrete kadar vergi yok, net = brüt", () => {
+  const r = calculateMonthlyPayroll({
+    year: 2026, month: 3, grossEarnings: money("8422.65"), cumulativeTaxBaseBefore: ZERO,
+    besEnrolled: true, trainee: true,
+  });
+  for (const key of ["sgkBase", "employeeSgk", "employeeUnemployment", "incomeTaxPayable", "stampTaxPayable",
+    "besDeduction", "employerSgk", "employerUnemployment", "treasuryDiscount"] as const) {
+    assert.equal(r[key], ZERO, key);
+  }
+  assert.equal(r.netPay, money("8422.65"));
+  assert.equal(r.employerCost, money("8422.65"));
+});
+
+test("çırak / stajyer: brüt asgari ücreti aşarsa vergi normal hesaplanır", () => {
+  const r = calculateMonthlyPayroll({
+    year: 2026, month: 1, grossEarnings: money("40000"), cumulativeTaxBaseBefore: ZERO,
+    besEnrolled: false, trainee: true,
+  });
+  assert.equal(r.employeeSgk, ZERO);
+  assert.ok(r.incomeTaxPayable > ZERO);
+  assert.ok(r.stampTaxPayable > ZERO);
+});
+
+test("çırak / stajyer: netten brüte, asgari ücretin altında brüt = net", () => {
+  const r = solveGrossForNet(money("8422.65"), {
+    year: 2026, month: 1, cumulativeTaxBaseBefore: ZERO, besEnrolled: false, trainee: true,
+  });
+  assert.equal(r.grossEarnings, money("8422.65"));
 });
