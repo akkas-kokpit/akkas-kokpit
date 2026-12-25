@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import {
+  findHolyDay,
   getSeasonDay,
   isNewYear,
   isWinterDay,
@@ -11,6 +12,12 @@ import {
 /** Türkiye'de bugün; sunucuda ve ilk çizimde null. Gece yarısı kendiliğinden değişir. */
 export function useSeasonDay(): string | null {
   return useSyncExternalStore(subscribeSeason, getSeasonDay, () => null);
+}
+
+/** Kandil, Ramazan'ın ilk günü ve bayramlarda o günün bilgisi; diğer günlerde null */
+export function useHolyDay() {
+  const day = useSeasonDay();
+  return day ? findHolyDay(day) : null;
 }
 
 export function useWinter() {

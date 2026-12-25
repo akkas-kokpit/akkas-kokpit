@@ -8,6 +8,7 @@ import {
   requestAndSubscribe,
   sendTestPush,
   type PushDiagnostics,
+  type TestPushType,
 } from "@/lib/push";
 
 /**
@@ -38,7 +39,7 @@ export default function PushStatusPage() {
     refresh();
   }
 
-  async function handleTest(type: "daily-report" | "daily-entry") {
+  async function handleTest(type: TestPushType) {
     setBusy(true);
     try {
       const result = await sendTestPush(type);
@@ -115,6 +116,22 @@ export default function PushStatusPage() {
           disabled={busy}
         >
           Deneme: rapor hatırlatması
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void handleTest("greeting")}
+          disabled={busy}
+        >
+          Deneme: yılbaşı kutlaması
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void handleTest("greeting-mirac")}
+          disabled={busy}
+        >
+          Deneme: Miraç Kandili kutlaması
         </Button>
         <Button type="button" variant="ghost" onClick={refresh} disabled={busy}>
           Durumu yenile

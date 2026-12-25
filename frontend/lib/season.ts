@@ -16,6 +16,8 @@ export type Greeting = {
   to: string;
   title: (fullName: string) => string;
   text: string;
+  /** Mübarek günlerde minareler arasında yazan ışıklı yazı (büyük harf, kısa) */
+  mahya?: string;
 };
 
 /** Karın ve ışıkların göründüğü günler (dahil) */
@@ -38,6 +40,7 @@ const GREETINGS: Greeting[] = [
     to: "2027-01-04",
     title: () => "Miraç Kandiliniz mübarek olsun",
     text: KANDIL_TEXT,
+    mahya: "MİRAÇ KANDİLİ",
   },
   {
     id: "yeni-yil-2027",
@@ -54,6 +57,7 @@ const GREETINGS: Greeting[] = [
     to: "2027-01-22",
     title: () => "Berat Kandiliniz mübarek olsun",
     text: KANDIL_TEXT,
+    mahya: "BERAT KANDİLİ",
   },
   {
     id: "ramazan-2027",
@@ -62,6 +66,7 @@ const GREETINGS: Greeting[] = [
     to: "2027-02-08",
     title: () => "Hayırlı Ramazanlar",
     text: "Ramazan ayının sağlık, huzur ve bereket getirmesini dileriz.",
+    mahya: "HOŞ GELDİN RAMAZAN",
   },
   {
     id: "kadir-2027",
@@ -70,6 +75,7 @@ const GREETINGS: Greeting[] = [
     to: "2027-03-05",
     title: () => "Kadir Geceniz mübarek olsun",
     text: KANDIL_TEXT,
+    mahya: "KADİR GECESİ",
   },
   {
     id: "ramazan-bayrami-2027",
@@ -78,6 +84,7 @@ const GREETINGS: Greeting[] = [
     to: "2027-03-11",
     title: () => "Ramazan Bayramınız mübarek olsun",
     text: BAYRAM_TEXT,
+    mahya: "İYİ BAYRAMLAR",
   },
   {
     // Arefe cumartesi olduğu için kart cuma gününden başlar
@@ -87,6 +94,7 @@ const GREETINGS: Greeting[] = [
     to: "2027-05-19",
     title: () => "Kurban Bayramınız mübarek olsun",
     text: BAYRAM_TEXT,
+    mahya: "İYİ BAYRAMLAR",
   },
   {
     id: "mevlid-2027",
@@ -95,6 +103,7 @@ const GREETINGS: Greeting[] = [
     to: "2027-08-13",
     title: () => "Mevlid Kandiliniz mübarek olsun",
     text: KANDIL_TEXT,
+    mahya: "MEVLİD KANDİLİ",
   },
   {
     id: "regaip-2027",
@@ -103,6 +112,7 @@ const GREETINGS: Greeting[] = [
     to: "2027-12-02",
     title: () => "Regaip Kandiliniz mübarek olsun",
     text: KANDIL_TEXT,
+    mahya: "REGAİP KANDİLİ",
   },
   {
     id: "mirac-2027-12",
@@ -111,6 +121,7 @@ const GREETINGS: Greeting[] = [
     to: "2027-12-24",
     title: () => "Miraç Kandiliniz mübarek olsun",
     text: KANDIL_TEXT,
+    mahya: "MİRAÇ KANDİLİ",
   },
 ];
 
@@ -176,10 +187,19 @@ function writeGreeting(id: string, userId: number, value: string) {
   }
 }
 
-/** Bugün bu kişiye gösterilecek kart; yoksa null */
+const greetingOf = (day: string) =>
+  GREETINGS.find((item) => day >= item.from && day <= item.to) ?? null;
+
+/** Bugün kandil, Ramazan'ın ilk günü ya da bayramsa: giriş ekranı ve ana sayfa bandı değişir */
+export function findHolyDay(day: string): Greeting | null {
+  const greeting = greetingOf(day);
+  return greeting?.kind === "mubarek-gun" ? greeting : null;
+}
+
+/** Bugün bu kişiye gösterilecek kart; yoksa null. Mübarek günlerde dilek bandın içindedir. */
 export function findGreeting(day: string, userId: number): Greeting | null {
-  const greeting = GREETINGS.find((item) => day >= item.from && day <= item.to);
-  if (!greeting) return null;
+  const greeting = greetingOf(day);
+  if (!greeting || greeting.kind === "mubarek-gun") return null;
   const seen = readGreeting(greeting.id, userId);
   return seen === null || seen === day ? greeting : null;
 }

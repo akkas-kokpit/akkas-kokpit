@@ -17,6 +17,7 @@ import {
   dailyEntryReminderPayload,
   todayPlateOf,
 } from "../services/daily-entry-reminders.js";
+import { sendGreetingTest } from "../services/greeting-push.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 
 /**
@@ -173,10 +174,11 @@ pushRouter.post(
  * - { type: "daily-report" } (varsayılan): akşam rapor hatırlatması
  * - { type: "daily-entry" }: sabah araç planı hatırlatması (bugün aracı yoksa
  *   plaka yerine "ARAÇ YOK" yazar)
+ * - { type: "greeting" }: yılbaşı kutlaması, { type: "greeting-mirac" }: Miraç Kandili
  */
 const testBody = z.object({
   body: z
-    .object({ type: z.enum(["daily-report", "daily-entry"]).optional() })
+    .object({ type: z.enum(["daily-report", "daily-entry", "greeting", "greeting-mirac"]).optional() })
     .optional()
     .default({}),
 });
@@ -189,6 +191,11 @@ pushRouter.post(
     try {
       const userId = userIdOf(req);
       const type = (req.body as { type?: string } | undefined)?.type;
+
+      if (type === "greeting" || type === "greeting-mirac") {
+        res.status(HTTP_STATUS.OK).json(await sendGreetingTest(userId, type));
+        return;
+      }
 
       if (type === "daily-entry") {
         const plate = (await todayPlateOf(userId)) ?? "ARAÇ YOK";
