@@ -7,14 +7,14 @@ import { fetchIsgExperts, type IsgExpert } from "@/lib/isg";
 import { cn } from "@/lib/utils";
 
 /**
- * İSG sayfaları (Firmalar, Ziyaret Takvimi, Plan Takibi) küçük ölçekte:
- * tarayıcıda %80 gibi, ilk bakışta daha çok bilgi sığsın. Sayfanın içinde
- * açılan paneller ve onay pencereleri tam boyutta kalır (ölçek geri alınır).
+ * İSG sayfaları (Firmalar, Ziyaret Takvimi, Plan Takibi) aynı küçük ölçekte:
+ * ilk bakışta daha çok bilgi sığsın. Sayfanın içinde açılan paneller ve onay
+ * pencereleri tam boyutta kalır (ölçek geri alınır).
  * Sayfanın dışında (document.body'de) açılan listenin konumu ISG_PAGE_ZOOM'a
  * göre hesaplanır; ikisi aynı olmalı.
  */
-export const ISG_PAGE_ZOOM = 0.82;
-export const ISG_ZOOM_CLASS = "[zoom:0.82] [&_dialog]:[zoom:1.2195]";
+export const ISG_PAGE_ZOOM = 0.68;
+export const ISG_ZOOM_CLASS = "[zoom:0.68] [&_dialog]:[zoom:1.4706]";
 
 export const ISG_INPUT_CLASS = "h-9 bg-background";
 export const ISG_SELECT_CLASS =

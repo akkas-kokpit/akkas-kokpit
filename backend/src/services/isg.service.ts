@@ -503,7 +503,7 @@ export class IsgService {
    * gelmiş atanmamış firmalarla karşılaştırır; benzerler için öneri açar.
    * Daha önce sorulan çift (cevaplanmış ya da bekleyen) yeniden açılmaz.
    */
-  private async suggestMatches(privateFirmIds?: number[]): Promise<number> {
+  async suggestMatches(privateFirmIds?: number[]): Promise<number> {
     const privates = await prisma.isgFirm.findMany({
       where: {
         isPrivate: true,

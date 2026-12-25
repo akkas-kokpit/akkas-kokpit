@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 
+import type { IsgImportService } from "../services/isg-import.service.js";
 import type { IsgPlanService } from "../services/isg-plan.service.js";
 import type { IsgActor, IsgService } from "../services/isg.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -34,6 +35,7 @@ export class IsgController {
   constructor(
     private readonly service: IsgService,
     private readonly plans: IsgPlanService,
+    private readonly importer: IsgImportService,
   ) {}
 
   experts = handle(async (req, res) => {
@@ -156,6 +158,24 @@ export class IsgController {
   copyPreviousMonth = handle(async (req, res) => {
     const result = await this.service.copyPreviousMonth(actorOf(req), req.body);
     res.status(HTTP_STATUS.OK).json(result);
+  });
+
+  importCalendar = handle(async (req, res) => {
+    const input = {
+      expertId: positiveInt(req.body.expertId),
+      month: String(req.body.month),
+      buffer: req.file!.buffer,
+    };
+    if (!req.body.choices) {
+      res.status(HTTP_STATUS.OK).json(await this.importer.preview(actorOf(req), input));
+      return;
+    }
+    const result = await this.importer.run(actorOf(req), { ...input, choices: req.body.choices });
+    res.status(HTTP_STATUS.CREATED).json(result);
+  });
+
+  undoImport = handle(async (req, res) => {
+    res.status(HTTP_STATUS.OK).json(await this.importer.undo(actorOf(req), req.body));
   });
 
   addCheckNote = handle(async (req, res) => {

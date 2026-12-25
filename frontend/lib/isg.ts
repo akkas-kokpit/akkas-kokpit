@@ -413,6 +413,114 @@ export function copyIsgPreviousMonth(input: {
   );
 }
 
+/* ---------- Excel'den yükle ---------- */
+
+/** Excel'deki bir firma adı için karar */
+export type IsgImportChoice =
+  | { key: string; action: "firm"; firmId: number }
+  | { key: string; action: "new"; name?: string }
+  /** Dosyadaki başka bir adın farklı yazımı */
+  | { key: string; action: "same"; as: string }
+  | { key: string; action: "skip" };
+
+export type IsgImportFirmOption = {
+  id: number;
+  displayName: string;
+  name: string;
+  expertName: string | null;
+  own: boolean;
+};
+
+export type IsgImportName = {
+  key: string;
+  /** Excel'de yazan ad */
+  name: string;
+  dates: string[];
+  /** MATCHED: kesin · CHECK: öneri seçili, bakılmalı · CHOOSE: seçim gerekiyor · NEW: listede yok */
+  state: "MATCHED" | "CHECK" | "CHOOSE" | "NEW";
+  /** Excel'deki renkli işaretler (hangi kontrol tablosunun rengi) */
+  marks: IsgCheckCategory[];
+  reason: string | null;
+  choice: IsgImportChoice | null;
+  options: IsgImportFirmOption[];
+  sameAs: { key: string; name: string }[];
+  canCreate: boolean;
+};
+
+export type IsgImportPreview = {
+  title: string;
+  month: string;
+  expertName: string;
+  /** Dosyanın başlığında seçili uzmanın adı geçmiyor */
+  otherExpert: boolean;
+  visits: number;
+  dayWorks: number;
+  checks: number;
+  /** Bu ay takvimde şimdiden olan kayıt sayısı */
+  existing: number;
+  names: IsgImportName[];
+  warnings: string[];
+};
+
+export type IsgImportUndo = {
+  entryIds: number[];
+  checkNoteIds: number[];
+  createdFirmIds: number[];
+  claimedFirmIds: number[];
+  noteDates: string[];
+};
+
+export type IsgImportResult = {
+  visits: number;
+  dayWorks: number;
+  existing: number;
+  skipped: number;
+  createdFirms: number;
+  checks: number;
+  undo: IsgImportUndo;
+};
+
+type IsgImportInput = { expertId?: number | null; month: string; file: File };
+
+function importForm({ expertId, month, file }: IsgImportInput) {
+  const body = new FormData();
+  body.append("month", month);
+  if (expertId) body.append("expertId", String(expertId));
+  body.append("file", file);
+  return body;
+}
+
+/** Hiçbir şey yazılmaz; hangi firmanın neyle eşleştiği döner */
+export function previewIsgImport(input: IsgImportInput) {
+  return apiFetch<IsgImportPreview>("/isg/calendar/import", {
+    method: "POST",
+    body: importForm(input),
+  });
+}
+
+export function runIsgImport(
+  input: IsgImportInput & { choices: IsgImportChoice[] },
+) {
+  const body = importForm(input);
+  body.append("choices", JSON.stringify(input.choices));
+  return apiFetch<IsgImportResult>("/isg/calendar/import", {
+    method: "POST",
+    body,
+  });
+}
+
+/** Son yüklemeyi geri alır (gidildi işaretlenen kayıtlar kalır) */
+export function undoIsgImport(input: {
+  expertId?: number | null;
+  month: string;
+  undo: IsgImportUndo;
+}) {
+  return apiFetch<{ deleted: number }>("/isg/calendar/import/undo", {
+    method: "POST",
+    body: JSON.stringify({ ...input, expertId: input.expertId ?? undefined }),
+  });
+}
+
 /** Yönetici: bir uzmanın gününü başka uzmana / güne taşır (kaynaktan silinir) */
 export function moveIsgDay(input: {
   fromExpertId: number;

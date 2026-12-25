@@ -204,3 +204,57 @@ export const updateIsgCheckNoteSchema = z.object({
     note: z.string().trim().max(300, "Açıklama en fazla 300 karakter olabilir.").nullable(),
   }),
 });
+
+/* ---------- Excel'den yükle ---------- */
+
+const importKey = z.string().min(1).max(200);
+
+/** Formdaki "choices" alanı (JSON): Excel'deki her ad için karar */
+const importChoices = z
+  .string()
+  .max(500_000)
+  .transform((value, context) => {
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      context.addIssue({ code: "custom", message: "Firma seçimleri okunamadı." });
+      return z.NEVER;
+    }
+  })
+  .pipe(
+    z
+      .array(
+        z.discriminatedUnion("action", [
+          z.object({ key: importKey, action: z.literal("firm"), firmId: id("Firma seçimi geçersiz.") }),
+          z.object({ key: importKey, action: z.literal("new"), name: firmName.optional() }),
+          z.object({ key: importKey, action: z.literal("same"), as: importKey }),
+          z.object({ key: importKey, action: z.literal("skip") }),
+        ]),
+      )
+      .max(1000),
+  );
+
+/** Dosya "file" alanında; choices yoksa yalnız önizleme döner */
+export const importIsgCalendarSchema = z.object({
+  body: z.object({
+    expertId: id("Uzman seçimi geçersiz.").optional(),
+    month,
+    choices: importChoices.optional(),
+  }),
+});
+
+const idList = z.array(id("Kayıt geçersiz.")).max(2000);
+
+export const undoIsgImportSchema = z.object({
+  body: z.object({
+    expertId: id("Uzman seçimi geçersiz.").optional(),
+    month,
+    undo: z.object({
+      entryIds: idList,
+      checkNoteIds: idList,
+      createdFirmIds: idList,
+      claimedFirmIds: idList,
+      noteDates: z.array(date).max(31),
+    }),
+  }),
+});
