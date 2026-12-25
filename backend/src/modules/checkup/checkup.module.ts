@@ -2,6 +2,7 @@ import { CheckupReportController } from "../../controllers/checkup-report.contro
 import { CheckupController } from "../../controllers/checkup.controller.js";
 import { CheckupReportRepository } from "../../repositories/checkup-report.repository.js";
 import { CheckupRepository } from "../../repositories/checkup.repository.js";
+import { CheckupLinkService } from "../../services/checkup-link.service.js";
 import { CheckupReportService } from "../../services/checkup-report.service.js";
 import { CheckupService } from "../../services/checkup.service.js";
 
@@ -16,6 +17,8 @@ const checkupReportService = new CheckupReportService(
   checkupReportRepository,
   checkupService,
 );
+
+export const checkupLinkService = new CheckupLinkService(checkupService);
 
 export const checkupController = new CheckupController(
   checkupService,

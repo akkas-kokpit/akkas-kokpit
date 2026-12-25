@@ -78,6 +78,33 @@ export class CheckupService {
     return serializeCheckup(row);
   }
 
+  /**
+   * Müşterinin girişsiz linkten gönderdiği form. Firma kaydına bağlanmaz.
+   * Aynı ünvan zaten varsa eski kayda dokunulmaz ve müşteriye söylenmez;
+   * form ayrı kayıt olur.
+   */
+  async createFromLink(
+    payload: CheckupInput,
+    linkOwnerId: number,
+    linkId: number,
+  ): Promise<number> {
+    const data = this.normalize(payload);
+    let companyName = data.companyName;
+    if (await this.checkupRepository.findByCompanyName(companyName)) {
+      const suffix = ` (müşteri formu #${linkId})`;
+      companyName = companyName.slice(0, 200 - suffix.length) + suffix;
+    }
+
+    const row = await this.checkupRepository.create({
+      ...this.toDbFields(data),
+      companyName,
+      consultantOpinions: null,
+      createdById: linkOwnerId,
+      updatedById: linkOwnerId,
+    });
+    return row.id;
+  }
+
   async update(
     id: number,
     payload: CheckupInput,
