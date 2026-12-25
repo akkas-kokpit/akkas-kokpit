@@ -317,8 +317,8 @@ export function KidemIhbarFisiScreen() {
     </>
   );
   /** DİA'daki gibi: etiket sütunu sabit, alanlar sağda */
-  const L = "w-40";
-  const row2 = "grid grid-cols-[10rem_1fr] items-center gap-1";
+  /** Telefonda etiket, çok satırlı alanın ilk satırıyla hizalanır */
+  const row2 = "grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-1 md:grid-cols-[10rem_minmax(0,1fr)] [&>span:first-child]:self-start [&>span:first-child]:pt-1.5 md:[&>span:first-child]:self-center md:[&>span:first-child]:pt-0";
 
   return (
     <form onSubmit={submit} className="flex min-h-full flex-1 flex-col gap-2">
@@ -329,7 +329,7 @@ export function KidemIhbarFisiScreen() {
       />
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-2">
         <Field label="Firma">
-          <select className={cn(selectClass, "h-8 w-72")} value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={readOnly}>
+          <select className={cn(selectClass, "h-8 min-w-0 flex-1 sm:w-72 sm:flex-none")} value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={readOnly}>
             <option value="all">GENEL</option>
             <option value="0">Firmasız</option>
             {companies.map(([cid, name]) => (
@@ -342,9 +342,9 @@ export function KidemIhbarFisiScreen() {
           <legend className="rounded-t-md border border-b-0 border-border bg-card px-3 py-1 text-sm">Personel Kart Bilgileri</legend>
 
           <div className={row2}>
-            <span className={cn(L, "text-right text-sm")}>Sicil No</span>
+            <span className="text-sm md:text-right">Sicil No</span>
             {/* DİA'daki gibi yalnız kod + büyüteç; ad aşağıdaki satırda */}
-            <div className="w-72 [&_input[readonly]]:hidden">
+            <div className="w-full max-w-72 [&_input[readonly]]:hidden">
               <Lookup
                 label="Personel"
                 code={person?.sicilNo ?? ""}
@@ -356,44 +356,46 @@ export function KidemIhbarFisiScreen() {
             </div>
           </div>
           <div className={row2}>
-            <span className="text-right text-sm">Adı Soyadı</span>
+            <span className="text-sm md:text-right">Adı Soyadı</span>
             <Input className="h-8 bg-muted/50" readOnly tabIndex={-1} value={person ? personName(person) : ""} aria-label="Adı Soyadı" />
           </div>
           <div className={row2}>
-            <span className="text-right text-sm">Görevi / Departmanı</span>
-            <div className="flex gap-1">
-              <Input className="h-8 w-96 bg-muted/50" readOnly tabIndex={-1} value={person?.jobTitle ?? ""} aria-label="Görevi" />
-              <Input className="h-8 w-44 bg-muted/50" readOnly tabIndex={-1} value={department ?? ""} aria-label="Departmanı" />
+            <span className="text-sm md:text-right">Görevi / Departmanı</span>
+            <div className="flex flex-col gap-1 sm:flex-row">
+              <Input className="h-8 min-w-0 bg-muted/50 sm:w-96" readOnly tabIndex={-1} value={person?.jobTitle ?? ""} aria-label="Görevi" />
+              <Input className="h-8 min-w-0 bg-muted/50 sm:w-44" readOnly tabIndex={-1} value={department ?? ""} aria-label="Departmanı" />
             </div>
           </div>
           <div className={row2}>
-            <span className="text-right text-sm">İşe Başlama Tarihi</span>
+            <span className="text-sm md:text-right">İşe Başlama Tarihi</span>
             <div className="flex flex-wrap items-center gap-1">
               {dateField("startDate", "İşe Başlama Tarihi")}
-              <span className="ml-auto text-sm">İşten Ayrılış Tarihi</span>
-              {dateField("endDate", "İşten Ayrılış Tarihi")}
-              <span className="flex-1" />
+              <div className="flex basis-full flex-wrap items-center gap-1 md:ml-auto md:basis-auto">
+                <span className="text-sm">İşten Ayrılış Tarihi</span>
+                {dateField("endDate", "İşten Ayrılış Tarihi")}
+              </div>
+              <span className="hidden flex-1 md:block" />
             </div>
           </div>
           <div className={row2}>
-            <span className="text-right text-sm">Çalışma Süresi</span>
+            <span className="text-sm md:text-right">Çalışma Süresi</span>
             <div className={cn("min-h-8 rounded-md border border-border bg-muted/50 px-2 py-1 text-sm font-semibold", previewError && "text-destructive")}>
               {previewError ?? preview?.summary ?? ""}
             </div>
           </div>
-          <div className="grid grid-cols-[10rem_1fr_auto_1fr_auto_1fr_auto_1fr] items-center gap-1">
-            <span className="text-right text-sm">Aylık Brüt Ücret</span>
+          <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-1 md:grid-cols-[10rem_1fr_auto_1fr_auto_1fr_auto_1fr]">
+            <span className="text-sm md:text-right">Aylık Brüt Ücret</span>
             {amountField("monthlyGross", "Aylık Brüt Ücret")}
-            <span className="text-right text-sm">Diğer Ödemeler</span>
+            <span className="text-sm md:text-right">Diğer Ödemeler</span>
             {amountField("otherPayments", "Diğer Ödemeler")}
-            <span className="text-right text-sm">Kümülatif G.V. Matrahı</span>
+            <span className="text-sm md:text-right">Kümülatif G.V. Matrahı</span>
             {amountField("cumulativeTaxBase", "Kümülatif G.V. Matrahı")}
-            <span className="text-right text-sm">Ücretsiz İzin Gün</span>
+            <span className="text-sm md:text-right">Ücretsiz İzin Gün</span>
             {dayField("unpaidLeaveDays", "Ücretsiz İzin Gün")}
 
-            <span className="text-right text-sm">Aylık Brüt Ücret (Yerel)</span>
+            <span className="text-sm md:text-right">Aylık Brüt Ücret (Yerel)</span>
             {out(show(preview?.localGross), "Aylık Brüt Ücret (Yerel)")}
-            <span className="text-right text-sm">Döviz Türü</span>
+            <span className="text-sm md:text-right">Döviz Türü</span>
             <select
               className={cn(selectClass, "h-8 min-w-0")}
               value={form.currency}
@@ -407,12 +409,12 @@ export function KidemIhbarFisiScreen() {
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
-            <span className="text-right text-sm">Döviz Kuru</span>
+            <span className="text-sm md:text-right">Döviz Kuru</span>
             {amountField("exchangeRate", "Döviz Kuru", form.currency === "TL")}
-            <span className="text-right text-sm">+ Gün Sayısı</span>
+            <span className="text-sm md:text-right">+ Gün Sayısı</span>
             {dayField("extraDays", "Gün Sayısı")}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm">Cari Fiş Tarihi ve Muhasebeleştirme Tarihi</span>
             {hint && !readOnly && <span className="ml-3 text-xs text-muted-foreground">{hint}</span>}
             <Button type="button" size="sm" className="ml-auto" disabled={!form.userId || readOnly} onClick={() => form.userId && void loadDefaults(form.userId, true)}>
@@ -445,27 +447,27 @@ export function KidemIhbarFisiScreen() {
               İhbar tazminatı
               {preview && <span className="text-xs text-muted-foreground">({preview.entitledNoticeDays} gün)</span>}
             </legend>
-            <div className="grid grid-cols-[9rem_1fr_auto_auto] items-center gap-1">
-              <span className="text-right text-sm">İhbar tazminatı</span>
+            <div className="grid grid-cols-[7.5rem_minmax(0,1fr)_auto_auto] items-center gap-1 md:grid-cols-[9rem_1fr_auto_auto]">
+              <span className="text-sm md:text-right">İhbar tazminatı</span>
               {out(show(preview?.noticeGross, form.includeNotice), "İhbar tazminatı tutarı")}
               <span />
               <span />
-              <span className="text-right text-sm">Gelir Vergisi</span>
+              <span className="text-sm md:text-right">Gelir Vergisi</span>
               {out(show(preview?.noticeIncomeTax, form.includeNotice), "İhbar gelir vergisi")}
               <span />
               <span />
-              <span className="text-right text-sm">Asgari Ücret GV İst.</span>
+              <span className="text-sm md:text-right">Asgari Ücret GV İst.</span>
               {out(show("0"), "İhbar asgari ücret GV istisnası")}
               <span />
               <span />
-              <span className="text-right text-sm">Damga Vergisi</span>
+              <span className="text-sm md:text-right">Damga Vergisi</span>
               {out(show(preview?.noticeStampTax, form.includeNotice), "İhbar damga vergisi")}
               {percent("İhbar damga vergisi")}
-              <span className="text-right text-sm">Asgari Ücret DV İst.</span>
+              <span className="text-sm md:text-right">Asgari Ücret DV İst.</span>
               {out(show("0"), "İhbar asgari ücret DV istisnası")}
               <span />
               <span />
-              <span className="text-right text-sm font-semibold">Net Ödenen</span>
+              <span className="text-sm md:text-right font-semibold">Net Ödenen</span>
               {out(show(preview?.noticeNet, form.includeNotice), "İhbar net ödenen", true)}
               <span />
               <span />
@@ -478,24 +480,24 @@ export function KidemIhbarFisiScreen() {
               Kıdem tazminatı
               {preview && !preview.entitledSeverance && <span className="text-xs text-destructive">(1 yıl dolmadı)</span>}
             </legend>
-            <div className="grid grid-cols-[9rem_1fr_auto_auto] items-center gap-1">
-              <span className="text-right text-sm">Hesaplanacak Ücret</span>
+            <div className="grid grid-cols-[7.5rem_minmax(0,1fr)_auto_auto] items-center gap-1 md:grid-cols-[9rem_1fr_auto_auto]">
+              <span className="text-sm md:text-right">Hesaplanacak Ücret</span>
               {out(show(preview?.severanceBase, form.includeSeverance), "Kıdem hesaplanacak ücret")}
               <span className="col-span-2 text-xs text-muted-foreground">
                 {preview && form.includeSeverance && Number(preview.dressedWage) > Number(preview.ceiling) ? `tavan ${formatAmount(preview.ceiling)}` : ""}
               </span>
-              <span className="text-right text-sm">Kıdem tazminatı</span>
+              <span className="text-sm md:text-right">Kıdem tazminatı</span>
               {out(show(preview?.severanceGross, form.includeSeverance), "Kıdem tazminatı tutarı")}
               <span />
               <span />
-              <span className="text-right text-sm">Damga Vergisi</span>
+              <span className="text-sm md:text-right">Damga Vergisi</span>
               {out(show(preview?.severanceStampTax, form.includeSeverance), "Kıdem damga vergisi")}
               {percent("Kıdem damga vergisi")}
-              <span className="text-right text-sm">Asgari Ücret DV İst.</span>
+              <span className="text-sm md:text-right">Asgari Ücret DV İst.</span>
               {out(show("0"), "Kıdem asgari ücret DV istisnası")}
               <span />
               <span />
-              <span className="text-right text-sm font-semibold">Net Ödenen</span>
+              <span className="text-sm md:text-right font-semibold">Net Ödenen</span>
               {out(show(preview?.severanceNet, form.includeSeverance), "Kıdem net ödenen", true)}
               <span />
               <span />
