@@ -34,3 +34,46 @@ export function markGiftSeen(userId: number, day: string) {
     // Tarayıcı izin vermezse kutu sonraki girişte yine çıkar
   }
 }
+
+// ── Bugün doğum günü olan çalışanlar (özellik kapalıysa liste boş gelir) ──
+
+export type BirthdayPerson = { id: number; fullName: string; wished: boolean };
+
+export const BIRTHDAY_MESSAGE_MAX_LENGTH = 300;
+
+export async function fetchTodayBirthdays(): Promise<BirthdayPerson[]> {
+  return (await apiFetch<{ people: BirthdayPerson[] }>("/birthdays/today")).people;
+}
+
+/** Kutlama mesajı KİS'te birebir sohbete düşer */
+export async function sendBirthdayWish(userId: number, message: string): Promise<void> {
+  await apiFetch<null>(`/birthdays/${userId}/wish`, {
+    method: "POST",
+    body: JSON.stringify({ message }),
+  });
+}
+
+/** Hazır gelen mesaj; gönderen değiştirebilir */
+export function birthdayMessage(fullName: string): string {
+  return `Sayın ${fullName},\n\nDoğum gününüzü en içten dileklerimle kutlar, yeni yaşınızın size sağlık, huzur ve başarı getirmesini dilerim. 🎂`;
+}
+
+// ── Çarpıya basan kişi satırı o gün bir daha görmez (bu tarayıcıda) ──
+
+const stripKey = (userId: number) => `kokpit-dogum-gunu-satiri:${userId}`;
+
+export function isBirthdayStripClosed(userId: number, day: string): boolean {
+  try {
+    return localStorage.getItem(stripKey(userId)) === day;
+  } catch {
+    return false;
+  }
+}
+
+export function closeBirthdayStrip(userId: number, day: string) {
+  try {
+    localStorage.setItem(stripKey(userId), day);
+  } catch {
+    // Tarayıcı izin vermezse satır sonraki girişte yine çıkar
+  }
+}

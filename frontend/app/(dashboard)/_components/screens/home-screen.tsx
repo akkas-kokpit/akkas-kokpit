@@ -18,6 +18,7 @@ import { useHolyDay, useWinter } from "@/hooks/use-season";
 import { cn } from "@/lib/utils";
 import { fetchMyDay } from "@/lib/daily-entries";
 
+import { BirthdayStrip } from "../birthday-strip";
 import { navigationItems, type NavigationItem } from "../../_lib/navigation";
 import { hasPermission } from "../../_lib/permissions";
 import { canSeeNavItem, useRecordAccess } from "../../_lib/record-access";
@@ -256,6 +257,9 @@ export function HomeScreen() {
           </p>
         )}
       </section>
+
+      {/* Bugün doğum günü olan çalışanlar; kimse yoksa çıkmaz */}
+      <BirthdayStrip userId={user.id} />
 
       {/* Bu cihazda telefon bildirimi kapalıysa: nedeni ve "Bildirimleri aç" (rapor yazanlar) */}
       {hasPermission(user, "my-report:write") && <PushHomeCard />}
