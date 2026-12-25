@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type DragEvent,
 } from "react";
@@ -25,6 +26,7 @@ import {
   Palmtree,
   FileDown,
   FileSpreadsheet,
+  FileUp,
   Send,
   GripVertical,
   Pencil,
@@ -61,6 +63,7 @@ import {
   ISG_STATUS_LABEL,
   saveIsgDayNote,
   moveIsgDay,
+  undoIsgImport,
   updateIsgEntry,
   type IsgCalendar,
   type IsgCalendarFirm,
@@ -70,6 +73,7 @@ import {
   type IsgEntryKind,
   type IsgEntryStatus,
   type IsgFirmSearchResult,
+  type IsgImportResult,
   type IsgPlan,
   answerIsgFirmMatch,
   fetchIsgFirmMatches,
@@ -77,6 +81,7 @@ import {
 } from "@/lib/isg";
 import { cn } from "@/lib/utils";
 
+import { IsgImportPanel } from "./isg-import-panel";
 import {
   ISG_ZOOM_CLASS,
   ExpertPicker,
@@ -178,6 +183,77 @@ function readPayload(event: DragEvent): Payload | null {
   }
 }
 
+/** Kaydırma, sayfanın alt ve üst kenarına bu kadar piksel kala başlar */
+const SCROLL_EDGE = 110;
+/** Kenarda bir karede en çok kayılan piksel */
+const SCROLL_STEP = 12;
+
+/**
+ * Firma ya da kayıt sürüklenirken ekranın alt / üst kenarına yaklaşınca sayfa
+ * kendiliğinden kayar: takvimden alttaki kontrol tablolarına tek seferde
+ * bırakılabilsin. Kenara yaklaştıkça hızlanır.
+ */
+function useDragAutoScroll() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    let step = 0;
+    let lastMove = 0;
+
+    // Bilgisayarda sayfanın kutusu (main), telefonda pencerenin kendisi kayar
+    const scroller = () => {
+      const main = ref.current?.closest("main");
+      return main && main.scrollHeight > main.clientHeight + 1
+        ? main
+        : document.scrollingElement;
+    };
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    };
+    const tick = () => {
+      // İmleç pencereden çıktıysa olay gelmez, kaydırma durur
+      if (!step || performance.now() - lastMove > 400) {
+        frame = 0;
+        return;
+      }
+      scroller()?.scrollBy(0, step);
+      frame = requestAnimationFrame(tick);
+    };
+    const onDragOver = (event: globalThis.DragEvent) => {
+      if (!event.dataTransfer?.types.includes(DRAG_TYPE)) return;
+      const box = scroller();
+      if (!box) return;
+      const page = box === document.scrollingElement;
+      const rect = box.getBoundingClientRect();
+      const top = page ? 0 : rect.top;
+      const bottom = page
+        ? window.innerHeight
+        : Math.min(rect.bottom, window.innerHeight);
+      const below = event.clientY - (bottom - SCROLL_EDGE);
+      const above = top + SCROLL_EDGE - event.clientY;
+      const depth = Math.min(Math.max(below, above) / SCROLL_EDGE, 1);
+      step =
+        depth > 0
+          ? Math.ceil(depth * SCROLL_STEP) * (below > above ? 1 : -1)
+          : 0;
+      lastMove = performance.now();
+      if (step && !frame) frame = requestAnimationFrame(tick);
+    };
+
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("drop", stop, true);
+    document.addEventListener("dragend", stop, true);
+    return () => {
+      stop();
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("drop", stop, true);
+      document.removeEventListener("dragend", stop, true);
+    };
+  }, []);
+  return ref;
+}
+
 /* ---------- Kontrol işaretleri ----------
  * Uzmanların Excel'inin altındaki kontrol tabloları ve renkleri:
  *   mükerrer yazılanlar (sarı)            → EXTRA
@@ -201,7 +277,7 @@ const FLAG_INFO: Record<
     inset: string;
     /** Planlanan kartın açık renk zemini */
     tint: string;
-    /** Ay görünümü: Excel'deki gibi hücre dolgusu */
+    /** Ay görünümü: Excel'deki gibi hücre dolgusu. Alttaki tablonun rengiyle aynı ton */
     fill: string;
   }
 > = {
@@ -209,61 +285,61 @@ const FLAG_INFO: Record<
     title: "MÜKERRER YAZILANLAR",
     short: "mükerrer",
     hint: "Firma ay içinde birden fazla kez yazılmış (tekrar)",
-    stripe: "border-l-yellow-400",
-    fill: "bg-yellow-100 dark:bg-yellow-900/60",
-    inset: "shadow-[inset_3px_0_0_var(--color-yellow-400)]",
+    stripe: "border-l-[#ffee4a]",
+    fill: "bg-[#ffee4a] text-slate-950 dark:text-slate-950",
+    inset: "shadow-[inset_3px_0_0_#ffee4a]",
     tint: "bg-yellow-50 border-yellow-200 dark:bg-yellow-950/40",
-    dot: "bg-yellow-400",
+    dot: "bg-[#ffee4a]",
   },
   ABSENT: {
     title: "OP. OLAN BURADA OLMAYAN FİRMALAR",
     short: "burada olmayan",
     hint: "OSGB programında var, uzmanın listesinde yok",
-    stripe: "border-l-slate-500",
-    fill: "bg-slate-200 dark:bg-slate-700",
-    inset: "shadow-[inset_3px_0_0_var(--color-slate-500)]",
+    stripe: "border-l-slate-400",
+    fill: "bg-slate-400 text-slate-950 dark:text-slate-950",
+    inset: "shadow-[inset_3px_0_0_var(--color-slate-400)]",
     tint: "bg-slate-100 border-slate-300 dark:bg-slate-800/60",
-    dot: "bg-slate-500",
+    dot: "bg-slate-400",
   },
   FOREIGN: {
     title: "OP. FARKLI UZMANDA OLAN FİRMALAR",
     short: "farklı uzmanda",
     hint: "Firma başka bir uzmana atanmış",
-    stripe: "border-l-sky-600",
-    fill: "bg-sky-100 dark:bg-sky-900/60",
-    inset: "shadow-[inset_3px_0_0_var(--color-sky-600)]",
+    stripe: "border-l-sky-400",
+    fill: "bg-sky-400 text-slate-950 dark:text-slate-950",
+    inset: "shadow-[inset_3px_0_0_var(--color-sky-400)]",
     tint: "bg-sky-50 border-sky-200 dark:bg-sky-950/40",
-    dot: "bg-sky-600",
+    dot: "bg-sky-400",
   },
   ASSIGNED: {
     title: "GİDEN VE ATALI UZMAN",
     short: "giden ve atalı",
     hint: "Giden uzman ile atanmış uzman farklı",
-    stripe: "border-l-violet-600",
-    fill: "bg-violet-100 dark:bg-violet-900/60",
-    inset: "shadow-[inset_3px_0_0_var(--color-violet-600)]",
+    stripe: "border-l-violet-400",
+    fill: "bg-violet-400 text-slate-950 dark:text-slate-950",
+    inset: "shadow-[inset_3px_0_0_var(--color-violet-400)]",
     tint: "bg-violet-50 border-violet-200 dark:bg-violet-950/40",
-    dot: "bg-violet-600",
+    dot: "bg-violet-400",
   },
   UNREGISTERED: {
     title: "OP. BULUNAMAYAN FİRMALAR",
     short: "op. bulunamayan",
     hint: "OSGB firma listesinde bulunamadı, elle eklendi",
-    stripe: "border-l-orange-500",
-    fill: "bg-orange-100 dark:bg-orange-900/60",
-    inset: "shadow-[inset_3px_0_0_var(--color-orange-500)]",
+    stripe: "border-l-orange-400",
+    fill: "bg-orange-400 text-slate-950 dark:text-slate-950",
+    inset: "shadow-[inset_3px_0_0_var(--color-orange-400)]",
     tint: "bg-orange-50 border-orange-200 dark:bg-orange-950/40",
-    dot: "bg-orange-500",
+    dot: "bg-orange-400",
   },
   ENDED: {
     title: "İPTAL FİRMALAR",
     short: "iptal",
     hint: "Firma için hizmet bitti olarak işaretli",
-    stripe: "border-l-red-600",
-    fill: "bg-red-200 dark:bg-red-900/70",
-    inset: "shadow-[inset_3px_0_0_var(--color-red-600)]",
+    stripe: "border-l-red-400",
+    fill: "bg-red-400 text-slate-950 dark:text-slate-950",
+    inset: "shadow-[inset_3px_0_0_var(--color-red-400)]",
     tint: "bg-red-50 border-red-200 dark:bg-red-950/40",
-    dot: "bg-red-600",
+    dot: "bg-red-400",
   },
 };
 
@@ -366,6 +442,8 @@ export function IsgCalendarScreen() {
   const [copying, setCopying] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const scrollRef = useDragAutoScroll();
   // Görünüm: bütün ay ya da tek hafta (geniş kutular)
   const [view, setView] = useState<"month" | "week">("month");
   const [weekIndex, setWeekIndex] = useState(0);
@@ -480,21 +558,11 @@ export function IsgCalendarScreen() {
   const weeks = useMemo(() => monthWeeks(month), [month]);
   // Renkler artık her zaman hücrede; ayrı vurgu modu yok
   const highlight = false;
+  // Ay görünümü: her sütun aynı haftagünü, pazartesi solda (Excel'deki gibi).
   // Hafta görünümünde gösterilen hafta (ay değişince ilk haftaya, bu ayda bugünün haftasına)
   const safeWeek = Math.min(weekIndex, weeks.length - 1);
-  // Ay görünümü 1'inden başlar: ayın günleri (Pazar hariç) sırayla 6'şar dizilir;
-  // her kutuda gün adı yazdığı için sütunların haftagününe denk gelmesi gerekmez
-  const monthRows = useMemo(() => {
-    const days = weeks.flat().filter((date) => date.startsWith(month));
-    const rows: string[][] = [];
-    for (let index = 0; index < days.length; index += 6)
-      rows.push(days.slice(index, index + 6));
-    const last = rows[rows.length - 1];
-    if (last) while (last.length < 6) last.push("");
-    return rows;
-  }, [weeks, month]);
   const visibleWeeks =
-    view === "week" ? weeks.slice(safeWeek, safeWeek + 1) : monthRows;
+    view === "week" ? weeks.slice(safeWeek, safeWeek + 1) : weeks;
   const openWeekView = () => {
     const todayWeek = weeks.findIndex((week) => week.includes(today));
     setWeekIndex(todayWeek >= 0 ? todayWeek : 0);
@@ -989,6 +1057,48 @@ export function IsgCalendarScreen() {
     }
   };
 
+  /** Excel programı takvime yazıldı: özet ve geri alma */
+  const onImported = (result: IsgImportResult) => {
+    setImporting(false);
+    load();
+    const added = result.visits + result.dayWorks;
+    const details = [
+      result.createdFirms && `${result.createdFirms} yeni firma açıldı`,
+      result.checks && `${result.checks} kontrol satırı eklendi`,
+      result.existing && `${result.existing} kayıt takvimde zaten vardı`,
+      result.skipped && `${result.skipped} ziyaret atlandı`,
+    ].filter(Boolean);
+    const changed = added + result.createdFirms + result.checks > 0;
+    showToast({
+      kind: "success",
+      title: added
+        ? `${result.visits} ziyaret ve ${result.dayWorks} gün işi takvime eklendi.`
+        : "Eklenecek yeni kayıt yoktu.",
+      description: details.length ? `${details.join(", ")}.` : undefined,
+      ...(changed
+        ? {
+            actionLabel: "Geri al",
+            onAction: () =>
+              void undoIsgImport({
+                expertId: expertParam,
+                month,
+                undo: result.undo,
+              })
+                .then(({ deleted }) =>
+                  showToast({
+                    kind: "success",
+                    title: `Yükleme geri alındı, ${deleted} kayıt silindi.`,
+                  }),
+                )
+                .catch((err) =>
+                  showToast({ kind: "error", title: errorMessage(err) }),
+                )
+                .finally(load),
+          }
+        : {}),
+    });
+  };
+
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const downloadExcel = async () => {
     setDownloading(true);
@@ -1021,7 +1131,7 @@ export function IsgCalendarScreen() {
 
   return (
     // Ekran tarayıcıdaki %80 görünümü gibi: daha çok gün ve firma sığar
-    <div className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2")}>
+    <div ref={scrollRef} className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2")}>
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
       {/* Gün başlığındaki "Kiminle" için öneriler */}
@@ -1149,6 +1259,15 @@ export function IsgCalendarScreen() {
               Geçen aydan kopyala
             </Button>
           )}
+          <Button
+            variant="outline"
+            onClick={() => setImporting(true)}
+            disabled={!expert.expertId}
+            title="Excel'de hazırlanmış aylık programı takvime aktar"
+          >
+            <FileUp aria-hidden />
+            Excel&apos;den yükle
+          </Button>
           {!monthEmpty && (
             <>
               <Button
@@ -1181,6 +1300,15 @@ export function IsgCalendarScreen() {
           )}
         </div>
       </header>
+
+      {importing && (
+        <IsgImportPanel
+          month={month}
+          expertId={expertParam}
+          onClose={() => setImporting(false)}
+          onImported={onImported}
+        />
+      )}
 
       {error && (
         <p className="flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
@@ -1286,18 +1414,10 @@ export function IsgCalendarScreen() {
                 <div className="overflow-hidden rounded-2xl border border-border bg-card">
                   {visibleWeeks.map((week) => (
                     <div
-                      key={week[0] || "son"}
+                      key={week[0]}
                       className="grid border-b-2 border-border last:border-0 sm:grid-cols-3 xl:grid-cols-6"
                     >
-                      {week.map((date, index) => {
-                        // Son satırı tamamlayan boş kutu
-                        if (!date)
-                          return (
-                            <div
-                              key={`bos-${index}`}
-                              className="hidden bg-slate-50 sm:block sm:border-l sm:border-border dark:bg-slate-900/40"
-                            />
-                          );
+                      {week.map((date) => {
                         const inMonth = date.startsWith(month);
                         if (!inMonth) {
                           return (
@@ -1309,10 +1429,10 @@ export function IsgCalendarScreen() {
                             >
                               <div
                                 className={cn(
-                                  "border-b border-slate-200 bg-slate-100/60 px-1 text-center text-[11px] leading-5 font-semibold text-slate-400 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-500",
+                                  "border-b border-slate-200 bg-slate-100/60 px-1 text-center text-[11.5px] leading-[18px] font-semibold text-slate-400 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-500",
                                   view === "week"
                                     ? "py-0.5 text-xs"
-                                    : "pb-[38px]",
+                                    : "pb-[33px]",
                                 )}
                               >
                                 {fullDayTitle(date)}
@@ -1361,7 +1481,7 @@ export function IsgCalendarScreen() {
                             onTypeFirm={(text) => typeFirm(date, text)}
                             // Haftanın en dolu gününde de yazılacak bir boş satır kalsın
                             minRows={Math.max(
-                              3,
+                              2,
                               ...week.map(
                                 (day) =>
                                   (entriesByDay.get(day)?.length ?? 0) + 1,
@@ -2158,7 +2278,7 @@ function DayCell({
       }}
       className={cn(
         "flex flex-col border-b border-slate-300 last:border-b-0 sm:border-l dark:border-slate-600 sm:[&:nth-child(3n+1)]:border-l-0 xl:border-b-0 xl:[&:nth-child(3n+1)]:border-l xl:first:border-l-0",
-        tall ? "min-h-[26rem] gap-1 p-2" : "min-h-[4.5rem]",
+        tall ? "min-h-[26rem] gap-1 p-2" : "min-h-16",
         isDropTarget &&
           "bg-teal-50 ring-2 ring-teal-500 ring-inset dark:bg-teal-950",
         selecting &&
@@ -2182,7 +2302,7 @@ function DayCell({
             // Ay görünümü: tarih Kokpit lacivertinde bir bant
             !tall && "bg-[#0b3b4c] dark:bg-slate-950",
             !tall && "text-center",
-            tall ? "py-0.5 text-xs" : "text-[11px] leading-5",
+            tall ? "py-0.5 text-xs" : "text-[11.5px] leading-[18px]",
             // Bugün: lacivert yerine teal bant (ay görünümü) / teal yazı (hafta)
             isToday
               ? tall
@@ -2260,7 +2380,7 @@ function DayCell({
               index === 0 && onTypeFirm && !selecting ? (
                 <li
                   key="yaz"
-                  className="h-5 border-b border-slate-200 dark:border-slate-700"
+                  className="h-[17px] border-b border-slate-200 dark:border-slate-700"
                 >
                   <TypeFirmRow onSubmit={onTypeFirm} />
                 </li>
@@ -2268,7 +2388,7 @@ function DayCell({
                 <li
                   key={`bos-${index}`}
                   aria-hidden
-                  className="h-5 border-b border-slate-200 dark:border-slate-700"
+                  className="h-[17px] border-b border-slate-200 dark:border-slate-700"
                 />
               ),
           )}
@@ -2335,7 +2455,7 @@ function TypeFirmRow({
         // Listeden seçilen ad yazıldıysa Enter'a basmadan da eklenir
         if (text.trim().length >= 2) void submit();
       }}
-      className="h-full w-full cursor-text bg-transparent px-1 text-center text-[12px] leading-5 font-medium text-slate-900 outline-none placeholder:text-transparent placeholder:normal-case hover:placeholder:text-slate-400 focus:bg-teal-50 focus:placeholder:text-slate-400 disabled:opacity-60 dark:text-slate-100 dark:focus:bg-teal-950"
+      className="block h-full w-full cursor-text bg-transparent px-1 text-center text-[12px] leading-4 font-medium text-slate-900 outline-none placeholder:text-transparent placeholder:normal-case hover:placeholder:text-slate-400 focus:bg-teal-50 focus:placeholder:text-slate-400 disabled:opacity-60 dark:text-slate-100 dark:focus:bg-teal-950"
     />
   );
 }
@@ -2571,7 +2691,7 @@ function RegionInput({
       title={text || "Bölge"}
       aria-label={`${formatIsgDate(date)} bölge notu`}
       className={cn(
-        "h-[18px] w-full min-w-0 rounded-sm bg-transparent px-1 text-center text-[11.5px] font-bold text-slate-900 uppercase outline-none placeholder:font-normal placeholder:normal-case placeholder:text-slate-400 hover:bg-white focus:bg-white dark:text-slate-100",
+        "h-[15px] w-full min-w-0 rounded-sm bg-transparent px-1 text-center text-[11.5px] font-bold text-slate-900 uppercase outline-none placeholder:font-normal placeholder:normal-case placeholder:text-slate-400 hover:bg-white focus:bg-white dark:text-slate-100",
       )}
     />
   );
@@ -2609,7 +2729,7 @@ function CompanionInput({
       title="Bireysel ya da hekim adı"
       aria-label={`${formatIsgDate(date)} kiminle`}
       className={cn(
-        "h-[18px] w-full min-w-0 rounded-sm px-1 text-center text-[11.5px] font-bold uppercase outline-none placeholder:font-normal placeholder:normal-case placeholder:text-slate-400 focus:bg-white",
+        "h-[15px] w-full min-w-0 rounded-sm px-1 text-center text-[11.5px] font-bold uppercase outline-none placeholder:font-normal placeholder:normal-case placeholder:text-slate-400 focus:bg-white",
         "bg-transparent hover:bg-white",
         doctor
           ? "text-teal-800 dark:text-teal-300"
@@ -2689,7 +2809,7 @@ function EntryChip({
         compact
           ? // Ay görünümü: Excel hücresi gibi — tek satır, ortalı, renk hücrenin tamamında
             cn(
-              "h-5 items-center justify-center rounded-none border-0 border-b border-b-slate-300 px-1 text-center text-[12px] leading-5 whitespace-nowrap text-slate-900 dark:border-b-slate-600 dark:text-slate-100",
+              "h-[17px] items-center justify-center rounded-none border-0 border-b border-b-slate-300 px-1 text-center text-[12px] leading-4 whitespace-nowrap text-slate-900 dark:border-b-slate-600 dark:text-slate-100",
               !isVisit &&
                 "bg-slate-200 font-semibold tracking-wide text-slate-800 uppercase dark:bg-slate-700 dark:text-slate-100",
               isVisit &&
@@ -2738,7 +2858,7 @@ function EntryChip({
         {label}
       </span>
       {entry.withPhysician && (
-        <span className="shrink-0 rounded bg-teal-100 px-1 text-[10px] font-semibold text-teal-800 no-underline dark:bg-teal-900 dark:text-teal-100">
+        <span className="shrink-0 rounded bg-teal-100 px-1 text-[10px] leading-[14px] font-semibold text-teal-800 no-underline dark:bg-teal-900 dark:text-teal-100">
           DR
         </span>
       )}
@@ -3321,58 +3441,58 @@ const CHECK_TABLES: {
     category: "MUKERRER",
     short: "Mükerrer",
     title: "MÜKERRER YAZILANLAR",
-    dot: "bg-yellow-400",
-    stripe: "border-l-yellow-400",
-    head: "border-t-yellow-400",
-    pill: "bg-yellow-400 text-yellow-950",
+    dot: "bg-[#ffee4a]",
+    stripe: "border-l-[#ffee4a]",
+    head: "border-t-[#ffee4a]",
+    pill: "bg-[#ffee4a] text-yellow-950",
     flag: "EXTRA",
   },
   {
     category: "OP_OLAN_BURADA_OLMAYAN",
     short: "Burada olmayan",
     title: "OP. OLAN BURADA OLMAYAN FİRMALAR",
-    dot: "bg-slate-500",
-    stripe: "border-l-slate-500",
-    head: "border-t-slate-500",
-    pill: "bg-slate-500 text-white",
+    dot: "bg-slate-400",
+    stripe: "border-l-slate-400",
+    head: "border-t-slate-400",
+    pill: "bg-slate-400 text-slate-950",
   },
   {
     category: "OP_BULUNAMAYAN",
     short: "Bulunamayan",
     title: "OP. BULUNAMAYAN FİRMALAR",
-    dot: "bg-orange-500",
-    stripe: "border-l-orange-500",
-    head: "border-t-orange-500",
-    pill: "bg-orange-500 text-white",
+    dot: "bg-orange-400",
+    stripe: "border-l-orange-400",
+    head: "border-t-orange-400",
+    pill: "bg-orange-400 text-slate-950",
     flag: "UNREGISTERED",
   },
   {
     category: "OP_FARKLI_UZMANDA",
     short: "Farklı uzmanda",
     title: "OP. FARKLI UZMANDA OLAN FİRMALAR",
-    dot: "bg-sky-600",
-    stripe: "border-l-sky-600",
-    head: "border-t-sky-600",
-    pill: "bg-sky-600 text-white",
+    dot: "bg-sky-400",
+    stripe: "border-l-sky-400",
+    head: "border-t-sky-400",
+    pill: "bg-sky-400 text-slate-950",
     flag: "FOREIGN",
   },
   {
     category: "GIDEN_VE_ATALI",
     short: "Giden ve atalı",
     title: "GİDEN VE ATALI UZMAN",
-    dot: "bg-violet-600",
-    stripe: "border-l-violet-600",
-    head: "border-t-violet-600",
-    pill: "bg-violet-600 text-white",
+    dot: "bg-violet-400",
+    stripe: "border-l-violet-400",
+    head: "border-t-violet-400",
+    pill: "bg-violet-400 text-slate-950",
   },
   {
     category: "IPTAL",
     short: "İptal",
     title: "İPTAL FİRMALAR",
-    dot: "bg-red-600",
-    stripe: "border-l-red-600",
-    head: "border-t-red-600",
-    pill: "bg-red-600 text-white",
+    dot: "bg-red-400",
+    stripe: "border-l-red-400",
+    head: "border-t-red-400",
+    pill: "bg-red-400 text-slate-950",
     flag: "ENDED",
   },
 ];
