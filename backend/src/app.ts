@@ -145,7 +145,7 @@ app.use("/api/trainings", trainingRouter);
 app.use("/api/announcements", announcementRouter);
 app.use("/api/chat", chatRouter);
 
-// Bordro hesaplama
+// Bordro
 app.use("/api/payroll", payrollRouter);
 
 // Hata yönetimi her zaman en sonda

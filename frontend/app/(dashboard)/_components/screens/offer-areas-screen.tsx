@@ -573,7 +573,7 @@ function NewAreaPanel({
   const year = new Date().getFullYear();
 
   return (
-    <SidePanel label="Yeni alan" onClose={onClose}>
+    <SidePanel zoom={0.75} label="Yeni alan" onClose={onClose}>
       <form onSubmit={submit} noValidate className="flex min-h-full flex-col">
         <div className="border-b border-border px-6 pt-6 pb-4 pr-14">
           <h2 className="text-lg font-semibold">Yeni alan</h2>

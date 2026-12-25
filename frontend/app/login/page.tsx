@@ -10,9 +10,10 @@ import { Label } from "@/components/ui/label";
 import { getHomePath, login } from "@/lib/auth";
 import { getSessionUser } from "@/lib/auth-storage";
 import { KokpitLogo } from "@/components/brand/kokpit-logo";
+import { HolyMosque, HolyNight } from "@/components/season/holy-night";
 import { SnowPlayground } from "@/components/season/snow-playground";
 import { WinterDigits, WinterNight } from "@/components/season/winter-night";
-import { useWinter } from "@/hooks/use-season";
+import { useHolyDay, useWinter } from "@/hooks/use-season";
 import { cn } from "@/lib/utils";
 
 /**
@@ -32,6 +33,10 @@ export default function LoginPage() {
 
   // Kış / yeni yıl teması (tarihler: lib/season.ts); süresi bitince ekran eski haline döner
   const winter = useWinter();
+  // Kandil, Ramazan ve bayram: camili, mahyalı gece manzarası
+  const holy = useHolyDay();
+  /** Tam ekran manzara var: form beyaz kart olarak üstünde durur */
+  const scenic = winter.active || holy !== null;
   const pageRef = useRef<HTMLElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
 
@@ -67,7 +72,8 @@ export default function LoginPage() {
       ref={pageRef}
       className={cn(
         "flex min-h-screen",
-        winter.active && "relative touch-pan-y overflow-hidden",
+        scenic && "relative overflow-hidden",
+        winter.active && "touch-pan-y",
       )}
     >
       {winter.active && (
@@ -76,12 +82,20 @@ export default function LoginPage() {
           <SnowPlayground areaRef={pageRef} cardRef={cardRef} />
         </>
       )}
+      {holy && <HolyNight mahya={holy.mahya ?? ""} />}
 
       {winter.active ? (
         <section className="relative hidden min-w-0 flex-1 flex-col gap-4 px-[6vw] pt-[clamp(40px,11vh,120px)] xl:flex">
           <KokpitLogo variant="beyaz" className="w-40" />
           <h2 className="text-[34px] leading-tight font-semibold text-white">
             {winter.newYear ? "Hoş geldin" : "Yeni yıla doğru"}
+          </h2>
+        </section>
+      ) : holy ? (
+        <section className="relative hidden min-w-0 flex-1 flex-col justify-between gap-4 px-[6vw] pt-[clamp(28px,8vh,72px)] pb-[clamp(18px,3.4vh,34px)] xl:flex">
+          <KokpitLogo variant="beyaz" className="w-32" />
+          <h2 className="text-[30px] leading-tight font-semibold text-white">
+            {holy.title("")}
           </h2>
         </section>
       ) : (
@@ -112,7 +126,7 @@ export default function LoginPage() {
       <section
         className={cn(
           "flex min-w-0 flex-1 items-center justify-center px-6 py-14",
-          winter.active && "relative max-xl:flex-col max-xl:py-8",
+          scenic && "relative max-xl:flex-col max-xl:py-8",
         )}
       >
         {/* Telefon ve tablet: logo gökyüzünde, 2027 formun arkasından yükselir */}
@@ -125,17 +139,27 @@ export default function LoginPage() {
             <WinterDigits className="season-digits-narrow" />
           </div>
         )}
+        {/* Mübarek günlerde: logo, cami ve dilek formun üstünde */}
+        {holy && (
+          <div className="flex flex-col items-center xl:hidden">
+            <KokpitLogo variant="beyaz" className="relative w-24" />
+            <HolyMosque mahya={holy.mahya ?? ""} />
+            <p className="relative mb-10 text-center text-xl font-semibold text-white sm:mb-12">
+              {holy.title("")}
+            </p>
+          </div>
+        )}
 
         <form
           onSubmit={handleSubmit}
           className={cn(
             "flex w-full max-w-[380px] flex-col gap-7",
-            winter.active && "relative isolate sm:max-w-[344px]",
+            scenic && "relative isolate sm:max-w-[344px]",
           )}
           noValidate
         >
-          {/* Kar birikecek kart: formun arkasında durur, yerleşimi kaydırmaz */}
-          {winter.active && (
+          {/* Beyaz kart (kışın üstünde kar birikir): formun arkasında durur, yerleşimi kaydırmaz */}
+          {scenic && (
             <div
               ref={cardRef}
               aria-hidden="true"
@@ -144,7 +168,7 @@ export default function LoginPage() {
           )}
 
           {/* Telefonda logo: zemin seçili temanın rengini alır (masaüstündeki sol panel gibi) */}
-          {!winter.active && (
+          {!scenic && (
             <div className="flex w-full items-center justify-center rounded-lg bg-sidebar px-6 py-4 md:hidden">
               <KokpitLogo variant="beyaz" className="w-32" />
             </div>

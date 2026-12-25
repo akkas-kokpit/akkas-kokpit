@@ -1,7 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 
-import { findParameterSet, toYearParams } from "../constants/payroll-params.js";
-import { AppError } from "../errors/app-error.js";
 import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import {
@@ -57,18 +55,14 @@ import {
   closePeriodSchema,
   generateTimesheetsSchema,
   idParamSchema,
-  monthlyPayrollSchema,
   periodBodySchema,
   periodQuerySchema,
   puantajListQuerySchema,
-  severanceSchema,
   timesheetCreateSchema,
   timesheetIdsSchema,
   timesheetApprovalSchema,
   timesheetUpdateSchema,
   wageCardSchema,
-  type MonthlyPayrollBody,
-  type SeveranceBody,
   paymentDateSchema,
   workplaceSchema,
   viziteConnectSchema,
@@ -101,7 +95,6 @@ import {
   type ViziteFetchInput,
 } from "../services/payroll/payroll-vizite.service.js";
 import { listWorkplaces, saveWorkplace, setPaymentDate, type WorkplaceInput } from "../services/payroll/payroll-workplace.service.js";
-import { money, toFixed2 } from "../services/payroll/money.js";
 import {
   createAdjustmentType,
   createFis,
@@ -174,11 +167,6 @@ import {
   type RecurringInput,
 } from "../services/payroll/payroll-personnel.service.js";
 import {
-  calculateMonthlyPayroll,
-  calculateSeverance,
-  solveGrossForNet,
-} from "../services/payroll/payroll-engine.js";
-import {
   createParameterSet,
   deleteParameterSets,
   getParameterSet,
@@ -231,7 +219,6 @@ import {
 
 /**
  * Bordro.
- * - "payroll:view": Bordro Hesaplama sayfası (yalnız hesaplar, kayıt tutmaz)
  * - "payroll:manage": Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)
  * Kurallar: services/payroll/payroll.service.ts ve payroll-engine.ts
  */
@@ -239,7 +226,6 @@ export const payrollRouter = Router();
 
 payrollRouter.use(authenticate, requirePasswordChanged);
 
-const view = requirePermission("payroll:view");
 const manage = requirePermission("payroll:manage");
 
 type Handler = (req: Request, res: Response) => Promise<unknown> | unknown;
@@ -257,90 +243,9 @@ const handle =
       }
     };
 
-/** Motorun bigint tutarlarını "1234.56" metnine çevirir; sayı ve doğru/yanlış aynen kalır */
-function serialize<T extends Record<string, unknown>>(result: T) {
-  return Object.fromEntries(
-    Object.entries(result).map(([key, value]) => [
-      key,
-      typeof value === "bigint" ? toFixed2(value) : value,
-    ]),
-  );
-}
-
 function period(req: Request) {
   return { year: Number(req.query.year), month: Number(req.query.month) };
 }
-
-// ---------------------------------------------------------------------------
-// Hesaplama (Bordro Hesaplama sayfası)
-// ---------------------------------------------------------------------------
-
-payrollRouter.get(
-  "/params/:year",
-  view,
-  handle((req) => {
-    const set = findParameterSet(Number(req.params.year));
-    const p = set ? toYearParams(set, 1) : null;
-    if (!p) {
-      throw new AppError("Bu yılın bordro parametreleri tanımlı değil.", {
-        statusCode: 404,
-        code: "PAYROLL_PARAMS_NOT_FOUND",
-      });
-    }
-    return {
-      params: {
-        minimumWageGross: p.minimumWageGross,
-        sgkDailyFloor: p.sgkDailyFloor,
-        sgkDailyCeiling: p.sgkDailyCeiling,
-        incomeTaxBrackets: p.incomeTaxBrackets,
-        severanceCeilings: p.severanceCeilings,
-      },
-    };
-  }),
-);
-
-payrollRouter.post(
-  "/calculate",
-  requirePermission("payroll:view", "payroll:manage"),
-  validate(monthlyPayrollSchema),
-  handle((req) => {
-    const body = req.body as MonthlyPayrollBody;
-    const base = {
-      year: body.year,
-      month: body.month,
-      premiumDays: body.premiumDays,
-      cumulativeTaxBaseBefore: money(body.cumulativeTaxBaseBefore),
-      besEnrolled: body.besEnrolled,
-      disabilityDegree: body.disabilityDegree,
-      treasuryDiscount: body.treasuryDiscount,
-    };
-    const result =
-      body.mode === "gross"
-        ? calculateMonthlyPayroll({ ...base, grossEarnings: money(body.amount) })
-        : solveGrossForNet(money(body.amount), base);
-    return { result: serialize(result) };
-  }),
-);
-
-payrollRouter.post(
-  "/severance",
-  requirePermission("payroll:view", "payroll:manage"),
-  validate(severanceSchema),
-  handle((req) => {
-    const body = req.body as SeveranceBody;
-    const result = calculateSeverance({
-      startDate: body.startDate,
-      endDate: body.endDate,
-      monthlyGross: money(body.monthlyGross),
-      otherPayments: money(body.otherPayments),
-      cumulativeTaxBase: money(body.cumulativeTaxBase),
-      unpaidLeaveDays: body.unpaidLeaveDays,
-      includeSeverance: body.includeSeverance,
-      includeNotice: body.includeNotice,
-    });
-    return { result: serialize(result) };
-  }),
-);
 
 // ---------------------------------------------------------------------------
 // Bordrolama

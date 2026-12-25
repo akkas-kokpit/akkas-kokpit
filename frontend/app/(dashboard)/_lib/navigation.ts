@@ -792,19 +792,6 @@ export const navigationItems = [
     permissionGroup: "Bordro",
     group: "payroll",
   },
-  {
-    // Brütten nete / netten brüte ve kıdem-ihbar hesabı. DİA ile aynı yuvarlama.
-    // Şimdilik yalnız hesaplar, kayıt tutmaz. Kurallar:
-    // backend/src/services/payroll/payroll-engine.ts
-    label: "Bordro Hesaplama",
-    href: "/bordro-hesaplama",
-    icon: Calculator,
-    permission: "payroll:view",
-    permissionLabel: "Bordro hesaplamayı görüntüle",
-    permissionGroup: "Bordro",
-    group: "payroll",
-    newUntil: "2027-02-28",
-  },
 
   /* ---------- Tahsilat Yönetimi ---------- */
   {

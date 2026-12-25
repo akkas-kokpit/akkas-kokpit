@@ -9,8 +9,9 @@ import { ArrowRight, CarFront, ChevronRight, Lock } from "lucide-react";
 import { useSessionUser } from "@/components/auth/route-guard";
 import { PushHomeCard } from "@/components/push-notifications";
 import { GreetingCard } from "@/components/season/greeting-card";
+import { HolyBand } from "@/components/season/holy-night";
 import { WinterBand, WinterMeadow } from "@/components/season/winter-home";
-import { useWinter } from "@/hooks/use-season";
+import { useHolyDay, useWinter } from "@/hooks/use-season";
 import { cn } from "@/lib/utils";
 import { fetchMyDay } from "@/lib/daily-entries";
 
@@ -94,6 +95,7 @@ function findItem(href: string): NavigationItem | undefined {
 export function HomeScreen() {
   const user = useSessionUser();
   const winter = useWinter();
+  const holy = useHolyDay();
   const fullName = `${user.firstName} ${user.lastName}`.trim().replace(/\s+/g, " ");
 
   const today = new Date().toLocaleDateString("tr-TR", {
@@ -143,7 +145,7 @@ export function HomeScreen() {
 
   return (
     <div className={cn("flex w-full flex-col gap-6", winter.active && "season-home")}>
-      {/* Yeni yıl, kandil ve bayram kartı: yalnızca o günlerde çıkar (lib/season.ts) */}
+      {/* Yeni yıl kartı: yalnızca o günlerde çıkar (lib/season.ts) */}
       <GreetingCard userId={user.id} fullName={fullName} />
 
       {/* Karşılama bandı */}
@@ -152,11 +154,14 @@ export function HomeScreen() {
         className={cn(
           "relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-2xl bg-primary dark:bg-sidebar-accent px-6 py-5 text-white md:px-8",
           winter.active && "pt-6 pb-20 md:pt-8 md:pb-16",
+          holy && "flex-col flex-nowrap items-start justify-start pt-7 pb-16",
         )}
       >
         {/* Kış teması günlerinde zemin karlı gece manzarası olur */}
         {winter.active && <WinterBand />}
-        {!winter.active && <svg
+        {/* Kandil, Ramazan ve bayramlarda camili gece manzarası */}
+        {holy && <HolyBand mahya={holy.mahya ?? ""} />}
+        {!winter.active && !holy && <svg
           aria-hidden="true"
           viewBox="0 0 420 420"
           fill="none"
@@ -168,10 +173,24 @@ export function HomeScreen() {
         </svg>}
 
         <div className="relative flex flex-col gap-1">
-          <h1 id="welcome-title" className="text-2xl font-semibold leading-tight">
+          <h1
+            id="welcome-title"
+            className={cn(
+              "leading-tight font-semibold",
+              holy ? "pr-20 text-base text-[#ffdf9e] lg:pr-0" : "text-2xl",
+            )}
+          >
             Hoş geldiniz{fullName ? `, Sayın ${fullName}` : ""}
           </h1>
           <p className="text-sm text-sidebar-primary">{today}</p>
+          {holy && (
+            <div className="season-band-text mt-3">
+              <h2 className="text-2xl leading-tight font-semibold md:text-[28px]">
+                {holy.title(fullName)}
+              </h2>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#d4f1f8]">{holy.text}</p>
+            </div>
+          )}
         </div>
 
         {loaded && (

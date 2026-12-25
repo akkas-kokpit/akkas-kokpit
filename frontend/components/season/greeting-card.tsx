@@ -10,20 +10,8 @@ import {
   markGreetingSeen,
   subscribeSeason,
 } from "@/lib/season";
-import { cn } from "@/lib/utils";
 
-function Crescent() {
-  return (
-    <svg viewBox="0 0 52 52" className="size-12 shrink-0" fill="#e8d3a0" aria-hidden="true">
-      <path d="M33 6A21 21 0 1 0 46 35A17 17 0 1 1 33 6Z" />
-      <circle cx="42" cy="15" r="1.6" />
-      <circle cx="48" cy="24" r="1.1" />
-      <circle cx="36" cy="22" r="1.1" />
-    </svg>
-  );
-}
-
-/** Ana sayfanın üstündeki yeni yıl / kandil / bayram kartı. Tarihler ve metinler: lib/season.ts */
+/** Ana sayfanın üstündeki yeni yıl kartı. Tarih ve metin: lib/season.ts */
 export function GreetingCard({ userId, fullName }: { userId: number; fullName: string }) {
   const day = useSeasonDay();
   const greeting = useSyncExternalStore(
@@ -37,32 +25,18 @@ export function GreetingCard({ userId, fullName }: { userId: number; fullName: s
   }, [greeting, day, userId]);
 
   if (!greeting) return null;
-  const isNewYear = greeting.kind === "yeni-yil";
 
   return (
     <section
       aria-label={greeting.title(fullName)}
-      className={cn(
-        "flex items-center gap-4 rounded-2xl px-5 py-5 md:px-8",
-        isNewYear
-          ? "border border-[#b9dfe8] bg-[#e0f3f8] text-[#0b3f4c]"
-          : "bg-[#0e3a4a] text-white dark:bg-[#12303f]",
-      )}
+      className="flex items-center gap-4 rounded-2xl border border-[#b9dfe8] bg-[#e0f3f8] px-5 py-5 text-[#0b3f4c] md:px-8"
     >
-      {isNewYear ? (
-        <Snowflake className="size-10 shrink-0 text-[#1f8a9c]" strokeWidth={1.5} aria-hidden />
-      ) : (
-        <Crescent />
-      )}
+      <Snowflake className="size-10 shrink-0 text-[#1f8a9c]" strokeWidth={1.5} aria-hidden />
 
       <div className="min-w-0 flex-1">
         <h2 className="text-lg leading-snug font-semibold">{greeting.title(fullName)}</h2>
-        <p className={cn("mt-1 text-sm leading-relaxed", isNewYear ? "text-[#2f5564]" : "text-[#c9dde4]")}>
-          {greeting.text}
-        </p>
-        <p className={cn("mt-2 text-xs font-medium", isNewYear ? "text-[#126a84]" : "text-[#e8d3a0]")}>
-          Akkaş Group
-        </p>
+        <p className="mt-1 text-sm leading-relaxed text-[#2f5564]">{greeting.text}</p>
+        <p className="mt-2 text-xs font-medium text-[#126a84]">Akkaş Group</p>
       </div>
 
       <button

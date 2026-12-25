@@ -3,5 +3,5 @@
  * aynı görünüm). Menü ve diğer sayfalar etkilenmez; telefon ve tablette normal boyuttadır.
  */
 export default function OffersLayout({ children }: { children: React.ReactNode }) {
-      return <div className="lg:[zoom:0.65]">{children}</div>;
+      return <div className="lg:[zoom:0.75]">{children}</div>;
 }

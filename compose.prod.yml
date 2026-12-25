@@ -67,6 +67,8 @@ services:
       DAILY_REPORT_REMINDER_HOUR: "${DAILY_REPORT_REMINDER_HOUR:-21}"
       DAILY_ENTRY_REMINDERS: "${DAILY_ENTRY_REMINDERS:-}"
       DAILY_ENTRY_REMINDER_HOUR: "${DAILY_ENTRY_REMINDER_HOUR:-9}"
+      # Yılbaşı, kandil ve bayram kutlamaları (telefon bildirimi; canlıda varsayılan açık)
+      GREETING_PUSH: "${GREETING_PUSH:-on}"
       # Gönderilmemiş müşteri ziyareti hatırlatması (telefon bildirimi, varsayılan kapalı)
       SALES_VISIT_REMINDERS: "${SALES_VISIT_REMINDERS:-off}"
       SALES_VISIT_REMINDER_TIME: "${SALES_VISIT_REMINDER_TIME:-18:30}"
