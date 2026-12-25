@@ -111,8 +111,93 @@
   height: 12px;
   pointer-events: none;
 }
+/* Kandil, Ramazan ve bayram gecesi (holy-night.tsx) */
+@keyframes season-calm {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+.season-calm { animation: season-calm 5.5s ease-in-out infinite; }
+.season-calm-late { animation-delay: -2.7s; }
+.season-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.season-mosque {
+  height: auto;
+  overflow: visible;
+}
+.season-mosque-wide {
+  display: none;
+  position: absolute;
+  left: 17vw;
+  /* Tepeler gibi ekranla büyür; tabanı öndeki tepenin arkasında kalır */
+  bottom: max(9.2vw, 15.4vh);
+  width: min(40vw, 74vh);
+}
+.season-mosque-narrow {
+  width: min(66vw, 340px, 40vh);
+  margin: -26px 0 14px;
+}
+.season-moon {
+  position: absolute;
+  top: -52px;
+  right: -52px;
+  width: 200px;
+}
+@media (min-width: 80rem) {
+  .season-mosque-wide { display: block; }
+  .season-moon {
+    top: -7vh;
+    right: 12vw;
+    width: 300px;
+  }
+}
+/* Alçak ekranda form yukarı kadar uzanır; hilal sağ köşeye çekilir */
+@media (min-width: 80rem) and (max-height: 44rem) {
+  .season-moon {
+    top: -40px;
+    right: -50px;
+    width: 230px;
+  }
+}
+.season-band-hill,
+.season-band-ground {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+}
+.season-band > .season-band-hill { top: auto; height: 62px; }
+.season-band > .season-band-ground { top: auto; height: 30px; }
+.season-band > .season-band-moon {
+  inset: auto;
+  top: -36px;
+  right: -30px;
+  width: 170px;
+  height: 170px;
+}
+.season-band > .season-band-mosque { display: none; }
+.season-band-text {
+  max-width: 600px;
+  text-wrap: pretty;
+}
+@media (min-width: 75rem) {
+  /* Yazı camiye değmesin (menü, boşluklar ve cami çıkınca kalan yer) */
+  .season-band-text { max-width: min(600px, calc(100vw - 740px)); }
+  .season-band > .season-band-mosque {
+    display: block;
+    inset: auto;
+    right: 10%;
+    bottom: 14px;
+    width: auto;
+    height: calc(100% - 22px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .season-flake { display: none; }
   .season-light,
+  .season-calm,
   .season-aurora { animation: none; }
 }
