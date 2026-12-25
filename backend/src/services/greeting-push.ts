@@ -60,12 +60,10 @@ function bayram(id: string, day: string, title: string): GreetingPush {
     };
 }
 
-const MIRAC_2027 = holyNight("mirac-2027-01", "2027-01-04", "Miraç Kandiliniz mübarek olsun");
-
 /** Dini günler: Diyanet 2027 takvimi. Ekrandaki karşılıkları: frontend/lib/season.ts */
 const GREETING_PUSHES: GreetingPush[] = [
     NEW_YEAR_2027,
-    MIRAC_2027,
+    holyNight("mirac-2027-01", "2027-01-04", "Miraç Kandiliniz mübarek olsun"),
     holyNight("berat-2027", "2027-01-22", "Berat Kandiliniz mübarek olsun"),
     {
         id: "ramazan-2027",
@@ -83,9 +81,10 @@ const GREETING_PUSHES: GreetingPush[] = [
     holyNight("mirac-2027-12", "2027-12-24", "Miraç Kandiliniz mübarek olsun"),
 ];
 
-/** Bildirim durumu sayfasındaki deneme düğmeleri */
-const TESTS = { greeting: NEW_YEAR_2027, "greeting-mirac": MIRAC_2027 };
-export type GreetingTest = keyof typeof TESTS;
+/** Bildirim durumu sayfasındaki deneme listesi */
+export function listGreetings() {
+    return GREETING_PUSHES.map(({ id, day, hour, title }) => ({ id, day, hour, title: title("") }));
+}
 
 const CHECK_EVERY_MS = 60 * 1000;
 /** Belirlenen saatten sonra en fazla bu kadar saat gönderilir (sunucu kapalıysa) */
@@ -120,15 +119,17 @@ function payloadOf(greeting: GreetingPush, person: Omit<Person, "id">) {
     };
 }
 
-/** Deneme: yalnız isteği yapan kişiye gerçek kutlamanın aynısı; kayıt tutulmaz */
-export async function sendGreetingTest(userId: number, test: GreetingTest) {
+/** Deneme: yalnız isteği yapan kişiye gerçek kutlamanın aynısı; kayıt tutulmaz. Kutlama yoksa null. */
+export async function sendGreetingTest(userId: number, greetingId: string) {
+    const greeting = GREETING_PUSHES.find((item) => item.id === greetingId);
+    if (!greeting) return null;
     const person = await prisma.user.findUniqueOrThrow({
         where: { id: userId },
         select: { firstName: true, lastName: true },
     });
     return sendPushToUser(userId, {
-        ...payloadOf(TESTS[test], person),
-        tag: `push-test-${test}`,
+        ...payloadOf(greeting, person),
+        tag: `push-test-${greeting.id}`,
     });
 }
 

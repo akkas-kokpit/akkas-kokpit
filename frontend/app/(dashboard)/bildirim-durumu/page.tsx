@@ -5,11 +5,23 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   getPushDiagnostics,
+  getPushGreetings,
   requestAndSubscribe,
   sendTestPush,
   type PushDiagnostics,
+  type PushGreeting,
   type TestPushType,
 } from "@/lib/push";
+
+/** "2027-01-04" → "4 Ocak 2027 Pazartesi" */
+function formatDay(day: string) {
+  return new Date(`${day}T12:00:00`).toLocaleDateString("tr-TR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    weekday: "long",
+  });
+}
 
 /**
  * Bildirim durum sayfası: menüde yok; ana sayfadaki "Telefon bildirimleri
@@ -21,6 +33,7 @@ export default function PushStatusPage() {
   const [info, setInfo] = useState<PushDiagnostics | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [greetings, setGreetings] = useState<PushGreeting[]>([]);
 
   const refresh = useCallback(() => {
     getPushDiagnostics()
@@ -30,6 +43,9 @@ export default function PushStatusPage() {
 
   useEffect(() => {
     refresh();
+    getPushGreetings()
+      .then(setGreetings)
+      .catch(() => setGreetings([]));
   }, [refresh]);
 
   async function handleRequest() {
@@ -39,10 +55,10 @@ export default function PushStatusPage() {
     refresh();
   }
 
-  async function handleTest(type: TestPushType) {
+  async function handleTest(type: TestPushType, greetingId?: string) {
     setBusy(true);
     try {
-      const result = await sendTestPush(type);
+      const result = await sendTestPush(type, greetingId);
       setMessage(
         result.delivered > 0
           ? `Deneme bildirimi ${result.delivered} cihaza gönderildi.`
@@ -117,33 +133,52 @@ export default function PushStatusPage() {
         >
           Deneme: rapor hatırlatması
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void handleTest("greeting")}
-          disabled={busy}
-        >
-          Deneme: yılbaşı kutlaması
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void handleTest("greeting-mirac")}
-          disabled={busy}
-        >
-          Deneme: Miraç Kandili kutlaması
-        </Button>
         <Button type="button" variant="ghost" onClick={refresh} disabled={busy}>
           Durumu yenile
         </Button>
       </div>
 
+      {greetings.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-base font-semibold">Kutlama bildirimleri</h2>
+          <p className="text-sm text-muted-foreground">
+            Gününde bildirimi açık olan herkese gider. &quot;Dene&quot; yalnız sana gönderir.
+          </p>
+          <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+            {greetings.map((greeting) => (
+              <li key={greeting.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">{greeting.title}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatDay(greeting.day)}, {String(greeting.hour).padStart(2, "0")}:00
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleTest("greeting", greeting.id)}
+                  disabled={busy}
+                  aria-label={`Dene: ${greeting.title}, ${formatDay(greeting.day)}`}
+                >
+                  Dene
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {info && (
         <p className="text-[11px] break-all text-muted-foreground">{info.userAgent}</p>
       )}
 
+      {/* Liste uzun olduğu için sonuç hep ekranın altında görünür */}
       {message && (
-        <p role="status" className="rounded-lg bg-secondary px-3 py-2 text-sm">
+        <p
+          role="status"
+          className="sticky bottom-3 rounded-lg border border-border bg-secondary px-3 py-2 text-sm shadow-lg"
+        >
           {message}
         </p>
       )}
