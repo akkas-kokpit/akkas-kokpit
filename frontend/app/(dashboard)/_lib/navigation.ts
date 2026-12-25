@@ -82,6 +82,7 @@ export const PERMISSION_GROUPS = [
   "Müşteri ziyaretleri",
   "İSG",
   "İSG Takip",
+  "KVK",
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
   "İletişim Merkezi",
@@ -624,6 +625,19 @@ export const navigationItems = [
     permission: "isg-tracking:view",
     permissionLabel: "İSG Takip sayfasını görüntüle",
     permissionGroup: "İSG Takip",
+    newUntil: "2027-03-31",
+  },
+
+  /* ---------- KVK Yönetim ---------- */
+  {
+    // KVK firmaları, uzmanları ve sözleşme takibi. KVK uzmanları görmez,
+    // yalnız izin verilen yöneticiler kullanır; tek izin sayfanın tamamını açar.
+    label: "KVK Yönetim",
+    href: "/kvk",
+    icon: ShieldCheck,
+    permission: "kvk:manage",
+    permissionLabel: "KVK Yönetim Paneli'ni kullan",
+    permissionGroup: "KVK",
     newUntil: "2027-03-31",
   },
 

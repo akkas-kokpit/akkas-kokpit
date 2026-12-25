@@ -39,6 +39,7 @@ export const PERMISSIONS = [
   "isg-firms:manage",
   "isg-calendar:manage",
   "isg-tracking:view",
+  "kvk:manage",
   "checkup:manage",
   "checkup:report",
   "payroll:manage",
