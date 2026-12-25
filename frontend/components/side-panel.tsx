@@ -25,9 +25,6 @@ interface SidePanelProps {
   zoom?: number;
 }
 
-/** Panel genişliği (rem): sm:max-w-lg / 2xl ile aynı */
-const PANEL_REM = { md: 32, lg: 42 } as const;
-
 /**
  * Sağdan açılan standart panel. Arka plan kararır; Esc, dışarı tıklama ya da
  * X düğmesi kapatır. Kaydedilmemiş değişiklik soruları onClose içinde yapılır. Formlar, ayrıntılar ve kayıt düzenleme hep bununla açılır.
@@ -106,12 +103,6 @@ export function SidePanel({
               ? "sm:max-w-2xl"
               : "sm:max-w-lg",
         )}
-        // Küçültülmüş panel genişliği de aynı oranda daralır
-        style={
-          scale && size !== "xl"
-            ? { maxWidth: `${PANEL_REM[size] * scale}rem` }
-            : undefined
-        }
       >
         {showClose && (
           <Button
