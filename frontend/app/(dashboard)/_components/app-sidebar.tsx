@@ -14,6 +14,7 @@ import {
 import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { PersonAvatar } from "@/components/person-avatar";
 import { LightSnow } from "@/components/season/light-snow";
+import { SnowLedge } from "@/components/season/winter-home";
 import { useWinter } from "@/hooks/use-season";
 import { logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -540,6 +541,7 @@ export function AppSidebar() {
           collapsed ? "p-2" : "p-3",
         )}
       >
+        {winter.active && <SnowLedge />}
         <button
           type="button"
           onClick={handleLogout}

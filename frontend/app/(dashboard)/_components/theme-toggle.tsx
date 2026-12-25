@@ -172,7 +172,7 @@ export function ThemeToggle({ className }: { className?: string }) {
               className="mt-4 flex h-10 w-full items-center gap-2 rounded-lg bg-muted px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <Snowflake className="size-4 text-ring" aria-hidden />
-              Kar ve ışıklar
+              Kış teması
               <span className="ml-auto text-xs font-medium text-muted-foreground">
                 {winter.enabled ? "Açık" : "Kapalı"}
               </span>

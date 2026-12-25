@@ -21,8 +21,6 @@ export type SnowLayout = {
   width: number;
   height: number;
   card: { left: number; right: number; top: number; bottom: number };
-  /** Bu x değerinden sonrası açık renkli zemin (kar beyaz görünmez, hafif mavi çizilir) */
-  lightFrom: number;
 };
 
 function clamp(value: number, min: number, max: number) {
@@ -75,7 +73,7 @@ export class SnowEngine {
       );
       this.balls = [];
       this.particles = [];
-      const count = this.snowing ? Math.round(clamp(layout.width / 11, 30, 120)) : 0;
+      const count = this.snowing ? Math.round(clamp(layout.width / 9, 40, 160)) : 0;
       this.flakes = Array.from({ length: count }, () =>
         this.newFlake(Math.random() * layout.height),
       );
@@ -296,11 +294,14 @@ export class SnowEngine {
     ball.y += ball.vy;
     ball.angle += ball.vx / ball.r;
 
-    if (ball.x < ball.r) {
-      ball.x = ball.r;
+    // Telefonda kartın yanı dardır: top sığmıyorsa ekranın kenarına kadar gidip düşer
+    const gap = Math.min(card.left, width - card.right);
+    const edge = gap < ball.r * 2 ? 2 : ball.r;
+    if (ball.x < edge) {
+      ball.x = edge;
       ball.vx *= -0.4;
-    } else if (ball.x > width - ball.r) {
-      ball.x = width - ball.r;
+    } else if (ball.x > width - edge) {
+      ball.x = width - edge;
       ball.vx *= -0.4;
     }
 
@@ -350,7 +351,7 @@ export class SnowEngine {
     return true;
   }
 
-  private drawPile(pile: number[], left: number, base: number, fill: string | CanvasGradient) {
+  private drawPile(pile: number[], left: number, base: number, fill: string) {
     const c = this.context;
     c.beginPath();
     pile.forEach((height, i) => {
@@ -370,30 +371,21 @@ export class SnowEngine {
   private draw() {
     if (!this.layout) return;
     const c = this.context;
-    const { width, height, card, lightFrom } = this.layout;
+    const { width, height, card } = this.layout;
     c.clearRect(0, 0, width, height);
 
     for (const flake of this.flakes) {
       c.globalAlpha = 0.35 + flake.r * 0.2;
-      c.fillStyle = flake.x >= lightFrom ? "#94c1cc" : "#ffffff";
+      c.fillStyle = "#ffffff";
       c.beginPath();
       c.arc(flake.x, flake.y, flake.r, 0, Math.PI * 2);
       c.fill();
     }
     c.globalAlpha = 1;
 
-    // Açık zeminde ve beyaz kartın üstünde kar seçilsin diye buz mavisi
-    const white = "#f7fcfd";
-    const ice = "#cfe8ef";
-    this.drawPile(this.cap, card.left, card.top + 1, ice);
-    if (lightFrom > 0 && lightFrom < width) {
-      const blend = c.createLinearGradient(lightFrom - 60, 0, lightFrom + 60, 0);
-      blend.addColorStop(0, white);
-      blend.addColorStop(1, ice);
-      this.drawPile(this.ground, 0, height + 2, blend);
-    } else {
-      this.drawPile(this.ground, 0, height + 2, lightFrom <= 0 ? ice : white);
-    }
+    // Beyaz kartın üstündeki kar seçilsin diye hafif buz mavisi
+    this.drawPile(this.cap, card.left, card.top + 1, "#d9f0f6");
+    this.drawPile(this.ground, 0, height + 2, "#f7fcfd");
 
     c.lineWidth = 1;
     for (const ball of this.balls) {
@@ -409,7 +401,7 @@ export class SnowEngine {
     }
 
     for (const p of this.particles) {
-      c.fillStyle = p.x >= lightFrom ? "#a9ced7" : "#ffffff";
+      c.fillStyle = "#ffffff";
       c.beginPath();
       c.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       c.fill();
