@@ -577,7 +577,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
           </div>
           <div className="space-y-3 border-t pt-3">
             <p className="text-xs text-muted-foreground">
-              İş hedefleri: günlük rapor herkese; ziyaret ve teklif yalnızca Müşteri Ziyaret Raporum / Teklifler izni
+              İş hedefleri: günlük rapor herkese; ziyaret ve teklif yalnızca Müşteri Ziyaret Kaydı / Teklifler izni
               olanlara uygulanır. Hedefler aylık girilir; dönemin uzunluğuna göre oranlanır (3 aylık dönemde 3 katı,
               haftalıkta yaklaşık dörtte biri) ve kişinin izinli günleri düşülür.
             </p>
