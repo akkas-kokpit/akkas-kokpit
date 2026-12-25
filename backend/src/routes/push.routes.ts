@@ -17,7 +17,7 @@ import {
   dailyEntryReminderPayload,
   todayPlateOf,
 } from "../services/daily-entry-reminders.js";
-import { sendGreetingTest } from "../services/greeting-push.js";
+import { listGreetings, sendGreetingTest } from "../services/greeting-push.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 
 /**
@@ -174,13 +174,22 @@ pushRouter.post(
  * - { type: "daily-report" } (varsayılan): akşam rapor hatırlatması
  * - { type: "daily-entry" }: sabah araç planı hatırlatması (bugün aracı yoksa
  *   plaka yerine "ARAÇ YOK" yazar)
- * - { type: "greeting" }: yılbaşı kutlaması, { type: "greeting-mirac" }: Miraç Kandili
+ * - { type: "greeting", greetingId }: yılbaşı, kandil ya da bayram kutlaması
+ *   (seçenekler: GET /push/greetings)
  */
 const testBody = z.object({
   body: z
-    .object({ type: z.enum(["daily-report", "daily-entry", "greeting", "greeting-mirac"]).optional() })
+    .object({
+      type: z.enum(["daily-report", "daily-entry", "greeting"]).optional(),
+      greetingId: z.string().max(60).optional(),
+    })
     .optional()
     .default({}),
+});
+
+/** Bildirimi gönderilecek kutlamalar (deneme listesi için) */
+pushRouter.get("/greetings", authenticate, (_req: Request, res: Response) => {
+  res.status(HTTP_STATUS.OK).json({ greetings: listGreetings() });
 });
 
 pushRouter.post(
@@ -190,10 +199,15 @@ pushRouter.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = userIdOf(req);
-      const type = (req.body as { type?: string } | undefined)?.type;
+      const { type, greetingId } = (req.body ?? {}) as { type?: string; greetingId?: string };
 
-      if (type === "greeting" || type === "greeting-mirac") {
-        res.status(HTTP_STATUS.OK).json(await sendGreetingTest(userId, type));
+      if (type === "greeting") {
+        const result = await sendGreetingTest(userId, greetingId ?? "");
+        if (!result) {
+          res.status(HTTP_STATUS.NOT_FOUND).json({ message: "Kutlama bulunamadı." });
+          return;
+        }
+        res.status(HTTP_STATUS.OK).json(result);
         return;
       }
 
