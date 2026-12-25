@@ -248,7 +248,6 @@ export function PayrollHubScreen() {
             </ul>
             <p className="mt-3 text-xs text-muted-foreground">
               Bordroya esas ücretler <Link href="/bordrolama/ucret-kartlari" className="underline">Ücret Kartları</Link>&apos;ndan girilir.
-              Tek kişilik deneme hesabı için <Link href="/bordro-hesaplama" className="underline">Bordro Hesaplama</Link>.
             </p>
           </section>
 
