@@ -6,6 +6,7 @@ import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/error-handler.js";
 
 import { announcementRouter } from "./routes/announcement.routes.js";
+import { birthdayRouter } from "./routes/birthday.routes.js";
 import { chatRouter } from "./routes/chat.routes.js";
 import { assignmentRouter } from "./routes/assignment.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
@@ -151,6 +152,7 @@ app.use("/api/trainings", trainingRouter);
 // Duyurular
 app.use("/api/announcements", announcementRouter);
 app.use("/api/chat", chatRouter);
+app.use("/api/birthdays", birthdayRouter);
 
 // Bordro
 app.use("/api/payroll", payrollRouter);
