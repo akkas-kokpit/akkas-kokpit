@@ -837,7 +837,13 @@ export function EmploymentSection(props: SectionProps) {
   );
 }
 
-export function ProfileSection(props: SectionProps) {
+export function ProfileSection({
+  hideConsultant = false,
+  ...props
+}: SectionProps & {
+  /** true: "Danışman Görüşleri" görünmez (formu müşteri tek başına dolduruyor) */
+  hideConsultant?: boolean;
+}) {
   const { values, set, fieldErrors } = props;
 
   return (
@@ -869,15 +875,17 @@ export function ProfileSection(props: SectionProps) {
           error={fieldErrors.companyOpinions}
         />
 
-        <TextField
-          id="consultantOpinions"
-          label="Danışman Görüşleri"
-          multiline
-          rows={2}
-          value={values.consultantOpinions ?? ""}
-          onChange={(next) => set("consultantOpinions", next)}
-          error={fieldErrors.consultantOpinions}
-        />
+        {!hideConsultant && (
+          <TextField
+            id="consultantOpinions"
+            label="Danışman Görüşleri"
+            multiline
+            rows={2}
+            value={values.consultantOpinions ?? ""}
+            onChange={(next) => set("consultantOpinions", next)}
+            error={fieldErrors.consultantOpinions}
+          />
+        )}
       </div>
     </FormSection>
   );

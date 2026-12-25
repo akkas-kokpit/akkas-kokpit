@@ -674,7 +674,7 @@ export const navigationItems = [
     // Müşterinin önünde doldurulan form: liste ve "Yeni firma" adımı yok,
     // doğrudan boş Check-Up formu açılır. Firma adı elle yazılır, kayıtlı
     // firmalar önerilmez. Check-Up Formu ile aynı izin ("checkup:manage");
-    // ayrı yetki gerekmez. Sayfa: (dashboard)/musteri-arayuzu/page.tsx
+    // ayrı yetki gerekmez. Sayfa: app/musteri-arayuzu/staff-page.tsx
     label: "Özel Müşteri Arayüzü",
     href: "/musteri-arayuzu",
     icon: UserRound,

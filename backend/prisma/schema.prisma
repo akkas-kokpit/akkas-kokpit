@@ -177,6 +177,7 @@ model User {
   // Checkup: oluşturduğu ve son güncellediği firma formları
   checkupsCreated          Checkup[]                        @relation("CheckupCreatedBy")
   checkupsUpdated          Checkup[]                        @relation("CheckupUpdatedBy")
+  checkupFormLinks         CheckupFormLink[]
   // Checkup raporu: oluşturduğu / yüklediği Word sürümleri ve verdiği onaylar
   checkupReportFiles       CheckupReportFile[]              @relation("CheckupReportFileCreatedBy")
   checkupReportApprovals   CheckupReportApproval[]          @relation("CheckupReportApprovedBy")
@@ -883,6 +884,7 @@ model Checkup {
 
   reportFiles     CheckupReportFile[]
   reportApprovals CheckupReportApproval[]
+  formLinks       CheckupFormLink[]
 
   /// Firma kaydına bağlantı (ziyaretteki gibi; sadece yetkisi olanların kayıtları)
   customerId   Int?
@@ -892,6 +894,23 @@ model Checkup {
   @@index([companyName])
   @@index([updatedAt])
   @@index([customerId])
+}
+
+/// Müşteriye gönderilen tek kullanımlık Check-Up form linki (giriş gerektirmez)
+model CheckupFormLink {
+  id          Int       @id @default(autoincrement())
+  tokenHash   String    @unique // Linkteki kodun SHA-256 özeti; kodun kendisi saklanmaz
+  companyName String? // Formda dolu gelecek firma adı
+  usedAt      DateTime? // Form gönderildi
+  revokedAt   DateTime? // İptal edildi
+  checkupId   Int?
+  createdById Int
+  createdAt   DateTime  @default(now())
+
+  checkup   Checkup? @relation(fields: [checkupId], references: [id], onDelete: SetNull)
+  createdBy User     @relation(fields: [createdById], references: [id])
+
+  @@index([createdById, createdAt])
 }
 
 model Module {

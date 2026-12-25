@@ -118,7 +118,9 @@ export function getSectionProgress(
   data: CheckupData,
   fields: (keyof CheckupData)[],
 ) {
-  const answered = fields.filter((key) => {
+  // undefined: ekranda gösterilmeyen alan (bkz. checkup-form progressValues)
+  const visible = fields.filter((key) => data[key] !== undefined);
+  const answered = visible.filter((key) => {
     if (key === "contactPersons") {
       return (
         data.contactPersons.length > 0 &&
@@ -135,7 +137,7 @@ export function getSectionProgress(
     return isAnswered(data[key]);
   }).length;
 
-  return { answered, total: fields.length };
+  return { answered, total: visible.length };
 }
 export function getCompletion(data: CheckupData) {
   const fields = CHECKUP_SECTIONS.flatMap((section) => section.fields);

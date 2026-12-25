@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
-import { useSessionUser } from "@/components/auth/route-guard";
+import { useOptionalSessionUser } from "@/components/auth/route-guard";
 import { getFieldErrors } from "@/lib/api";
 import {
   createCheckup,
@@ -62,6 +62,7 @@ export function CheckupForm({
   initialValues,
   onCreated,
   variant = "default",
+  onPublicSubmit,
 }: {
   initialId: number | null;
   initialValues: CheckupData;
@@ -73,14 +74,22 @@ export function CheckupForm({
    * firmalar (öneri ya da "benzer firma" sorusuyla) müşteriye gösterilmez.
    */
   variant?: "default" | "customer";
+  /**
+   * Müşterinin girişsiz linkten doldurduğu form: kayıt yerine bu çağrılır.
+   * "Danışman Görüşleri" gizlenir, düğme "Gönder" olur.
+   */
+  onPublicSubmit?: (values: CheckupData) => Promise<void>;
 }) {
   const isCustomerView = variant === "customer";
   const router = useRouter();
-  const user = useSessionUser();
-    const canDelete = !isCustomerView && hasPermission(user, "checkup:delete");
+  const isPublic = onPublicSubmit !== undefined;
+  // Müşterinin linkle açtığı sayfada giriş yapan kullanıcı yoktur
+  const user = useOptionalSessionUser();
+    const canDelete = !isCustomerView && user !== null && hasPermission(user, "checkup:delete");
   // Analiz raporu sekmesi sadece raporu yükleyen ya da onaylayanlara görünür
   const canSeeReport =
     !isCustomerView &&
+    user !== null &&
     (hasPermission(user, "checkup:report-upload") || hasPermission(user, "checkup:approve"));
 
   // Form verisi
@@ -133,7 +142,11 @@ export function CheckupForm({
     window.scrollTo({ top: 0 });
   }, []);
 
-  const completion = getCompletion(values);
+  // Müşteriye gizlenen alan (undefined) doluluk hesabına girmez
+  const progressValues: CheckupData = isPublic
+    ? { ...values, consultantOpinions: undefined as unknown as null }
+    : values;
+  const completion = getCompletion(progressValues);
   const activeSection = useActiveSection();
   const [isSidebarCollapsed, toggleSidebar] = useSidebarCollapsed();
   useUnsavedChangesGuard(isDirty, setPendingHref);
@@ -243,6 +256,11 @@ export function CheckupForm({
     const payload = { ...values, ...(firmOverride.current ?? {}) };
 
     try {
+      if (onPublicSubmit) {
+        await onPublicSubmit(payload);
+        setIsDirty(false);
+        return;
+      }
       if (isNew) {
         const created = await createCheckup(payload);
         setCheckupId(created.id);
@@ -286,13 +304,15 @@ export function CheckupForm({
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6 lg:[zoom:0.8]">
             <CheckupHeader
         title={
-          isCustomerView
+          isPublic
+            ? "Firma Bilgi Formu"
+            : isCustomerView
             ? "Müşteri Arayüzü"
             : checkupId === null
               ? "Yeni firma"
               : values.companyName || "Firma"
         }
-        subtitle={isCustomerView ? values.companyName.trim() || "Firma Bilgi Formu" : undefined}
+        subtitle={isPublic ? "Akkaş Group" : isCustomerView ? values.companyName.trim() || "Firma Bilgi Formu" : undefined}
         completion={completion}
         onBack={isCustomerView ? undefined : () => goToList()}
       />
@@ -323,11 +343,11 @@ export function CheckupForm({
         className="flex flex-col gap-6"
       >
       {/* Telefonda bölüm şeridi (bilgisayarda soldaki menü kullanılır) */}
-      <CheckupMobileSections values={values} activeSection={activeSection} />
+      <CheckupMobileSections values={progressValues} activeSection={activeSection} />
 
       <div className="flex items-start gap-4 lg:gap-6">
         <CheckupSidebar
-          values={values}
+          values={progressValues}
           percent={completion.percent}
           isDirty={isDirty}
           activeSection={activeSection}
@@ -343,11 +363,12 @@ export function CheckupForm({
           <QualitySection {...sectionProps} />
           <DocumentsSection {...sectionProps} />
           <EmploymentSection {...sectionProps} />
-          <ProfileSection {...sectionProps} />
+          <ProfileSection {...sectionProps} hideConsultant={isPublic} />
         </div>
       </div>
 
       <CheckupFooter
+        submitLabel={isPublic ? "Gönder" : undefined}
         showDelete={canDelete && checkupId !== null}
         isDeleting={isDeleting}
         isSaving={isSaving || isCheckingFirm}
