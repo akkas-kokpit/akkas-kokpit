@@ -347,6 +347,8 @@ model User {
   isgMonthPlans              IsgMonthPlan[]
   isgCheckNotes              IsgCheckNote[]               @relation("IsgCheckNoteExpert")
   isgPlansSeen               IsgPlanSeen[]
+  kvkNotes                   KvkNote[]
+  kvkLogs                    KvkFirmLog[]
   // İSG Takip: kişinin aldığı eğitimler
   isgTrainingRecords         IsgTrainingRecord[]          @relation("IsgTrainingPerson")
 }
@@ -1760,6 +1762,7 @@ model Customer {
   receivables      ReceivableBalance[]
   switchboardCalls SwitchboardCall[]
   isgFirms         IsgFirm[]
+  kvkFirm          KvkFirm?
   legalDebts       LegalDebt[]
   codes            CustomerCode[]
   createdBy        User?               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -5702,6 +5705,165 @@ model IsgCalibration {
 
   @@index([machineId, deletedAt])
   @@index([nextDate])
+}
+
+// ---------- KVK Yönetim Paneli ----------
+
+/// KVK uzmanı. Kokpit kullanıcısı değildir: yalnız firmanın kimde olduğunu gösterir.
+model KvkExpert {
+  id        Int      @id @default(autoincrement())
+  name      String
+  /// Küçük harf, Türkçe karaktersiz ad: aynı uzman iki kez eklenmesin
+  matchKey  String   @unique
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  firms KvkFirm[]
+}
+
+/// Takip sıklığı (Excel'deki pembe, açık mavi, yeşil, beyaz)
+enum KvkTracking {
+  MONTHLY // Aylık takip
+  PERIODIC // Aylık ücretli, 2-3 ayda bir ziyaret
+  YEARLY // Yıllık takip
+  YEARLY_NEW // Yıllık, ilk yılında
+}
+
+enum KvkBilling {
+  OK
+  WAITING // Yıllık sözleşmesi uzadı, fatura henüz kesilmedi (koyu mavi)
+  PROBLEM // İade fatura geldi ya da fatura kesilemiyor (kırmızı)
+}
+
+/// Sözleşmenin elimizdeki hâli
+enum KvkDocument {
+  NONE
+  COPY // Taranmışı / fotokopisi var, aslı yok
+  ORIGINAL
+}
+
+enum KvkFirmStatus {
+  ACTIVE
+  ENDED // Hizmet bitti
+}
+
+/// KVK hizmeti alan firma (KVK YÖNETİM Excel'inin karşılığı). Tablodaki renk
+/// kaydedilmez; tracking, billing ve notStarted alanlarından hesaplanır.
+/// VERBİS kullanıcı adı ve parolası bilerek tutulmaz, yalnız kaydın olup olmadığı yazılır.
+model KvkFirm {
+  id         Int           @id @default(autoincrement())
+  expertId   Int?
+  /// Resmi unvan
+  name       String
+  /// Tabloda görünen kısa ad
+  shortName  String?
+  matchKey   String        @unique
+  /// Kokpit firma kaydı (cari)
+  customerId Int?          @unique
+  status     KvkFirmStatus @default(ACTIVE)
+  endedAt    DateTime?
+
+  tracking         KvkTracking @default(MONTHLY)
+  billing          KvkBilling  @default(OK)
+  notStarted       Boolean     @default(false)
+  inAudit          Boolean     @default(false)
+  /// Her ay gidilmezse sorun çıkarıyor (Excel'deki "*")
+  mustVisitMonthly Boolean     @default(false)
+  startYear        Int?
+  /// Eski müşteri, yeniden başladı (Excel'deki "6T")
+  returning        Boolean     @default(false)
+
+  contactName String?
+  phone       String?
+  email       String?
+  address     String?
+  description String?
+  signedBy    String?
+
+  consultingDocument KvkDocument @default(NONE)
+  consultingNo       String?
+  contractDate       DateTime?   @db.Date
+  /// Excel'de tarih dışında yazılanlar ("02.01.2026-26.12.2019")
+  contractDateText   String?
+  endDate            DateTime?   @db.Date
+  durationMonths     Int?
+  autoRenew          Boolean?
+
+  prokvkDocument  KvkDocument @default(NONE)
+  prokvkNo        String?
+  prokvkOpenedAt  DateTime?   @db.Date
+  prokvkNote      String?
+  prokvkMonths    Int?
+  prokvkAutoRenew Boolean?
+  prokvkCpi       Boolean?
+
+  salesperson String?
+  meetingBy   String?
+  visitedBy   String?
+  offerText   String?
+
+  currentFee    String?
+  /// Güncel ücretin faturası kesildi (null: bilinmiyor)
+  currentFeeInvoiced Boolean?
+  auditFee      String?
+  auditCount    Int?
+  expertHistory String?
+
+  verbisRegistered Boolean?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  expert   KvkExpert?    @relation(fields: [expertId], references: [id], onDelete: Restrict)
+  customer Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  years    KvkFirmYear[]
+  notes    KvkNote[]
+  logs     KvkFirmLog[]
+
+  @@index([expertId, status])
+}
+
+/// Yıla göre ücret ve KVK eğitimi
+model KvkFirmYear {
+  firmId   Int
+  year     Int
+  fee      String?
+  training String?
+  /// Excel'deki sarı hücre: bu ücretin faturası kesildi (null: bilinmiyor)
+  feeInvoiced Boolean?
+
+  firm KvkFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+
+  @@id([firmId, year])
+}
+
+model KvkNote {
+  id          Int      @id @default(autoincrement())
+  firmId      Int
+  text        String
+  createdById Int?
+  createdAt   DateTime @default(now())
+
+  firm      KvkFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([firmId, createdAt])
+}
+
+/// Kim, ne zaman, neyi değiştirdi (uzman değişikliği dahil)
+model KvkFirmLog {
+  id        Int      @id @default(autoincrement())
+  firmId    Int
+  text      String
+  userId    Int?
+  createdAt DateTime @default(now())
+
+  firm KvkFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  user User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([firmId, createdAt])
 }
 
 /* ---------------------------------------------------------------------------
