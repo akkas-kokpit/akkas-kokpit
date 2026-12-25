@@ -202,9 +202,10 @@ export function VisitFormPanel({
   );
   const [otherService, setOtherService] = useState(visit?.otherService ?? "");
   const hasOther = services.includes("DIGER");
-  // Yeni ziyarette "Yüz yüze" seçili gelir
-  const [meetingType, setMeetingType] = useState<MeetingType>(
-    visit?.meetingType ?? "IN_PERSON",
+  // Yeni ziyarette hiçbiri seçili gelmez: kişi görüşme şeklini kendisi seçer
+  // (hazır "Yüz yüze" telefon görüşmelerinde de değiştirilmeden kalıyordu)
+  const [meetingType, setMeetingType] = useState<MeetingType | null>(
+    visit?.meetingType ?? null,
   );
   const [notes, setNotes] = useState(visit?.notes ?? "");
   const [potentialJobs, setPotentialJobs] = useState(
@@ -345,6 +346,9 @@ export function VisitFormPanel({
     // E-posta zorunlu değil; yazıldıysa biçimi doğru olmalı
     if (email.trim() !== "" && !EMAIL_RE.test(email.trim()))
       errors.email = "E-posta ad@firma.com biçiminde olmalıdır.";
+    if (!meetingType)
+      errors.meetingType =
+        "Görüşme şeklini seçin: Yüz yüze, Online ya da Telefon.";
     if (notes.trim() === "") errors.notes = "Ziyaret notları zorunludur.";
     if (hasOther && otherService.trim() === "")
       errors.otherService = "Diğer hizmeti yazın.";
@@ -403,7 +407,7 @@ export function VisitFormPanel({
     const errors = validate();
     setError(null);
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0 || !meetingType) return;
 
     setIsSubmitting(true);
 
@@ -568,12 +572,18 @@ export function VisitFormPanel({
                 id="meeting-type-label"
                 className="text-xs font-medium text-muted-foreground"
               >
-                Görüşme şekli
+                Görüşme şekli *
               </span>
               <div
                 role="radiogroup"
                 aria-labelledby="meeting-type-label"
-                className="flex h-9 items-center rounded-lg border border-input bg-background p-0.5"
+                aria-invalid={!!fieldErrors.meetingType}
+                className={cn(
+                  "flex h-9 items-center rounded-lg border bg-background p-0.5",
+                  fieldErrors.meetingType
+                    ? "border-destructive ring-3 ring-destructive/20"
+                    : "border-input",
+                )}
               >
                 {MEETING_TYPES.map((type) => {
                   const isOn = meetingType === type;
@@ -593,7 +603,10 @@ export function VisitFormPanel({
                         name="meeting-type"
                         value={type}
                         checked={isOn}
-                        onChange={() => setMeetingType(type)}
+                        onChange={() => {
+                          setMeetingType(type);
+                          clearError("meetingType");
+                        }}
                         className="sr-only"
                       />
                       {MEETING_TYPE_LABELS[type]}
