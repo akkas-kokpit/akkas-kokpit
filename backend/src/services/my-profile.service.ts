@@ -1,7 +1,9 @@
 import { prisma } from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
+import { isBirthdayOn } from "../utils/birthday.js";
 import { decrypt } from "../utils/crypto.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { todayInIstanbul } from "../utils/istanbul-date.js";
 import { isValidPlate, normalizePlate } from "../utils/normalize-plate.js";
 import { assertPhoneAvailable } from "../utils/phone-owner.js";
 import { photoUrlFor } from "../utils/profile-photo-storage.js";
@@ -156,6 +158,15 @@ function normalizePhone(
 }
 
 export class MyProfileService {
+    /** Bugün (İstanbul) kişinin doğum günü mü; kartta tarih yoksa false */
+    async isBirthdayToday(userId: number): Promise<boolean> {
+        const profile = await prisma.personnelProfile.findUnique({
+            where: { userId },
+            select: { birthDate: true },
+        });
+        return isBirthdayOn(profile?.birthDate, todayInIstanbul());
+    }
+
     async get(userId: number): Promise<MyProfile> {
         const user = await prisma.user.findUnique({
             where: { id: userId },
