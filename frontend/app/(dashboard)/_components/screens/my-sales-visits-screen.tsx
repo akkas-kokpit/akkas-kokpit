@@ -58,6 +58,9 @@ function pickerLabel(date: string, today: string): string {
 
 type Panel = { mode: "create" } | { mode: "edit"; visitId: number } | null;
 
+/** Yan panelin ölçeği: satis-ziyaretlerim/layout.tsx'teki lg:[zoom:0.75] ile aynı tutun */
+const PAGE_ZOOM = 0.75;
+
 export function MySalesVisitsScreen() {
   const [today] = useState(todayIstanbul);
   const [date, setDate] = useState(today);
@@ -432,6 +435,7 @@ export function MySalesVisitsScreen() {
       {panel && (
         <SidePanel
           size="lg"
+          zoom={PAGE_ZOOM}
           label={panel.mode === "edit" ? "Ziyareti düzenle" : "Yeni ziyaret"}
           onClose={requestClosePanel}
         >
