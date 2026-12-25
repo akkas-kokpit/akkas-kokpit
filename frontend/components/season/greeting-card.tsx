@@ -24,7 +24,7 @@ function Crescent() {
 }
 
 /** Ana sayfanın üstündeki yeni yıl / kandil / bayram kartı. Tarihler ve metinler: lib/season.ts */
-export function GreetingCard({ userId, firstName }: { userId: number; firstName: string }) {
+export function GreetingCard({ userId, fullName }: { userId: number; fullName: string }) {
   const day = useSeasonDay();
   const greeting = useSyncExternalStore(
     subscribeSeason,
@@ -41,7 +41,7 @@ export function GreetingCard({ userId, firstName }: { userId: number; firstName:
 
   return (
     <section
-      aria-label={greeting.title(firstName)}
+      aria-label={greeting.title(fullName)}
       className={cn(
         "flex items-center gap-4 rounded-2xl px-5 py-5 md:px-8",
         isNewYear
@@ -56,7 +56,7 @@ export function GreetingCard({ userId, firstName }: { userId: number; firstName:
       )}
 
       <div className="min-w-0 flex-1">
-        <h2 className="text-lg leading-snug font-semibold">{greeting.title(firstName)}</h2>
+        <h2 className="text-lg leading-snug font-semibold">{greeting.title(fullName)}</h2>
         <p className={cn("mt-1 text-sm leading-relaxed", isNewYear ? "text-[#2f5564]" : "text-[#c9dde4]")}>
           {greeting.text}
         </p>

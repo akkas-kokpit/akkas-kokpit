@@ -14,7 +14,7 @@ export type Greeting = {
   /** İlk ve son gün (dahil), YYYY-AA-GG */
   from: string;
   to: string;
-  title: (firstName: string) => string;
+  title: (fullName: string) => string;
   text: string;
 };
 
@@ -44,7 +44,7 @@ const GREETINGS: Greeting[] = [
     kind: "yeni-yil",
     from: NEW_YEAR,
     to: WINTER.to,
-    title: (firstName) => `Hayırlı seneler${firstName ? ` ${firstName}` : ""}`,
+    title: (fullName) => `Hayırlı seneler${fullName ? `, Sayın ${fullName}` : ""}`,
     text: "2027'nin sağlık, huzur ve bereket getirmesini dileriz.",
   },
   {

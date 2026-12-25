@@ -144,7 +144,7 @@ export function HomeScreen() {
   return (
     <div className={cn("flex w-full flex-col gap-6", winter.active && "season-home")}>
       {/* Yeni yıl, kandil ve bayram kartı: yalnızca o günlerde çıkar (lib/season.ts) */}
-      <GreetingCard userId={user.id} firstName={user.firstName.trim()} />
+      <GreetingCard userId={user.id} fullName={fullName} />
 
       {/* Karşılama bandı */}
       <section
