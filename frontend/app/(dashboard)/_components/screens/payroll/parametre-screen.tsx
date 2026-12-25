@@ -298,10 +298,11 @@ export function ParametreScreen() {
     }
   }
 
-  const label = "shrink-0 text-right text-[13px] leading-tight";
+  const label = "shrink-0 text-left text-[13px] leading-tight md:text-right";
   const tabBody = (index: number): ReactNode => {
     if (index === 0) {
       return (
+        <div className="overflow-x-auto">
         <table className="text-sm">
           <thead>
             <tr className="border-b border-border text-left text-xs text-muted-foreground">
@@ -344,6 +345,7 @@ export function ParametreScreen() {
             </tfoot>
           )}
         </table>
+        </div>
       );
     }
     if (index === 1) {
@@ -399,6 +401,7 @@ export function ParametreScreen() {
     }
     if (index === 2) {
       return (
+        <div className="overflow-x-auto">
         <table className="text-sm">
           <thead>
             <tr className="border-b border-border text-left text-xs text-muted-foreground">
@@ -442,6 +445,7 @@ export function ParametreScreen() {
             </tr>
           </tfoot>
         </table>
+        </div>
       );
     }
     if (index === 3) {
@@ -474,7 +478,7 @@ export function ParametreScreen() {
                   <span className={label}>{text}</span>
                   <NumField label={text} value={form.social[key]} disabled={readOnly} onChange={(v) => set({ social: { ...form.social, [key]: v ?? "0" } })} />
                 </div>
-                {note && <span className="pr-36 text-right text-xs italic text-muted-foreground">{note}</span>}
+                {note && <span className="text-xs italic text-muted-foreground md:pr-36 md:text-right">{note}</span>}
               </div>
             ))}
           </div>
@@ -495,7 +499,7 @@ export function ParametreScreen() {
         <label className="flex items-center gap-2 text-sm">
           <span>Firma</span>
           <select
-            className={cn(selectClass, "h-8 w-64")}
+            className={cn(selectClass, "h-8 min-w-0 flex-1 sm:w-64 sm:flex-none")}
             value={form.companyId ?? ""}
             disabled={readOnly}
             onChange={(e) => set({ companyId: e.target.value ? Number(e.target.value) : null, workplaceId: null })}
@@ -509,13 +513,13 @@ export function ParametreScreen() {
 
         <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-3 pt-1 pb-2" disabled={readOnly}>
           <legend className="px-1 text-sm">Parametre Bilgisi</legend>
-          <div className="flex flex-wrap items-center gap-2 text-[13px]">
-            <span className="w-20 text-right">Açıklama</span>
-            <Input className="h-7 min-w-64 flex-1" value={form.description} maxLength={200} onChange={(e) => set({ description: e.target.value })} aria-label="Açıklama" />
+          <div className="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 text-[13px] lg:flex lg:flex-wrap">
+            <span className="lg:w-20 lg:text-right">Açıklama</span>
+            <Input className="h-7 min-w-0 lg:min-w-64 lg:flex-1" value={form.description} maxLength={200} onChange={(e) => set({ description: e.target.value })} aria-label="Açıklama" />
             <span>Yıl</span>
             <Input className="h-7 w-20 text-right tabular-nums" inputMode="numeric" value={String(form.year)} onChange={(e) => set({ year: Number(e.target.value.replace(/\D/g, "").slice(0, 4) || "0") })} aria-label="Yıl" />
             <span>Geçerli Şube</span>
-            <select className={cn(selectClass, "h-7 w-56")} value={form.workplaceId ?? ""} onChange={(e) => set({ workplaceId: e.target.value ? Number(e.target.value) : null })} aria-label="Geçerli Şube">
+            <select className={cn(selectClass, "h-7 min-w-0 lg:w-56")} value={form.workplaceId ?? ""} onChange={(e) => set({ workplaceId: e.target.value ? Number(e.target.value) : null })} aria-label="Geçerli Şube">
               <option value="">Tüm Şubeler</option>
               {workplaces.map((w) => (
                 <option key={w.id} value={w.id}>{w.label}</option>
@@ -527,9 +531,9 @@ export function ParametreScreen() {
               <option value="0">Pasif</option>
             </select>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-[13px]">
-            <span className="w-20 text-right">Departman</span>
-            <Input className="h-7 min-w-64 flex-1" list="parametre-departmanlar" placeholder="Tüm departmanlar" value={form.department ?? ""} maxLength={60} onChange={(e) => set({ department: e.target.value || null })} aria-label="Departman" />
+          <div className="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-[13px] lg:flex">
+            <span className="lg:w-20 lg:text-right">Departman</span>
+            <Input className="h-7 min-w-0 lg:min-w-64 lg:flex-1" list="parametre-departmanlar" placeholder="Tüm departmanlar" value={form.department ?? ""} maxLength={60} onChange={(e) => set({ department: e.target.value || null })} aria-label="Departman" />
             <datalist id="parametre-departmanlar">
               {(lists?.departments ?? []).map((d) => (
                 <option key={d} value={d} />
@@ -570,7 +574,7 @@ export function ParametreScreen() {
         </fieldset>
 
         <div className="rounded-lg border border-border bg-card">
-          <div className="flex flex-wrap border-b border-border text-[13px]" role="tablist">
+          <div className="flex overflow-x-auto border-b border-border text-[13px] md:flex-wrap" role="tablist">
             {TABS.map((title, index) => (
               <button
                 key={title}
@@ -578,14 +582,14 @@ export function ParametreScreen() {
                 role="tab"
                 aria-selected={tab === index}
                 onClick={() => setTab(index)}
-                className={cn("border-r border-border px-3 py-1.5", tab === index ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/50")}
+                className={cn("shrink-0 border-r border-border px-3 py-1.5 whitespace-nowrap", tab === index ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/50")}
               >
                 <span className="underline">{index + 1}</span> {title}
                 {(index === 0 || index === 2) && <Used />}
               </button>
             ))}
           </div>
-          <div className="min-h-56 p-3">{tabBody(tab)}</div>
+          <div className="min-h-56 p-2 md:p-3">{tabBody(tab)}</div>
         </div>
 
         {error && <Notice tone="error">{error}</Notice>}

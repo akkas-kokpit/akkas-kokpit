@@ -406,14 +406,16 @@ input[type="time"] {
  * Yan paneller (<dialog>) da ölçeklendiği için ekranı yine tam kaplasınlar.
  */
 .payroll-scale {
-  --payroll-zoom: 0.72;
-  zoom: 0.72;
+  --payroll-zoom: 1;
   display: flex;
   flex-direction: column;
 }
-/* Masaüstü: sayfa en az ekran boyu (üst çubuk 81px + main boşluğu 64px), işlem çubuğu altta */
+/* Telefonda küçültme yok (yazılar okunmaz olur). Masaüstü: %72, sayfa en az ekran boyu
+   (üst çubuk 81px + main boşluğu 64px), işlem çubuğu altta */
 @media (min-width: 48rem) {
   .payroll-scale {
+    --payroll-zoom: 0.72;
+    zoom: 0.72;
     min-height: calc((100dvh - 145px) / 0.72);
   }
 }
