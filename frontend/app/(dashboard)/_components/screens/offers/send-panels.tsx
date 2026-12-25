@@ -410,7 +410,7 @@ export function EmailPanel({
   }
 
   return (
-    <SidePanel label="E-postayla gönder" onClose={onClose}>
+    <SidePanel zoom={0.75} label="E-postayla gönder" onClose={onClose}>
       <div className="flex min-h-full flex-col">
         <div className="border-b border-border px-6 pt-6 pb-4 pr-14">
           <h2 className="text-lg font-semibold">
@@ -675,7 +675,7 @@ export function WhatsappPanel({
   }
 
   return (
-    <SidePanel label="WhatsApp'ta paylaş" onClose={onClose}>
+    <SidePanel zoom={0.75} label="WhatsApp'ta paylaş" onClose={onClose}>
       <div className="flex min-h-full flex-col">
         <div className="border-b border-border px-6 pt-6 pb-4 pr-14">
           <h2 className="text-lg font-semibold">WhatsApp&apos;ta paylaş</h2>

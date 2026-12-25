@@ -58,9 +58,6 @@ function pickerLabel(date: string, today: string): string {
 
 type Panel = { mode: "create" } | { mode: "edit"; visitId: number } | null;
 
-/** Yan panelin ölçeği: satis-ziyaretlerim/layout.tsx'teki lg:[zoom:0.75] ile aynı tutun */
-const PAGE_ZOOM = 0.75;
-
 export function MySalesVisitsScreen() {
   const [today] = useState(todayIstanbul);
   const [date, setDate] = useState(today);
@@ -220,7 +217,7 @@ export function MySalesVisitsScreen() {
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-4 sm:px-6">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
-            Müşteri Ziyaret Raporum
+            Müşteri Ziyaret Kaydı
           </h1>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             {formatDayLabel(date)}
@@ -435,7 +432,6 @@ export function MySalesVisitsScreen() {
       {panel && (
         <SidePanel
           size="lg"
-          zoom={PAGE_ZOOM}
           label={panel.mode === "edit" ? "Ziyareti düzenle" : "Yeni ziyaret"}
           onClose={requestClosePanel}
         >
