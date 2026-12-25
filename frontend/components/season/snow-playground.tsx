@@ -11,14 +11,11 @@ import { SnowEngine } from "./snow-engine";
 export function SnowPlayground({
   areaRef,
   cardRef,
-  lightRef,
 }: {
   /** Karın yağdığı alan (relative olmalı) */
   areaRef: RefObject<HTMLElement | null>;
   /** Üstünde kar biriken kart */
   cardRef: RefObject<HTMLElement | null>;
-  /** Açık renkli bölüm: burada kar hafif mavi çizilir */
-  lightRef: RefObject<HTMLElement | null>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -34,8 +31,6 @@ export function SnowPlayground({
     function measure() {
       const a = area!.getBoundingClientRect();
       const c = card!.getBoundingClientRect();
-      const light = lightRef.current?.getBoundingClientRect();
-      const dark = document.documentElement.dataset.theme === "dark";
       engine.setLayout({
         width: a.width,
         height: a.height,
@@ -45,7 +40,6 @@ export function SnowPlayground({
           top: c.top - a.top,
           bottom: c.bottom - a.top,
         },
-        lightFrom: dark || !light ? Infinity : light.left - a.left,
       });
     }
 
@@ -75,7 +69,7 @@ export function SnowPlayground({
       area.removeEventListener("pointerleave", onEnd);
       area.removeEventListener("pointercancel", onEnd);
     };
-  }, [areaRef, cardRef, lightRef]);
+  }, [areaRef, cardRef]);
 
   return (
     <canvas

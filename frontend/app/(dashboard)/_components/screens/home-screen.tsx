@@ -9,8 +9,9 @@ import { ArrowRight, CarFront, ChevronRight, Lock } from "lucide-react";
 import { useSessionUser } from "@/components/auth/route-guard";
 import { PushHomeCard } from "@/components/push-notifications";
 import { GreetingCard } from "@/components/season/greeting-card";
-import { NewYearSign } from "@/components/season/new-year-sign";
+import { WinterBand, WinterMeadow } from "@/components/season/winter-home";
 import { useWinter } from "@/hooks/use-season";
+import { cn } from "@/lib/utils";
 import { fetchMyDay } from "@/lib/daily-entries";
 
 import { navigationItems, type NavigationItem } from "../../_lib/navigation";
@@ -141,16 +142,21 @@ export function HomeScreen() {
   const canOpenVehiclePlan = vehiclePlanPage !== undefined && canOpen(vehiclePlanPage);
 
   return (
-    <div className="flex w-full flex-col gap-6">
+    <div className={cn("flex w-full flex-col gap-6", winter.active && "season-home")}>
       {/* Yeni yıl, kandil ve bayram kartı: yalnızca o günlerde çıkar (lib/season.ts) */}
       <GreetingCard userId={user.id} firstName={user.firstName.trim()} />
 
       {/* Karşılama bandı */}
       <section
         aria-labelledby="welcome-title"
-        className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-2xl bg-primary dark:bg-sidebar-accent px-6 py-5 text-white md:px-8"
+        className={cn(
+          "relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-2xl bg-primary dark:bg-sidebar-accent px-6 py-5 text-white md:px-8",
+          winter.active && "pt-6 pb-20 md:pt-8 md:pb-16",
+        )}
       >
-        <svg
+        {/* Kış teması günlerinde zemin karlı gece manzarası olur */}
+        {winter.active && <WinterBand />}
+        {!winter.active && <svg
           aria-hidden="true"
           viewBox="0 0 420 420"
           fill="none"
@@ -159,7 +165,7 @@ export function HomeScreen() {
           {[200, 150, 100, 50].map((r) => (
             <circle key={r} cx="210" cy="210" r={r} stroke="var(--sidebar-primary)" strokeWidth="2" />
           ))}
-        </svg>
+        </svg>}
 
         <div className="relative flex flex-col gap-1">
           <h1 id="welcome-title" className="text-2xl font-semibold leading-tight">
@@ -168,13 +174,13 @@ export function HomeScreen() {
           <p className="text-sm text-sidebar-primary">{today}</p>
         </div>
 
-        {/* Kış teması günlerinde ışıklı 2027 */}
-        {winter.active && (
-          <NewYearSign className="relative -my-2 ml-auto hidden w-40 lg:block" />
-        )}
-
         {loaded && (
-          <p className="relative rounded-full bg-white/10 px-4 py-1.5 text-sm text-[#e6f7f9]">
+          <p
+            className={cn(
+              "relative rounded-full bg-white/10 px-4 py-1.5 text-sm text-[#e6f7f9]",
+              winter.active && "bg-sidebar",
+            )}
+          >
             {actionTotal === 0 && infoTotal === 0 ? (
               "Bekleyen işiniz ve yeni bildiriminiz yok"
             ) : (
@@ -263,6 +269,9 @@ export function HomeScreen() {
           })}
         </div>
       </section>
+
+      {/* Altta kalan boşlukta karlı tepeler */}
+      {winter.active && <WinterMeadow />}
     </div>
   );
 }
