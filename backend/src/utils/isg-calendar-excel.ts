@@ -1,0 +1,375 @@
+import ExcelJS from "exceljs";
+
+import { normalizeSearch } from "./customer-search.js";
+
+/**
+ * Uzmanların elle hazırladığı aylık OSGB ziyaret programı Excel'ini okur.
+ *
+ * Her uzmanın düzeni biraz farklıdır; ortak olan şey, haftaların alt alta,
+ * günlerin yan yana olması ve her gün sütununun bir tarih hücresiyle başlaması:
+ *   - Tarihin altında gün adı, kiminle ("DR.BETÜL" / "BİREYSEL"), bölge ve
+ *     "FİRMALAR" başlığı olabilir; altında firmalar gelir.
+ *   - Gün tek ya da iki sütundur; ikinci sütunda "BİREYSEL" / "DR" yazabilir.
+ *   - Takvimin altında kontrol tabloları (mükerrer, op. bulunamayan …) vardır.
+ *   - Uzman firmayı renkle de işaretler (sarı mükerrer, mavi başka uzmanda …).
+ *     Renklerin anlamı uzmandan uzmana değişir; anlam, dosyanın kendi kontrol
+ *     tablolarındaki renklerden okunur.
+ */
+
+export type ExcelItemKind = "VISIT" | "OFFICE" | "HOME_OFFICE" | "TRAINING" | "LEAVE" | "OTHER";
+
+export type ExcelItem = {
+  kind: ExcelItemKind;
+  /** VISIT: Excel'de yazan firma adı */
+  name: string;
+  note: string | null;
+  withPhysician: boolean;
+  physicianName: string | null;
+  /** VISIT: hücrenin rengi hangi kontrol tablosunu gösteriyor */
+  mark: ExcelCheckCategory | null;
+};
+
+export type ExcelDay = {
+  date: string;
+  companion: string | null;
+  region: string;
+  items: ExcelItem[];
+};
+
+export type ExcelCheckCategory =
+  | "MUKERRER"
+  | "OP_OLAN_BURADA_OLMAYAN"
+  | "OP_BULUNAMAYAN"
+  | "OP_FARKLI_UZMANDA"
+  | "GIDEN_VE_ATALI"
+  | "IPTAL";
+
+export type ExcelCheck = { category: ExcelCheckCategory; text: string; note: string | null };
+
+export type ExcelCalendar = {
+  title: string;
+  days: ExcelDay[];
+  checks: ExcelCheck[];
+  /** Takvimin yanındaki "FİRMA LİSTEM" adları: günlerdeki yazım hatalarını düzeltmek için */
+  firmList: string[];
+  /** Okunamayan ya da atlanan hücreler */
+  warnings: string[];
+};
+
+/** Karşılaştırma anahtarı: küçük harf, Türkçe karaktersiz, boşluksuz */
+export const compactKey = (text: string) => normalizeSearch(text).replace(/ /g, "");
+
+const WEEKDAYS = new Set(["pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar"]);
+
+const CHECK_HEADINGS: [RegExp, ExcelCheckCategory][] = [
+  [/^(mukerrer|tekrarlayan)/, "MUKERRER"],
+  [/^op olan burada olmayan|^operasyonda bulunan takvime yazilmayan/, "OP_OLAN_BURADA_OLMAYAN"],
+  [/^op bulunamayan/, "OP_BULUNAMAYAN"],
+  [/^op farkli uzmanda|^op olmayan atamasi baskasinda/, "OP_FARKLI_UZMANDA"],
+  [/^giden ve atali/, "GIDEN_VE_ATALI"],
+  [/^iptal/, "IPTAL"],
+];
+
+const checkCategory = (text: string) => {
+  const key = normalizeSearch(text);
+  return CHECK_HEADINGS.find(([pattern]) => pattern.test(key))?.[1] ?? null;
+};
+
+/** "DR.BETÜL" → "Betül"; "DR" → ""; hekim değilse null */
+function doctorName(text: string): string | null {
+  const match = /^dr(?:[.\s]+(.*))?$/i.exec(text.trim());
+  if (!match) return null;
+  return (match[1] ?? "").trim().split(/\s+/).filter(Boolean).map(titleWord).join(" ");
+}
+
+const titleWord = (word: string) =>
+  word.charAt(0).toLocaleUpperCase("tr-TR") + word.slice(1).toLocaleLowerCase("tr-TR");
+
+const isSolo = (text: string) => normalizeSearch(text) === "bireysel";
+
+/** Firma olmayan gün işleri: "OFİS KIŞ LASTİK DEĞİŞİMİ" → Ofis, not: "KIŞ LASTİK DEĞİŞİMİ" */
+const DAY_WORK: [RegExp, Exclude<ExcelItemKind, "VISIT">][] = [
+  [/^home\s*off?[iİıI]([sc]e?)?(?=\s|$)/iu, "HOME_OFFICE"],
+  [/^of[iİıI]s(?=\s|$)/iu, "OFFICE"],
+  [/^e[ğgĞG][iİıI]t[iİıI]m(?=\s|$)/iu, "TRAINING"],
+  [/^((resm[iİıI]|y[ıIiİ]ll[ıIiİ]k)\s+)?(tat[iİıI]l|[iİıI]z[iİıI]n)(l[iİıI])?(?=\s|$)/iu, "LEAVE"],
+];
+
+function toItem(text: string): ExcelItem {
+  const base = { name: "", note: null, withPhysician: false, physicianName: null, mark: null };
+  for (const [pattern, kind] of DAY_WORK) {
+    const match = pattern.exec(text);
+    if (match) {
+      const rest = text.slice(match[0].length).replace(/^[\s:–-]+/, "").trim();
+      return { ...base, kind, note: rest || null };
+    }
+  }
+  // "KALAN FİRMA": firma adı değil, uzmanın kendine notu
+  if (/^kalan firma(lar)?$/.test(normalizeSearch(text))) return { ...base, kind: "OTHER", note: text };
+  return { ...base, kind: "VISIT", name: text };
+}
+
+/** Hücredeki tarih: "2026-12-08"; tarih değilse null */
+function cellDate(value: ExcelJS.CellValue): string | null {
+  const raw = value && typeof value === "object" && "result" in value ? value.result : value;
+  if (raw instanceof Date) {
+    // Yanlış yazılmış tarih (ör. 23102026 sayısı) binlerce yıl sonrasını gösterir
+    const year = raw.getUTCFullYear();
+    return year >= 2000 && year < 2100 ? raw.toISOString().slice(0, 10) : null;
+  }
+  if (typeof raw !== "string") return null;
+  const match = /^\s*(\d{1,2})[./](\d{1,2})[./](\d{4})\s*$/.exec(raw);
+  if (!match) return null;
+  const date = new Date(Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1])));
+  return date.getUTCDate() === Number(match[1]) ? date.toISOString().slice(0, 10) : null;
+}
+
+function cellText(cell: ExcelJS.Cell): string {
+  // Birleştirilmiş hücrede değer yalnız ilk hücrededir
+  if (cell.isMerged && cell.master.address !== cell.address) return "";
+  const value = cell.value;
+  if (value === null || value === undefined || value instanceof Date) return "";
+  if (typeof value === "object") {
+    if ("richText" in value) return clean(value.richText.map((part) => part.text).join(""));
+    if ("text" in value) return clean(String(value.text));
+    if ("result" in value) return typeof value.result === "string" ? clean(value.result) : "";
+    return "";
+  }
+  return clean(String(value));
+}
+
+const clean = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/* ---------- Hücre rengi ---------- */
+
+/** Tema renkleri (1F497D gibi); sıra Excel'in tema numarasıdır */
+function themeColors(workbook: ExcelJS.Workbook): (string | undefined)[] {
+  const themes = (workbook.model as unknown as { themes?: Record<string, string> }).themes;
+  const xml = themes ? Object.values(themes)[0] : undefined;
+  if (typeof xml !== "string") return [];
+  return ["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6"].map(
+    (name) => new RegExp(`<a:${name}>\\s*<a:srgbClr val="([0-9A-Fa-f]{6})"`).exec(xml)?.[1],
+  );
+}
+
+/**
+ * Dolgu renginin tonu (0–359); dolgu yoksa ya da gri/beyazsa null. Tema renginin
+ * açık/koyu hâli (tint) tonu değiştirmez, bu yüzden hesaba katılmaz.
+ */
+function fillHue(cell: ExcelJS.Cell, theme: (string | undefined)[]): number | null {
+  const fill = cell.fill;
+  if (!fill || fill.type !== "pattern" || fill.pattern !== "solid") return null;
+  const color = fill.fgColor as { argb?: string; theme?: number } | undefined;
+  const rgb = color?.argb ? color.argb.slice(-6) : color?.theme !== undefined ? theme[color.theme] : undefined;
+  if (!rgb || !/^[0-9a-f]{6}$/i.test(rgb)) return null;
+  const [r, g, b] = [0, 2, 4].map((at) => parseInt(rgb.slice(at, at + 2), 16));
+  const max = Math.max(r, g, b);
+  const range = max - Math.min(r, g, b);
+  if (range < 30) return null;
+  const hue = max === r ? ((g - b) / range) % 6 : max === g ? (b - r) / range + 2 : (r - g) / range + 4;
+  return Math.round(hue * 60 + 360) % 360;
+}
+
+/** Hücredeki tona en yakın tablo rengi; 20 dereceden uzaksa işaret sayılmaz (pembe normal ziyarettir) */
+function markOf(hue: number | null, legend: { hue: number; category: ExcelCheckCategory }[]): ExcelCheckCategory | null {
+  if (hue === null) return null;
+  const distance = (other: number) => Math.min(Math.abs(hue - other), 360 - Math.abs(hue - other));
+  const [best] = [...legend].sort((a, b) => distance(a.hue) - distance(b.hue));
+  return best && distance(best.hue) <= 20 ? best.category : null;
+}
+
+type DateCell = { row: number; col: number; date: string };
+
+export async function readIsgCalendarExcel(buffer: Buffer): Promise<ExcelCalendar | null> {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+  // Tarih hücresi en çok olan sayfa takvimdir
+  let best: { sheet: ExcelJS.Worksheet; dates: DateCell[] } | null = null;
+  for (const sheet of workbook.worksheets) {
+    const dates: DateCell[] = [];
+    sheet.eachRow((row, rowNumber) =>
+      row.eachCell((cell, col) => {
+        if (cell.isMerged && cell.master.address !== cell.address) return;
+        const date = cellDate(cell.value);
+        if (date) dates.push({ row: rowNumber, col, date });
+      }),
+    );
+    if (dates.length > (best?.dates.length ?? 0)) best = { sheet, dates };
+  }
+  if (!best || best.dates.length < 5) return null;
+  return readSheet(best.sheet, best.dates, themeColors(workbook));
+}
+
+function readSheet(sheet: ExcelJS.Worksheet, dates: DateCell[], theme: (string | undefined)[]): ExcelCalendar {
+  const warnings: string[] = [];
+  const text = (row: number, col: number) => cellText(sheet.getCell(row, col));
+  const rowTexts = (row: number) => {
+    const found: { col: number; text: string }[] = [];
+    sheet.getRow(row).eachCell((cell, col) => {
+      const value = cellText(cell);
+      if (value) found.push({ col, text: value });
+    });
+    return found;
+  };
+
+  // Hafta: tarihleri aynı satırda (biri bir-iki satır kaymış olabilir) günler
+  const weeks: DateCell[][] = [];
+  for (const cell of [...dates].sort((a, b) => a.row - b.row || a.col - b.col)) {
+    const week = weeks.at(-1);
+    if (week && cell.row - week[0].row <= 2 && !week.some((other) => other.col === cell.col)) week.push(cell);
+    else weeks.push([cell]);
+  }
+
+  // Kontrol tablolarının başlık satırı: en az üç bilinen başlık
+  let checkRow = sheet.rowCount + 1;
+  for (let row = weeks[0][0].row; row <= sheet.rowCount; row += 1) {
+    if (rowTexts(row).filter((cell) => checkCategory(cell.text)).length >= 3) {
+      checkRow = row;
+      break;
+    }
+  }
+
+  // Renklerin anlamı: kontrol tablolarının başlık ve satır renkleri
+  const legend: { hue: number; category: ExcelCheckCategory }[] = [];
+  for (const head of checkRow <= sheet.rowCount ? rowTexts(checkRow) : []) {
+    const category = checkCategory(head.text);
+    for (let row = checkRow; category && row <= sheet.rowCount; row += 1) {
+      const hue = text(row, head.col) ? fillHue(sheet.getCell(row, head.col), theme) : null;
+      if (hue !== null && !legend.some((item) => item.hue === hue)) legend.push({ hue, category });
+    }
+  }
+
+  const byDate = new Map<string, ExcelDay>();
+  const list = readFirmList(sheet, weeks[0], checkRow, rowTexts);
+
+  weeks.forEach((week, index) => {
+    const top = week[0].row;
+    week.sort((a, b) => a.col - b.col);
+    // Son haftanın altındaki, tarihi yazılmamış boş hafta taslağı okunmaz
+    let end = Math.min(weeks[index + 1]?.[0].row ?? checkRow, checkRow);
+    for (let row = top + 3; row < end; row += 1) {
+      if (rowTexts(row).filter((cell) => WEEKDAYS.has(normalizeSearch(cell.text))).length >= 3) end = row;
+    }
+    const gaps = week.slice(1).map((cell, i) => cell.col - week[i].col);
+    const width = gaps.length ? Math.min(...gaps) : 1;
+
+    // "FİRMALAR" satırı günlerden birinde yazmayabilir; haftanın ortak satırı alınır
+    let listStart = 0;
+    for (let row = top + 1; row < end && !listStart; row += 1) {
+      if (week.some((day) => /^firmalar\b/.test(normalizeSearch(text(row, day.col))))) listStart = row + 1;
+    }
+
+    for (const { row: dateRow, col, date } of week) {
+      const day: ExcelDay = byDate.get(date) ?? { date, companion: null, region: "", items: [] };
+      const add = (item: ExcelItem) => day.items.push(item);
+
+      // Başlık: gün adı, kiminle, bölge
+      for (let row = dateRow + 1; row < listStart - 1; row += 1) {
+        const value = text(row, col);
+        if (!value || WEEKDAYS.has(normalizeSearch(value))) continue;
+        const doctor = doctorName(value);
+        if (isSolo(value)) day.companion = "Bireysel";
+        else if (doctor !== null) day.companion = doctor ? `Dr. ${doctor}` : "Dr.";
+        else {
+          // Cumartesi "EĞİTİM" bölge satırına yazılıyor; bölge değil gün işidir
+          const item = toItem(value);
+          if (item.kind === "VISIT") day.region = [day.region, value].filter(Boolean).join(" ");
+          else add(item);
+        }
+      }
+
+      // Firmalar
+      for (let row = Math.max(listStart, dateRow + 1); row < end; row += 1) {
+        const value = text(row, col);
+        const key = normalizeSearch(value);
+        if (!value || WEEKDAYS.has(key) || /^firmalar\b/.test(key)) continue;
+        if (key.length < 2) {
+          warnings.push(`${sheet.getCell(row, col).address} hücresindeki "${value}" firma adı değil, atlandı.`);
+          continue;
+        }
+        const item = toItem(value);
+        if (item.kind === "VISIT") item.mark = markOf(fillHue(sheet.getCell(row, col), theme), legend);
+        if (item.kind === "VISIT" && width > 1) {
+          const doctor = doctorName(text(row, col + 1));
+          if (doctor !== null) {
+            item.withPhysician = true;
+            item.physicianName = doctor ? `Dr. ${doctor}` : (list.get(compactKey(value))?.physician ?? null);
+          } else if (!day.companion && !isSolo(text(row, col + 1))) {
+            // Kiminle gidildiği yazılmamış: günün başlığına da güvenilmez
+            item.note = "?";
+          }
+        }
+        add(item);
+      }
+
+      // Kiminle satırı olmayan düzende bütün ziyaretler aynıysa gün başlığına yazılır
+      const visits = day.items.filter((item) => item.kind === "VISIT");
+      if (width > 1 && !day.companion && visits.length && visits.every((item) => item.note !== "?")) {
+        const who = new Set(visits.map((item) => (item.withPhysician ? (item.physicianName ?? "Dr.") : "Bireysel")));
+        if (who.size === 1) [day.companion] = who;
+      }
+      for (const item of visits) if (item.note === "?") item.note = null;
+
+      if (day.items.length || day.region || day.companion) byDate.set(date, day);
+    }
+  });
+
+  const title = rowTexts(1)[0]?.text ?? sheet.name;
+  return {
+    title,
+    days: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    checks: readChecks(checkRow, sheet, rowTexts, text),
+    firmList: [...list.values()].map((firm) => firm.name),
+    warnings,
+  };
+}
+
+/**
+ * Takvimin sağındaki "FİRMA LİSTEM": "EKOPACK (PINAR + MEHTAP)" → işyeri hekimi
+ * Mehtap. Günde yalnız "DR" yazınca hekimin adı buradan alınır.
+ */
+function readFirmList(
+  sheet: ExcelJS.Worksheet,
+  firstWeek: DateCell[],
+  checkRow: number,
+  rowTexts: (row: number) => { col: number; text: string }[],
+): Map<string, { name: string; physician: string }> {
+  const result = new Map<string, { name: string; physician: string }>();
+  const lastDayCol = Math.max(...firstWeek.map((cell) => cell.col));
+  for (let row = 1; row < Math.min(checkRow, sheet.rowCount + 1); row += 1) {
+    for (const cell of rowTexts(row)) {
+      if (cell.col <= lastDayCol) continue;
+      const match = /^(.+?)\s*\(([^()+]+)\+([^()+]+)\)/.exec(cell.text);
+      if (!match) continue;
+      const name = clean(match[1]);
+      const physician = `Dr. ${clean(match[3]).split(" ").map(titleWord).join(" ")}`;
+      result.set(compactKey(name), { name, physician });
+    }
+  }
+  return result;
+}
+
+function readChecks(
+  headRow: number,
+  sheet: ExcelJS.Worksheet,
+  rowTexts: (row: number) => { col: number; text: string }[],
+  text: (row: number, col: number) => string,
+): ExcelCheck[] {
+  if (headRow > sheet.rowCount) return [];
+  const heads = rowTexts(headRow).flatMap((cell) => {
+    const category = checkCategory(cell.text);
+    return category ? [{ col: cell.col, category }] : [];
+  });
+  const checks: ExcelCheck[] = [];
+  for (let row = headRow + 1; row <= sheet.rowCount; row += 1) {
+    heads.forEach((head) => {
+      const value = text(row, head.col);
+      if (!value) return;
+      // Yandaki sütunun başlığı yoksa orası bu tablonun açıklamasıdır
+      const noteCol = head.col + 1;
+      const note = heads.some((other) => other.col === noteCol) ? "" : text(row, noteCol);
+      checks.push({ category: head.category, text: value.slice(0, 300), note: note.slice(0, 300) || null });
+    });
+  }
+  return checks;
+}
