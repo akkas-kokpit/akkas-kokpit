@@ -10,6 +10,10 @@ import { chatRouter } from "./routes/chat.routes.js";
 import { assignmentRouter } from "./routes/assignment.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { checkupRouter } from "./routes/checkup.routes.js";
+import {
+  checkupLinkRouter,
+  publicCheckupFormRouter,
+} from "./routes/checkup-link.routes.js";
 import { cityRouter } from "./routes/city.routes.js";
 import { customerImportRouter } from "./routes/customer-import.routes.js";
 import { customerRouter } from "./routes/customer.routes.js";
@@ -87,6 +91,9 @@ app.use("/api/pdks", pdksRouter);
 
 // Teşvik Check-Up
 app.use("/api/checkups", checkupRouter);
+app.use("/api/checkup-links", checkupLinkRouter);
+// Girişsiz: müşterinin linkle açtığı form
+app.use("/api/public/checkup-form", publicCheckupFormRouter);
 
 // Satış ziyaretleri
 app.use("/api/sales-visits", salesVisitRouter);

@@ -31,6 +31,11 @@ export function useSessionUser(): AuthUser {
   return user;
 }
 
+/** Giriş yapılmamış sayfalarda (müşteri formu) null döner. */
+export function useOptionalSessionUser(): AuthUser | null {
+  return useContext(SessionUserContext);
+}
+
 interface RouteGuardProps {
   children: ReactNode;
   /** Belirtilmezse giriÅŸ yapmÄ±ÅŸ herkes girebilir. */

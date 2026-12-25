@@ -575,6 +575,7 @@ export function CheckupMobileSections({
 // ===============================================================
 
 export function CheckupFooter({
+  submitLabel = "Kaydet",
   showDelete,
   isDeleting,
   isSaving,
@@ -586,6 +587,7 @@ export function CheckupFooter({
   onDownloadPdf,
   onBack,
 }: {
+  submitLabel?: string;
   showDelete: boolean;
   isDeleting: boolean;
   isSaving: boolean;
@@ -686,7 +688,7 @@ export function CheckupFooter({
             aria-label="Kaydedilmemiş değişiklikler var"
           />
         )}
-        {isSaving ? "Kaydediliyor..." : "Kaydet"}
+        {isSaving ? "Kaydediliyor..." : submitLabel}
       </Button>
             </div>
     </div>
