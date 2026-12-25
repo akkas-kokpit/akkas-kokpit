@@ -646,7 +646,7 @@ export function PersonelKartiScreen() {
                   <Row label="İ.A. Nedeni (İŞKUR)"><Text value={form.exitReasonIskur} onChange={set("exitReasonIskur")} /></Row>
                   <Row label="İ.A. Bildirgesi Barkod No"><Text value={form.exitBarcode} onChange={set("exitBarcode")} maxLength={40} /></Row>
                   <p className="ml-[11rem] text-xs text-muted-foreground">
-                    Çıkışta kıdem ve ihbar hesabı için <Link href="/bordro-hesaplama" className="underline">Bordro Hesaplama → Kıdem / ihbar</Link>.
+                    Çıkışta kıdem ve ihbar hesabı için <Link href="/bordrolama/kidem-ihbar" className="underline">Kıdem-İhbar Fişleri</Link>.
                   </p>
                 </div>
               </div>

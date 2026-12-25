@@ -1,8 +1,8 @@
 /**
  * Kıdem, İhbar Tazminatı Fişleri (DİA PER1030) ve Kıdem-İhbar Hesapla (PER1031).
  *
- * - Hesap payroll-engine.ts'teki calculateSeverance ile yapılır (Bordro Hesaplama ile
- *   aynı; DİA örneğiyle kuruşu kuruşuna aynı): kıdem = kıdeme esas ücret × gün / 365
+ * - Hesap payroll-engine.ts'teki calculateSeverance ile yapılır (DİA örneğiyle
+ *   kuruşu kuruşuna aynı): kıdem = kıdeme esas ücret × gün / 365
  *   (tavanla sınırlı), damga vergisi; ihbar = giydirilmiş ücret × ihbar günü / 30,
  *   gelir vergisi (kümülatif matraha göre dilim) ve damga vergisi.
  * - "Bilgileri Al": kıdem başlangıcı (Personel Kartı'ndaki kıdem tarihi, yoksa işe giriş),
