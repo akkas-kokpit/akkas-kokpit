@@ -36,16 +36,52 @@ const NEW_YEAR_2027: GreetingPush = {
     body: () => "2027'nin sağlık, huzur ve bereket getirmesini dileriz. Akkaş Group",
 };
 
-const MIRAC_2027: GreetingPush = {
-    id: "mirac-2027-01",
-    day: "2027-01-04",
-    hour: 10,
-    title: () => "Miraç Kandiliniz mübarek olsun",
-    body: (fullName) =>
-        `${fullName ? `Sayın ${fullName}, bu` : "Bu"} mübarek gecenin size ve sevdiklerinize sağlık, huzur ve bereket getirmesini dileriz. Akkaş Group`,
-};
+/** Akşamı mübarek gece olan günler; hepsi aynı metinle, sabah 10:00'da */
+function holyNight(id: string, day: string, title: string): GreetingPush {
+    return {
+        id,
+        day,
+        hour: 10,
+        title: () => title,
+        body: (fullName) =>
+            `${fullName ? `Sayın ${fullName}, bu` : "Bu"} mübarek gecenin size ve sevdiklerinize sağlık, huzur ve bereket getirmesini dileriz. Akkaş Group`,
+    };
+}
 
-const GREETING_PUSHES: GreetingPush[] = [NEW_YEAR_2027, MIRAC_2027];
+/** Bayramın birinci günü */
+function bayram(id: string, day: string, title: string): GreetingPush {
+    return {
+        id,
+        day,
+        hour: 10,
+        title: () => title,
+        body: (fullName) =>
+            `${fullName ? `Sayın ${fullName}, size` : "Size"} ve sevdiklerinize sağlık, huzur ve bereket dolu bir bayram dileriz. Akkaş Group`,
+    };
+}
+
+const MIRAC_2027 = holyNight("mirac-2027-01", "2027-01-04", "Miraç Kandiliniz mübarek olsun");
+
+/** Dini günler: Diyanet 2027 takvimi. Ekrandaki karşılıkları: frontend/lib/season.ts */
+const GREETING_PUSHES: GreetingPush[] = [
+    NEW_YEAR_2027,
+    MIRAC_2027,
+    holyNight("berat-2027", "2027-01-22", "Berat Kandiliniz mübarek olsun"),
+    {
+        id: "ramazan-2027",
+        day: "2027-02-08",
+        hour: 10,
+        title: () => "Hayırlı Ramazanlar",
+        body: (fullName) =>
+            `${fullName ? `Sayın ${fullName}, Ramazan` : "Ramazan"} ayının size ve sevdiklerinize sağlık, huzur ve bereket getirmesini dileriz. Akkaş Group`,
+    },
+    holyNight("kadir-2027", "2027-03-05", "Kadir Geceniz mübarek olsun"),
+    bayram("ramazan-bayrami-2027", "2027-03-09", "Ramazan Bayramınız mübarek olsun"),
+    bayram("kurban-bayrami-2027", "2027-05-16", "Kurban Bayramınız mübarek olsun"),
+    holyNight("mevlid-2027", "2027-08-13", "Mevlid Kandiliniz mübarek olsun"),
+    holyNight("regaip-2027", "2027-12-02", "Regaip Kandiliniz mübarek olsun"),
+    holyNight("mirac-2027-12", "2027-12-24", "Miraç Kandiliniz mübarek olsun"),
+];
 
 /** Bildirim durumu sayfasındaki deneme düğmeleri */
 const TESTS = { greeting: NEW_YEAR_2027, "greeting-mirac": MIRAC_2027 };
