@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
-import { Check, Moon, Palette, Sun } from "lucide-react";
+import { Check, Moon, Palette, Snowflake, Sun } from "lucide-react";
 
 import {
   ACCENTS,
@@ -16,6 +16,8 @@ import {
   type Accent,
   type Theme,
 } from "@/lib/theme";
+import { useWinter } from "@/hooks/use-season";
+import { setWinterEnabled } from "@/lib/season";
 import { cn } from "@/lib/utils";
 
 /**
@@ -37,6 +39,7 @@ export function ThemeToggle({ className }: { className?: string }) {
     () => DEFAULT_ACCENT,
   );
 
+  const winter = useWinter();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -158,6 +161,23 @@ export function ThemeToggle({ className }: { className?: string }) {
               );
             })}
           </div>
+
+          {/* Yalnızca kış teması günlerinde görünür */}
+          {winter.inSeason && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={winter.enabled}
+              onClick={() => setWinterEnabled(!winter.enabled)}
+              className="mt-4 flex h-10 w-full items-center gap-2 rounded-lg bg-muted px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <Snowflake className="size-4 text-ring" aria-hidden />
+              Kar ve ışıklar
+              <span className="ml-auto text-xs font-medium text-muted-foreground">
+                {winter.enabled ? "Açık" : "Kapalı"}
+              </span>
+            </button>
+          )}
 
           <p className="mt-3 text-[11px] leading-snug text-muted-foreground">
             Seçimin bu tarayıcıda hatırlanır.

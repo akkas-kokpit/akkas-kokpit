@@ -8,6 +8,8 @@ import { ChevronDown, LogOut, Menu, X, type LucideIcon } from "lucide-react";
 
 import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { PersonAvatar } from "@/components/person-avatar";
+import { StringLights } from "@/components/season/string-lights";
+import { useWinter } from "@/hooks/use-season";
 import { logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
@@ -240,6 +242,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
   const pathname = usePathname();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const winter = useWinter();
 
   // Kargolarım / Ziyaretçilerim: izni olanlara ve adına kaydı olanlara da görünür
   const recordAccess = useRecordAccess();
@@ -282,7 +285,9 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
   return (
     // Üst çubuk sidebar ile aynı koyu renk
     <header className="sticky top-0 z-40 border-b border-sidebar-border bg-sidebar text-sidebar-foreground">
-      <div className="flex h-[60px] items-center justify-between gap-2 px-3 sm:h-14 sm:gap-3 sm:px-8 md:h-20">
+      {/* Kış teması: üst kenarda ışık dizisi, butonların arkasında */}
+      {winter.active && <StringLights className="absolute inset-x-0 top-0 h-[18px] md:h-6" />}
+      <div className="relative flex h-[60px] items-center justify-between gap-2 px-3 sm:h-14 sm:gap-3 sm:px-8 md:h-20">
         <div className={cn("flex shrink-0 items-center gap-1 sm:gap-2", !standalone && "md:hidden")}>
           {/* Telefonda menü butonu */}
           {visibleItems.length > 0 && (

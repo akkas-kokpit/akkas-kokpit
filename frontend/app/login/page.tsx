@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CircleAlert, Eye, EyeOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,11 @@ import { Label } from "@/components/ui/label";
 import { getHomePath, login } from "@/lib/auth";
 import { getSessionUser } from "@/lib/auth-storage";
 import { KokpitLogo } from "@/components/brand/kokpit-logo";
+import { NewYearSign } from "@/components/season/new-year-sign";
+import { SnowPlayground } from "@/components/season/snow-playground";
+import { StringLights } from "@/components/season/string-lights";
+import { useWinter } from "@/hooks/use-season";
+import { cn } from "@/lib/utils";
 
 /**
  * Panele tam sayfa yenilemeyle geçilir. Böylece Next.js'in hafızasındaki eski
@@ -25,6 +30,12 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Kış / yeni yıl teması (tarihler: lib/season.ts); süresi bitince ekran eski haline döner
+  const winter = useWinter();
+  const pageRef = useRef<HTMLElement>(null);
+  const formSectionRef = useRef<HTMLElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const user = getSessionUser();
@@ -54,7 +65,24 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen">
+    <main
+      ref={pageRef}
+      className={cn(
+        "flex min-h-screen",
+        winter.active && "relative touch-pan-y overflow-hidden",
+      )}
+    >
+      {winter.active && (
+        <>
+          <SnowPlayground
+            areaRef={pageRef}
+            cardRef={cardRef}
+            lightRef={formSectionRef}
+          />
+          <StringLights className="absolute inset-x-0 top-0 z-10 h-8" />
+        </>
+      )}
+
       <section className="relative hidden min-w-0 flex-1 flex-col justify-center overflow-hidden border-r border-sidebar-border bg-sidebar px-12 py-14 text-sidebar-foreground md:flex lg:px-20">
         <div className="relative flex max-w-[480px] flex-col gap-10">
           <KokpitLogo variant="beyaz" className="w-40 lg:w-52" />
@@ -73,21 +101,47 @@ export default function LoginPage() {
           </div>
         </div>
 
+        {winter.active && (
+          <>
+            <NewYearSign
+              caption={winter.newYear ? "Hoş geldin" : "Yeni yıla doğru"}
+              className="absolute right-[5%] bottom-5 w-[clamp(210px,28vw,460px)]"
+            />
+            {/* Tabelanın ışığı yerdeki kara vurur (karın üstünde, z-20) */}
+            <div
+              aria-hidden="true"
+              className="season-reflection pointer-events-none absolute right-[3%] -bottom-6 z-20 h-16 w-[clamp(230px,31vw,500px)]"
+            />
+          </>
+        )}
+
         <span className="absolute bottom-10 left-12 font-mono text-xs tracking-[0.06em] text-sidebar-foreground/50 lg:left-20">
           AKKAŞ GROUP
         </span>
       </section>
 
-      <section className="flex min-w-0 flex-1 items-center justify-center px-6 py-14">
+      <section
+        ref={formSectionRef}
+        className="flex min-w-0 flex-1 items-center justify-center px-6 py-14"
+      >
         <form
           onSubmit={handleSubmit}
-          className="flex w-full max-w-[380px] flex-col gap-7"
+          className="relative isolate flex w-full max-w-[380px] flex-col gap-7"
           noValidate
         >
+          {/* Kar birikecek kart: formun arkasında durur, yerleşimi kaydırmaz */}
+          {winter.active && (
+            <div
+              ref={cardRef}
+              aria-hidden="true"
+              className="absolute -inset-x-4 -inset-y-6 -z-10 rounded-2xl border border-border bg-card sm:-inset-x-8 sm:-inset-y-9"
+            />
+          )}
 
           {/* Telefonda logo: zemin seçili temanın rengini alır (masaüstündeki sol panel gibi) */}
           <div className="flex w-full items-center justify-center rounded-lg bg-sidebar px-6 py-4 md:hidden">
             <KokpitLogo variant="beyaz" className="w-32" />
+            {winter.active && <NewYearSign className="ml-6 w-32" />}
           </div>
 
           <div className="flex flex-col gap-2">
