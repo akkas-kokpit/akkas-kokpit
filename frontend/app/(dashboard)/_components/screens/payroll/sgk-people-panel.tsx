@@ -76,8 +76,9 @@ export function SgkPeoplePanel({
     return w ? workplaceLabel(w) : null;
   };
   const valueOf = (p: SgkPerson) => edits[p.userId] ?? inputOf(p);
+  /** Eksik: KAYITLI değere göre (yazılan ama kaydedilmeyen değer satırı süzgeçten düşürmesin) */
   const missing = (p: SgkPerson) => {
-    const v = valueOf(p);
+    const v = inputOf(p);
     return !v.professionCode || (v.workplaceId === null && p.defaults.workplaceId === null);
   };
 
@@ -86,11 +87,10 @@ export function SgkPeoplePanel({
     return (people ?? []).filter(
       (p) =>
         (showPassive || p.isActive) &&
-        (filter === "all" || missing(p)) &&
+        // Düzenlenmekte olan satır süzgeçten bağımsız görünür kalır: Kaydet düğmesi kaybolmasın
+        (filter === "all" || missing(p) || Boolean(edits[p.userId])) &&
         (!q || `${p.sicilNo} ${p.firstName} ${p.lastName} ${p.company ?? ""}`.toLocaleLowerCase("tr").includes(q)),
     );
-    // missing edits'e bağlı; edits değişince süzgeç yeniden hesaplanır
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [people, query, filter, showPassive, edits]);
 
   const change = (p: SgkPerson, patch: Partial<SgkPersonInput>) =>
