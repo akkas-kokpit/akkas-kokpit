@@ -1,5 +1,7 @@
 "use client";
 
+import { fitToViewport } from "@/lib/fit-to-viewport";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -1223,7 +1225,7 @@ export function SalesVisitsAdminScreen() {
         </ul>
 
         {/* Orta ve geniş ekran: sıkı tablo, başlık satırı kaydırırken sabit */}
-        <div className="hidden max-h-[calc(100dvh-200px)] min-h-[320px] overflow-auto rounded-xl border border-border bg-card md:block">
+        <div ref={fitToViewport} className="hidden overflow-auto rounded-xl border border-border bg-card md:block">
           <table className="w-full min-w-[860px] table-fixed border-collapse text-[13px]">
             <thead className="sticky top-0 z-10 bg-card">
               <tr className="text-left text-xs text-subtle">
@@ -1331,7 +1333,7 @@ export function SalesVisitsAdminScreen() {
       </section>
 
       {selected && (
-        <SidePanel
+        <SidePanel zoom={0.75}
           label={`${selected.firmName} ziyareti`}
           showClose={false}
           onClose={() => setSelectedId(null)}

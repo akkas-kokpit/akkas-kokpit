@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,16 @@ interface SidePanelProps {
   /** Panel genişliği (telefonda her zaman tam ekran) */
   /** xl: geniş içerik (PDF önizleme gibi) */
   size?: "md" | "lg" | "xl";
+  /**
+   * Bilgisayarda (lg ve üstü) panelin içeriği bu oranda küçük görünür, ör.
+   * 0.75. Sayfası küçültülmüş ekranlar (layout'ta lg:[zoom:...]) aynı oranı
+   * verir; panel yine sağ kenarda ve tam boyda açılır. Telefonda etkisizdir.
+   */
+  zoom?: number;
 }
+
+/** Panel genişliği (rem): sm:max-w-lg / 2xl ile aynı */
+const PANEL_REM = { md: 32, lg: 42 } as const;
 
 /**
  * Sağdan açılan standart panel. Arka plan kararır; Esc, dışarı tıklama ya da
@@ -24,6 +34,10 @@ interface SidePanelProps {
  *
  * İçindeki kartın kendi çerçevesi ve köşe yuvarlaklığı otomatik kaldırılır,
  * böylece mevcut kart bileşenleri değiştirilmeden kullanılabilir.
+ *
+ * Panel sayfanın içinde değil, doğrudan <body> altında açılır: sayfa
+ * küçültülmüş olsa da (layout'ta zoom, ör. Teklifler, Müşteri Ziyaret Raporum)
+ * panel normal boyutta, ekranın sağ kenarında ve tam boyda görünür.
  */
 export function SidePanel({
   label,
@@ -31,10 +45,23 @@ export function SidePanel({
   children,
   showClose = true,
   size = "md",
+  zoom,
 }: SidePanelProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // Tıklama gri alanda mı başladı? (Yazı seçerken fare dışarıda bırakılırsa panel kapanmasın)
   const pressedOnBackdrop = useRef(false);
+  // Küçültme yalnız bilgisayarda (Tailwind lg: 1024px ve üstü), sayfayla aynı
+  const [isDesktop, setIsDesktop] = useState(false);
+  useEffect(() => {
+    if (!zoom || zoom === 1) return;
+    const query = window.matchMedia("(min-width: 1024px)");
+    const update = () => setIsDesktop(query.matches);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, [zoom]);
+  const scale = zoom && zoom !== 1 && isDesktop ? zoom : null;
 
   useEffect(() => {
     const dialog = ref.current;
@@ -47,7 +74,10 @@ export function SidePanel({
     };
   }, []);
 
-  return (
+  // Sunucuda çizilirken document yok (panel zaten yalnız tarayıcıda açılır)
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <dialog
       ref={ref}
       aria-label={label}
@@ -76,6 +106,12 @@ export function SidePanel({
               ? "sm:max-w-2xl"
               : "sm:max-w-lg",
         )}
+        // Küçültülmüş panel genişliği de aynı oranda daralır
+        style={
+          scale && size !== "xl"
+            ? { maxWidth: `${PANEL_REM[size] * scale}rem` }
+            : undefined
+        }
       >
         {showClose && (
           <Button
@@ -87,10 +123,14 @@ export function SidePanel({
             <X className="size-4" aria-hidden />
           </Button>
         )}
-        <div className="flex min-h-full flex-1 flex-col [&>*]:flex-1 [&>*]:rounded-none [&>*]:border-0 [&>*]:shadow-none">
+        <div
+          className="flex min-h-full flex-1 flex-col [&>*]:flex-1 [&>*]:rounded-none [&>*]:border-0 [&>*]:shadow-none"
+          style={scale ? { zoom: scale } : undefined}
+        >
           {children}
         </div>
       </div>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
