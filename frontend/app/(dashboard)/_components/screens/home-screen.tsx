@@ -8,6 +8,9 @@ import { ArrowRight, CarFront, ChevronRight, Lock } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { PushHomeCard } from "@/components/push-notifications";
+import { GreetingCard } from "@/components/season/greeting-card";
+import { NewYearSign } from "@/components/season/new-year-sign";
+import { useWinter } from "@/hooks/use-season";
 import { fetchMyDay } from "@/lib/daily-entries";
 
 import { navigationItems, type NavigationItem } from "../../_lib/navigation";
@@ -89,6 +92,7 @@ function findItem(href: string): NavigationItem | undefined {
 
 export function HomeScreen() {
   const user = useSessionUser();
+  const winter = useWinter();
   const fullName = `${user.firstName} ${user.lastName}`.trim().replace(/\s+/g, " ");
 
   const today = new Date().toLocaleDateString("tr-TR", {
@@ -138,6 +142,9 @@ export function HomeScreen() {
 
   return (
     <div className="flex w-full flex-col gap-6">
+      {/* Yeni yıl, kandil ve bayram kartı: yalnızca o günlerde çıkar (lib/season.ts) */}
+      <GreetingCard userId={user.id} firstName={user.firstName.trim()} />
+
       {/* Karşılama bandı */}
       <section
         aria-labelledby="welcome-title"
@@ -160,6 +167,11 @@ export function HomeScreen() {
           </h1>
           <p className="text-sm text-sidebar-primary">{today}</p>
         </div>
+
+        {/* Kış teması günlerinde ışıklı 2027 */}
+        {winter.active && (
+          <NewYearSign className="relative -my-2 ml-auto hidden w-40 lg:block" />
+        )}
 
         {loaded && (
           <p className="relative rounded-full bg-white/10 px-4 py-1.5 text-sm text-[#e6f7f9]">

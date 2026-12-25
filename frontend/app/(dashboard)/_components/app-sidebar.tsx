@@ -13,6 +13,8 @@ import {
 
 import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { PersonAvatar } from "@/components/person-avatar";
+import { LightSnow } from "@/components/season/light-snow";
+import { useWinter } from "@/hooks/use-season";
 import { logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { fetchInboxAccess, REPORTS_CHANGED_EVENT } from "@/lib/work-reports";
@@ -400,6 +402,7 @@ export function AppSidebar() {
 
   const canViewInbox = useInboxAccess(hasPermission(user, INBOX_PERMISSION));
   const recordAccess = useRecordAccess();
+  const winter = useWinter();
 
   const visibleItems = navigationItems.filter((item) =>
     // "Gelen raporlar": izni olanlara ve kendisine rapor gönderilmiş olanlara
@@ -431,6 +434,9 @@ export function AppSidebar() {
         collapsed ? "w-[68px]" : "w-64",
       )}
     >
+      {/* Kış teması: logonun altından başlayan seyrek kar, menü yazılarının arkasında */}
+      {winter.active && <LightSnow className="inset-x-0 top-24 bottom-0" />}
+
       {/* Logo ve daraltma butonu */}
       <div
         className={cn(
@@ -487,7 +493,7 @@ export function AppSidebar() {
       <nav
         aria-label="Ana menü"
         className={cn(
-          "flex min-h-0 flex-1 flex-col gap-px overflow-x-hidden overflow-y-auto",
+          "relative flex min-h-0 flex-1 flex-col gap-px overflow-x-hidden overflow-y-auto",
           collapsed ? "p-2" : "p-3",
         )}
       >
@@ -530,7 +536,7 @@ export function AppSidebar() {
       {/* Kullanıcı ve çıkış */}
       <div
         className={cn(
-          "shrink-0 border-t border-sidebar-border",
+          "relative shrink-0 border-t border-sidebar-border",
           collapsed ? "p-2" : "p-3",
         )}
       >
