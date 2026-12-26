@@ -105,6 +105,12 @@ function isExpertTitle(title: string): boolean {
   return /\buzman/.test(text) && /\bis (sagligi ve )?guvenli|\bisg\b/.test(text);
 }
 
+/** "İşyeri Hekimi"; hekim yardımcısı ve asistanı değil */
+function isPhysicianTitle(title: string): boolean {
+  const text = normalizeSearch(title);
+  return /\bhekim/.test(text) && !/\b(yardimci|asistan)/.test(text);
+}
+
 function cleanText(value: string | null | undefined): string | null {
   const text = value?.trim();
   return text ? text : null;
@@ -205,19 +211,72 @@ export class IsgService {
   }
 
   /**
-   * Unvanı iş güvenliği uzmanı olan aktif kişiler. Kokpit'te İSG izni olmasa da
-   * yönetici takvimini görüp düzenleyebilsin diye uzman listesine girerler.
+   * İş güvenliği uzmanları: kişi kartındaki unvanı uzman olan ya da Kokpit'e
+   * adı "Uz." ile kaydedilmiş ("Uz.Adem EROL") aktif kişiler. Kokpit'te İSG izni
+   * olmasa da yönetici takvimini görüp düzenleyebilsin diye listeye girerler.
    */
   async titledExpertIds(): Promise<number[]> {
     // Türkçe İ/ı veritabanı aramasında tutmadığı için unvanlar burada karşılaştırılır
     const titles = await prisma.jobTitle.findMany({ select: { id: true, nameTr: true } });
     const titleIds = titles.filter((title) => isExpertTitle(title.nameTr)).map((title) => title.id);
-    if (!titleIds.length) return [];
-    const profiles = await prisma.personnelProfile.findMany({
-      where: { jobTitleId: { in: titleIds }, user: { isActive: true } },
-      select: { userId: true },
+    const users = await prisma.user.findMany({
+      where: {
+        isActive: true,
+        OR: [
+          { profile: { jobTitleId: { in: titleIds } } },
+          ...["Uz.", "Uz ", "Uzm.", "Uzm "].map((prefix) => ({
+            firstName: { startsWith: prefix, mode: "insensitive" as const },
+          })),
+        ],
+      },
+      select: { id: true, firstName: true, profile: { select: { jobTitleId: true } } },
     });
-    return profiles.map((profile) => profile.userId);
+    return users
+      .filter((user) => {
+        const titleId = user.profile?.jobTitleId;
+        // "Uz.Dr.": uzman hekim, iş güvenliği uzmanı değil
+        return (titleId && titleIds.includes(titleId)) || !/^uzm?\b[.\s]*dr\b/i.test(user.firstName);
+      })
+      .map((user) => user.id);
+  }
+
+  /**
+   * Kokpit'teki hekimler ("Dr. Ali KÖSE"): adı "Dr." ya da "Uz.Dr." ile kayıtlı
+   * veya unvanı hekim olan aktif kişiler. Takvimde "Kiminle" ve hekim adı
+   * alanlarında öneri olarak çıkar; uzman listesine girmezler.
+   */
+  async physicianNames(): Promise<string[]> {
+    const titles = await prisma.jobTitle.findMany({ select: { id: true, nameTr: true } });
+    const users = await prisma.user.findMany({
+      where: {
+        isActive: true,
+        OR: [
+          {
+            profile: {
+              jobTitleId: {
+                in: titles.filter((title) => isPhysicianTitle(title.nameTr)).map((title) => title.id),
+              },
+            },
+          },
+          ...["Dr.", "Dr ", "Uz.", "Uz ", "Uzm.", "Uzm "].map((prefix) => ({
+            firstName: { startsWith: prefix, mode: "insensitive" as const },
+          })),
+        ],
+      },
+      select: {
+        firstName: true,
+        lastName: true,
+        profile: { select: { jobTitle: { select: { nameTr: true } } } },
+      },
+    });
+    const prefix = /^(uzm?\b[.\s]*)?dr\b[.\s]*/i;
+    const names = users
+      .filter(
+        (user) =>
+          prefix.test(user.firstName) || isPhysicianTitle(user.profile?.jobTitle?.nameTr ?? ""),
+      )
+      .map((user) => `Dr. ${fullName(user).replace(prefix, "")}`);
+    return [...new Set(names)].sort((a, b) => a.localeCompare(b, "tr"));
   }
 
   /** Yönetici: listede olmayan kişiyi adıyla arar (unvanı girilmemiş uzman için) */
@@ -241,7 +300,7 @@ export class IsgService {
   }
 
   /**
-   * Uzman listesi (yönetici için): unvanı iş güvenliği uzmanı olanlar, İSG
+   * Uzman listesi (yönetici için): iş güvenliği uzmanları (titledExpertIds), İSG
    * sayfalarından birinin izni olan aktif kişiler ve firması ya da takvim kaydı
    * olan herkes. includeId: adla aranıp seçilen, henüz kaydı olmayan kişi.
    */
@@ -1020,7 +1079,7 @@ export class IsgService {
     const expertId = await this.resolveExpert(actor, expertIdInput);
     const { start, end } = monthRange(month);
 
-    const [entries, notes, firms, expert, plan, checkNotes] = await Promise.all([
+    const [entries, notes, firms, expert, plan, checkNotes, physicians] = await Promise.all([
       prisma.isgCalendarEntry.findMany({
         where: { expertId, date: { gte: start, lt: end } },
         select: entrySelect,
@@ -1048,6 +1107,7 @@ export class IsgService {
         select: { id: true, category: true, firmId: true, text: true, note: true },
         orderBy: { id: "asc" },
       }),
+      this.physicianNames(),
     ]);
 
     // Yönetici başka uzmanın gönderilmiş planını açtı: menü rozeti düşsün
@@ -1089,6 +1149,8 @@ export class IsgService {
       })),
       /** Kontrol tablolarına uzmanın elle yazdığı satırlar */
       checkNotes,
+      /** Kokpit'teki hekimler: "Kiminle" ve hekim adı önerileri */
+      physicians,
       firms: firms.sort(byName).map((firm) => ({
         ...toFirmDto(firm),
         /** Başka uzmanın firması (aktarılmış) ya da hizmet bitmiş: listede soluk görünür */

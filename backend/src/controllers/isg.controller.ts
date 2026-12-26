@@ -56,8 +56,11 @@ export class IsgController {
   listFirms = handle(async (req, res) => {
     const raw = String(req.query.filtre ?? "");
     const filter = raw === "mine" || raw === "unassigned" ? raw : positiveInt(raw);
-    const firms = await this.service.listFirms(actorOf(req), filter);
-    res.status(HTTP_STATUS.OK).json({ firms });
+    const [firms, physicians] = await Promise.all([
+      this.service.listFirms(actorOf(req), filter),
+      this.service.physicianNames(),
+    ]);
+    res.status(HTTP_STATUS.OK).json({ firms, physicians });
   });
 
   claimFirm = handle(async (req, res) => {
