@@ -134,6 +134,7 @@ export class RoleRepository {
         teamMemberships: { select: { team: { select: TEAM_ROLE_IDS } } },
         managedTeams: { select: TEAM_ROLE_IDS },
         extraPermissions: { select: { permission: true } },
+        deniedPermissions: { select: { permission: true } },
         // Yarı zamanlı / danışman: izin modülü kapalı (Yetkilendirme'de gösterilir)
         profile: { select: { workType: true } },
       },
@@ -161,6 +162,7 @@ export class RoleRepository {
         teamMemberships: { select: { team: { select: TEAM_ROLE_IDS } } },
         managedTeams: { select: TEAM_ROLE_IDS },
         extraPermissions: { select: { permission: true } },
+        deniedPermissions: { select: { permission: true } },
         profile: { select: { workType: true } },
       },
     });
@@ -186,6 +188,8 @@ export class RoleRepository {
     roleIds: number[],
     extraPermissions: string[],
     legacyRole: UserRole,
+    /** Verilirse kapatılan izinler bu listeyle eşitlenir; verilmezse dokunulmaz */
+    deniedPermissions?: string[],
   ) {
     return prisma.$transaction(async (tx) => {
       const wantedRoles = [...new Set(roleIds)];
@@ -205,6 +209,17 @@ export class RoleRepository {
         data: wantedExtras.map((permission) => ({ userId, permission })),
         skipDuplicates: true,
       });
+
+      if (deniedPermissions) {
+        const wantedDenied = [...new Set(deniedPermissions)];
+        await tx.userPermissionDeny.deleteMany({
+          where: { userId, permission: { notIn: wantedDenied } },
+        });
+        await tx.userPermissionDeny.createMany({
+          data: wantedDenied.map((permission) => ({ userId, permission })),
+          skipDuplicates: true,
+        });
+      }
 
       await tx.user.update({
         where: { id: userId },

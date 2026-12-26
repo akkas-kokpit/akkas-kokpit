@@ -46,17 +46,21 @@ async function roleSnapshot(id: number) {
 
 /** Kişinin rolleri (adlarıyla) ve kişiye özel izinleri */
 async function userAccessSnapshot(userId: number) {
-  const [roles, extras] = await Promise.all([
+  const [roles, extras, denied] = await Promise.all([
     prisma.userRoleAssignment
       .findMany({ where: { userId }, select: { role: { select: { name: true } } } })
       .catch(() => []),
     prisma.userPermission
       .findMany({ where: { userId }, select: { permission: true } })
       .catch(() => []),
+    prisma.userPermissionDeny
+      .findMany({ where: { userId }, select: { permission: true } })
+      .catch(() => []),
   ]);
   return {
     roles: roles.map((item) => item.role.name),
     extras: extras.map((item) => item.permission),
+    denied: denied.map((item) => item.permission),
   };
 }
 
@@ -191,6 +195,10 @@ export class RoleController {
         auditListDiff(before.extras, after.extras, {
           added: "kişiye özel verilen izinler",
           removed: "kişiye özel kaldırılan izinler",
+        }),
+        auditListDiff(before.denied, after.denied, {
+          added: "kişiye özel kapatılan izinler",
+          removed: "kapatması kaldırılan izinler",
         }),
       ]);
       await writeAudit({

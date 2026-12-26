@@ -217,10 +217,21 @@ export class RoleService {
       });
     }
 
-    // Rolden zaten gelen izinleri "kişiye özel" olarak ayrıca saklamaya gerek yok
+    // Kişiye özel kapatılanlar: Admin'de olmaz (Admin her şeyi görür);
+    // ana sayfa kapatılamaz. Gönderilmediyse mevcutlara dokunulmaz.
+    const willBeAdmin = roles.some((role) => role.isSystem);
+    const denied =
+      payload.deniedPermissions === undefined
+        ? undefined
+        : willBeAdmin
+          ? []
+          : unique(payload.deniedPermissions).filter((p) => p !== "home:view");
+
+    // Rolden zaten gelen izinleri "kişiye özel" olarak ayrıca saklamaya gerek
+    // yok; kapatılan bir izin aynı anda kişiye özel açık da tutulmaz.
     const fromRoles = await this.permissionsOfRoles(roleIds);
     const extras = unique(payload.extraPermissions).filter(
-      (p) => !fromRoles.has(p),
+      (p) => !fromRoles.has(p) && !(denied ?? []).some((d) => d === p),
     );
 
     await this.roleRepository.replaceUserAccess(
@@ -228,6 +239,7 @@ export class RoleService {
       roleIds,
       extras,
       this.legacyRoleFor(roles),
+      denied,
     );
 
     const [updated, inbox] = await Promise.all([
@@ -343,6 +355,7 @@ export class RoleService {
     teamMemberships: { team: TeamWithRoleIds }[];
     managedTeams: TeamWithRoleIds[];
     extraPermissions: { permission: string }[];
+    deniedPermissions: { permission: string }[];
     profile?: { workType: string | null } | null;
   }, inbox: InboxAccessSources): UserAccessItem {
     const workType = user.profile?.workType;
@@ -355,6 +368,9 @@ export class RoleService {
       roleIds: user.roleAssignments.map((item) => item.roleId),
       teamRoles: this.teamRolesOf(user),
       extraPermissions: user.extraPermissions
+        .map((item) => item.permission)
+        .filter((p): p is Permission => isPermission(p)),
+      deniedPermissions: user.deniedPermissions
         .map((item) => item.permission)
         .filter((p): p is Permission => isPermission(p)),
       inboxAccess: this.inboxAccessOf(user.id, inbox),
