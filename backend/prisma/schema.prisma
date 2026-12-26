@@ -156,6 +156,8 @@ model User {
   // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
   roleAssignments          UserRoleAssignment[]
   extraPermissions         UserPermission[]
+  /// Kişiye özel kapatılan izinler: rolünden ya da ekibinden gelse bile kapalı
+  deniedPermissions        UserPermissionDeny[]
   knownPermissions         UserKnownPermission[]
   managedTeams             Team[]                           @relation("TeamManager")
   teamMemberships          TeamMember[]
@@ -989,6 +991,18 @@ model UserRoleAssignment {
 
 /// Rolünden gelmeyen, sadece bu kişiye açılmış ek izinler.
 model UserPermission {
+  userId     Int
+  permission String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permission])
+}
+
+/// Kişiye özel kapatılan izin. Kişinin kendi rolünden ya da ekip rolünden
+/// gelse bile bu kişide kapalıdır (rol ve ekip değişmez, diğerleri etkilenmez).
+/// Admin'de yok sayılır.
+model UserPermissionDeny {
   userId     Int
   permission String
   createdAt  DateTime @default(now())

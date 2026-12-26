@@ -17,6 +17,7 @@ import {
   permissionsFromRoles,
   sameSet,
   teamsGivingRole,
+  UNDENIABLE_PERMISSIONS,
   updateUserAccess,
   type Role,
   type UserAccess,
@@ -286,6 +287,9 @@ function PersonAccess({
 }) {
   const [roleIds, setRoleIds] = useState<number[]>(person.roleIds);
   const [extras, setExtras] = useState<Permission[]>(person.extraPermissions);
+  // Kişiye özel kapatılanlar: rolünden / ekibinden gelse de bu kişide kapalı
+  const savedDenied = useMemo(() => person.deniedPermissions ?? [], [person.deniedPermissions]);
+  const [denied, setDenied] = useState<Permission[]>(savedDenied);
   const [isSaving, setIsSaving] = useState(false);
   /** Telefonda menü önizlemesi kapalı başlar (üstte tek satır); geniş ekranda hep açık */
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -314,11 +318,19 @@ function PersonAccess({
     [roleIds, roles],
   );
 
+  // Admin'e kapatma uygulanmaz: Admin her şeyi görür
+  const willBeAdmin = roleIds.some((id) => adminRoleIds.includes(id));
+  const effectiveDenied = useMemo(
+    () => (willBeAdmin ? [] : denied),
+    [willBeAdmin, denied],
+  );
+
   const granted = useMemo(() => {
     const set = new Set<Permission>(fromRoles);
     for (const p of extras) set.add(p);
+    for (const p of effectiveDenied) set.delete(p);
     return set;
-  }, [fromRoles, extras]);
+  }, [fromRoles, extras, effectiveDenied]);
 
   // İzin olmadan açık olan "Günlük Çalışma Raporları" (ekip yöneticisi / rapor almış)
   const inboxAccess = person.inboxAccess ?? null;
@@ -348,7 +360,9 @@ function PersonAccess({
     return person.extraPermissions.filter((p) => !savedFromOwnRoles.has(p));
   }, [person.roleIds, person.extraPermissions, roles]);
   const dirty =
-    !sameSet(roleIds, person.roleIds) || !sameSet(effectiveExtras, savedExtras);
+    !sameSet(roleIds, person.roleIds) ||
+    !sameSet(effectiveExtras, savedExtras) ||
+    !sameSet(effectiveDenied, savedDenied);
 
   useEffect(() => {
     onDirtyChange(dirty);
@@ -369,9 +383,18 @@ function PersonAccess({
     );
   }
 
+  /** Rolünden / ekibinden gelen izni bu kişide kapat ya da yeniden aç */
+  function toggleDenied(permission: Permission) {
+    if (readOnly) return;
+    setDenied((list) =>
+      list.includes(permission) ? list.filter((p) => p !== permission) : [...list, permission],
+    );
+  }
+
   function reset() {
     setRoleIds(person.roleIds);
     setExtras(person.extraPermissions);
+    setDenied(savedDenied);
   }
 
   async function handleSave() {
@@ -379,10 +402,12 @@ function PersonAccess({
     try {
       const updated = await updateUserAccess(person.id, {
         roleIds,
-        extraPermissions: effectiveExtras,
+        extraPermissions: effectiveExtras.filter((p) => !effectiveDenied.includes(p)),
+        deniedPermissions: effectiveDenied,
       });
       onSaved(updated);
       setExtras(updated.extraPermissions);
+      setDenied(updated.deniedPermissions ?? []);
       showToast({
         kind: "success",
         title: `${fullName(person)} kaydedildi.`,
@@ -502,7 +527,8 @@ function PersonAccess({
             İzinleri · {granted.size} / {ALL_PERMISSIONS.length}
           </h3>
           <span className="text-xs text-subtle">
-            Rolden gelmeyen bir izni bu kişiye özel açabilirsin
+            Rolden gelmeyen bir izni bu kişiye özel açabilir, rolden ya da ekipten geleni
+            yalnız bu kişide kapatabilirsin
           </span>
         </div>
         <div className="px-5 pb-4">
@@ -513,8 +539,14 @@ function PersonAccess({
               </legend>
               <ul className="flex flex-col">
                 {group.permissions.map((permission) => {
-                  const viaRole = fromRoles.has(permission);
-                  const extra = !viaRole && extras.includes(permission);
+                  // Kişiye özel kapalı: rolünden / ekibinden gelse de bu kişide kapalı
+                  const isDenied = effectiveDenied.includes(permission);
+                  const canDeny =
+                    !readOnly &&
+                    !willBeAdmin &&
+                    !UNDENIABLE_PERMISSIONS.includes(permission);
+                  const viaRole = fromRoles.has(permission) && !isDenied;
+                  const extra = !viaRole && !isDenied && extras.includes(permission);
                   const on = viaRole || extra;
                   // Yarı zamanlı / danışman: izin modülü işaretli olsa bile kapalı
                   const blocked = LEAVE_MODULE_PERMISSIONS.includes(permission) && !!leaveBlock;
@@ -537,7 +569,14 @@ function PersonAccess({
                         (!on || blocked) && "text-muted-foreground",
                       )}
                     >
-                      {blocked ? (
+                      {isDenied ? (
+                        <span
+                          title="Kişiye özel kapalı"
+                          className="flex size-5 shrink-0 items-center justify-center rounded-full bg-destructive/15 text-destructive"
+                        >
+                          <Ban className="size-3" aria-hidden />
+                        </span>
+                      ) : blocked ? (
                         <span
                           title="Bu kişide kapalı"
                           className="flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground"
@@ -562,17 +601,52 @@ function PersonAccess({
                         />
                       )}
                       <label
-                        htmlFor={viaRole || blocked ? undefined : id}
+                        htmlFor={viaRole || blocked || isDenied ? undefined : id}
                         title={PERMISSION_CATALOG[permission].note}
-                        className={cn("flex-[1_1_180px] text-sm", blocked && "line-through")}
+                        className={cn(
+                          "flex-[1_1_180px] text-sm",
+                          (blocked || isDenied) && "line-through",
+                        )}
                       >
                         {PERMISSION_CATALOG[permission].label}
                       </label>
-                      {blocked ? null : viaRole ? (
-                        <span className="text-xs font-medium text-chart-4">
-                          {BASE_PERMISSIONS.includes(permission)
-                            ? "Herkese açık"
-                            : sources.join(", ")}
+                      {isDenied ? (
+                        <span className="flex items-center gap-2">
+                          <span
+                            title={`Rolünden / ekibinden gelse de bu kişide kapalı${sources.length ? ` (${sources.join(", ")})` : ""}`}
+                            className="rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive"
+                          >
+                            Kişiye özel kapalı
+                          </span>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => toggleDenied(permission)}
+                              disabled={isSaving}
+                              className="rounded-md px-1.5 py-0.5 text-xs font-medium text-chart-4 underline-offset-2 hover:underline"
+                            >
+                              Aç
+                            </button>
+                          )}
+                        </span>
+                      ) : blocked ? null : viaRole ? (
+                        <span className="flex items-center gap-2">
+                          <span className="text-xs font-medium text-chart-4">
+                            {BASE_PERMISSIONS.includes(permission)
+                              ? "Herkese açık"
+                              : sources.join(", ")}
+                          </span>
+                          {canDeny && (
+                            <button
+                              type="button"
+                              onClick={() => toggleDenied(permission)}
+                              disabled={isSaving}
+                              title="Rol ve ekip değişmez; izin yalnız bu kişide kapanır"
+                              className="rounded-md px-1.5 py-0.5 text-xs text-muted-foreground underline-offset-2 hover:text-destructive hover:underline"
+                            >
+                              Bu kişide kapat
+                            </button>
+                          )}
                         </span>
                       ) : extra ? (
                         <span className="rounded-full border border-warning-border bg-warning-muted px-2 py-0.5 text-xs font-medium text-warning">

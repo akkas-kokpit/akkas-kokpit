@@ -43,6 +43,8 @@ export const PERMISSION_SOURCES = {
     },
   },
   extraPermissions: { select: { permission: true } },
+  // Kişiye özel kapatılanlar: rolünden / ekibinden gelse bile kapalı
+  deniedPermissions: { select: { permission: true } },
   // Ekip rolleri: kişi üyesi olduğu ekiplerin rollerini alır
   teamMemberships: { select: { team: { select: TEAM_ROLE_SOURCE } } },
   // Yönettiği ekipler: hem ekip rolleri hem izin sayfalarının otomatik açılması için
@@ -74,6 +76,8 @@ type PermissionSourceUser = {
     role: { isSystem: boolean; permissions: { permission: string }[] };
   }[];
   extraPermissions: { permission: string }[];
+  /** Kişiye özel kapatılan izinler. Eski sorgularda olmayabilir. */
+  deniedPermissions?: { permission: string }[];
   /** Üyesi olduğu ekipler (rolleriyle). Eski sorgularda olmayabilir. */
   teamMemberships?: { team: TeamRoleSource }[];
   /** Yönettiği ekipler; roles yoksa yalnız "yönetici mi" bilgisi için kullanılır */
@@ -153,7 +157,14 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
   }
 
   // Listede olmayan (eski / yanlış yazılmış) değerler yok sayılır
-  return withImpliedPermissions(PERMISSIONS.filter((permission) => granted.has(permission)));
+  const result = withImpliedPermissions(
+    PERMISSIONS.filter((permission) => granted.has(permission)),
+  );
+
+  // Kişiye özel kapatılanlar en son düşülür: rolünden, ekibinden ya da
+  // otomatik kurallardan (ekip yöneticisi vb.) gelse bile kapalıdır.
+  const denied = new Set((user.deniedPermissions ?? []).map((item) => item.permission));
+  return denied.size === 0 ? result : result.filter((permission) => !denied.has(permission));
 }
 
 /**
@@ -202,10 +213,12 @@ export function teamRoles(user: {
  */
 export function permissionHolderWhere(permission: string) {
   const viaRole = { role: { permissions: { some: { permission } } } };
+  // Bu izni kişiye özel kapatılmış olan, rolünden / ekibinden gelse de sayılmaz
+  const notDenied = { deniedPermissions: { none: { permission } } };
   return [
-    { extraPermissions: { some: { permission } } },
-    { roleAssignments: { some: viaRole } },
-    { teamMemberships: { some: { team: { roles: { some: viaRole } } } } },
-    { managedTeams: { some: { roles: { some: viaRole } } } },
+    { extraPermissions: { some: { permission } }, ...notDenied },
+    { roleAssignments: { some: viaRole }, ...notDenied },
+    { teamMemberships: { some: { team: { roles: { some: viaRole } } } }, ...notDenied },
+    { managedTeams: { some: { roles: { some: viaRole } } }, ...notDenied },
   ];
 }

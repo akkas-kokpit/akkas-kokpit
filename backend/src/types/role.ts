@@ -38,6 +38,11 @@ export type UserAccessItem = {
   /** Rolünden gelmeyen, sadece bu kişiye açılmış izinler */
   extraPermissions: Permission[];
   /**
+   * Kişiye özel kapatılan izinler: rolünden ya da ekibinden gelse bile bu
+   * kişide kapalı. Admin'de boştur.
+   */
+  deniedPermissions: Permission[];
+  /**
    * "Günlük Çalışma Raporları" sayfası izin olmadan da açık mı, neden?
    * TEAM_MANAGER: bir ekibin yöneticisi; RECEIVED: kendisine rapor gönderilmiş.
    * (Kural: daily-report.service.ts › canViewInbox)
@@ -59,4 +64,6 @@ export type InboxAccessSource = "TEAM_MANAGER" | "RECEIVED";
 export type UpdateUserAccessInput = {
   roleIds: number[];
   extraPermissions: Permission[];
+  /** Verilirse kişinin kapatılan izinleri bu listeyle eşitlenir */
+  deniedPermissions?: Permission[];
 };
