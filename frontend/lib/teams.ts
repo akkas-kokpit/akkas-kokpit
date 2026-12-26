@@ -14,10 +14,10 @@ export type Team = {
   name: string;
   manager: TeamPerson;
   /**
-   * receivesTeamRoles false: üye ekipte ama ekibin rollerinden izin almaz.
-   * Eski backend göndermezse undefined (alıyor sayılır).
+   * blockedRoleIds: bu üyeye geçmeyen ekip rolleri (üye ekipte kalır, o
+   * rolden izin almaz). Eski backend göndermezse undefined (hepsini alır).
    */
-  members: (TeamPerson & { receivesTeamRoles?: boolean })[];
+  members: (TeamPerson & { blockedRoleIds?: number[] })[];
   /**
    * Ekibe verilen roller: yönetici ve üyeler, ekipte oldukları sürece bu
    * rollerin izinlerini alır. Eski backend göndermezse undefined.
@@ -30,8 +30,8 @@ export type TeamInput = {
   managerId: number;
   memberIds: number[];
   roleIds: number[];
-  /** Ekibin rollerini almayacak üyeler (ekipte kalırlar) */
-  noRoleMemberIds?: number[];
+  /** Üyeye geçmeyecek ekip rolleri (üye ekipte kalır) */
+  roleBlocks?: { userId: number; roleId: number }[];
 };
 
 /* ---------- İstekler ---------- */

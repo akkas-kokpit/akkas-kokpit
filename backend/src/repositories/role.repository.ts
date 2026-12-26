@@ -132,7 +132,10 @@ export class RoleRepository {
         roleAssignments: { select: { roleId: true } },
         // Ekiplerinden gelen roller (yönetici ya da üye olduğu ekipler)
         teamMemberships: {
-          select: { receivesTeamRoles: true, team: { select: TEAM_ROLE_IDS } },
+          select: {
+            roleBlocks: { select: { roleId: true } },
+            team: { select: TEAM_ROLE_IDS },
+          },
         },
         managedTeams: { select: TEAM_ROLE_IDS },
         extraPermissions: { select: { permission: true } },
@@ -162,7 +165,10 @@ export class RoleRepository {
         },
         // Ekiplerinden gelen roller (yönetici ya da üye olduğu ekipler)
         teamMemberships: {
-          select: { receivesTeamRoles: true, team: { select: TEAM_ROLE_IDS } },
+          select: {
+            roleBlocks: { select: { roleId: true } },
+            team: { select: TEAM_ROLE_IDS },
+          },
         },
         managedTeams: { select: TEAM_ROLE_IDS },
         extraPermissions: { select: { permission: true } },

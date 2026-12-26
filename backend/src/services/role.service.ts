@@ -22,6 +22,7 @@ import type {
 } from "../types/role.js";
 
 type TeamWithRoleIds = { id: number; name: string; roles: { roleId: number }[] };
+type MembershipWithBlocks = { roleBlocks: { roleId: number }[]; team: TeamWithRoleIds };
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 
@@ -253,22 +254,24 @@ export class RoleService {
 
   /**
    * Kişinin yönettiği ve üyesi olduğu ekiplerden gelen roller (tekrarsız).
-   * "Ekip rollerini almasın" denmiş üyelikler sayılmaz; yönetici her zaman alır.
+   * Üyeye "geçmesin" denmiş ekip rolleri sayılmaz; yönetici her zaman alır.
    */
   private teamRolesOf(user: {
-    teamMemberships: { receivesTeamRoles: boolean; team: TeamWithRoleIds }[];
+    teamMemberships: MembershipWithBlocks[];
     managedTeams: TeamWithRoleIds[];
   }): TeamRoleSource[] {
     const teams = [
-      ...user.managedTeams,
-      ...user.teamMemberships
-        .filter((item) => item.receivesTeamRoles)
-        .map((item) => item.team),
+      ...user.managedTeams.map((team) => ({ team, blocked: new Set<number>() })),
+      ...user.teamMemberships.map((item) => ({
+        team: item.team,
+        blocked: new Set(item.roleBlocks.map((b) => b.roleId)),
+      })),
     ];
     const seen = new Set<string>();
     const result: TeamRoleSource[] = [];
-    for (const team of teams) {
+    for (const { team, blocked } of teams) {
       for (const { roleId } of team.roles) {
+        if (blocked.has(roleId)) continue;
         const key = `${team.id}:${roleId}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -278,16 +281,16 @@ export class RoleService {
     return result;
   }
 
-  /** Üyesi olduğu ama "ekip rollerini almasın" denmiş ekiplerin rolleri */
+  /** Üyesi olduğu ekiplerde bu kişiye "geçmesin" denmiş ekip rolleri */
   private blockedTeamRolesOf(user: {
-    teamMemberships: { receivesTeamRoles: boolean; team: TeamWithRoleIds }[];
+    teamMemberships: MembershipWithBlocks[];
     managedTeams: TeamWithRoleIds[];
   }): TeamRoleSource[] {
     const managed = new Set(user.managedTeams.map((team) => team.id));
     return user.teamMemberships
-      .filter((item) => !item.receivesTeamRoles && !managed.has(item.team.id))
-      .flatMap(({ team }) =>
-        team.roles.map(({ roleId }) => ({
+      .filter((item) => !managed.has(item.team.id))
+      .flatMap(({ team, roleBlocks }) =>
+        roleBlocks.map(({ roleId }) => ({
           roleId,
           teamId: team.id,
           teamName: team.name,
@@ -374,7 +377,7 @@ export class RoleService {
     email: string;
     isActive: boolean;
     roleAssignments: { roleId: number }[];
-    teamMemberships: { receivesTeamRoles: boolean; team: TeamWithRoleIds }[];
+    teamMemberships: MembershipWithBlocks[];
     managedTeams: TeamWithRoleIds[];
     extraPermissions: { permission: string }[];
     deniedPermissions: { permission: string }[];

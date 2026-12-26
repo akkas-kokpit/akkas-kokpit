@@ -10,6 +10,7 @@ const TEAM_ROLE_SOURCE = {
   id: true,
   roles: {
     select: {
+      roleId: true,
       role: {
         select: {
           isSystem: true,
@@ -23,8 +24,15 @@ const TEAM_ROLE_SOURCE = {
 type TeamRoleSource = {
   id: number;
   roles?: {
+    roleId?: number;
     role: { isSystem: boolean; permissions: { permission: string }[] };
   }[];
+};
+
+/** Üyelik: ekip ve bu üyeye geçmeyen ekip rolleri */
+type TeamMembershipSource = {
+  team: TeamRoleSource;
+  roleBlocks?: { roleId: number }[];
 };
 
 /**
@@ -45,11 +53,13 @@ export const PERMISSION_SOURCES = {
   extraPermissions: { select: { permission: true } },
   // Kişiye özel kapatılanlar: rolünden / ekibinden gelse bile kapalı
   deniedPermissions: { select: { permission: true } },
-  // Ekip rolleri: kişi üyesi olduğu ekiplerin rollerini alır. "Ekip rollerini
-  // almasın" denmiş üyelikler sayılmaz (kişi ekipte kalır, rolden izin almaz).
+  // Ekip rolleri: kişi üyesi olduğu ekiplerin rollerini alır; bu üyeye
+  // "geçmesin" denmiş ekip rolleri hariç (kişi ekipte kalır, o rolden izin almaz)
   teamMemberships: {
-    where: { receivesTeamRoles: true },
-    select: { team: { select: TEAM_ROLE_SOURCE } },
+    select: {
+      roleBlocks: { select: { roleId: true } },
+      team: { select: TEAM_ROLE_SOURCE },
+    },
   },
   // Yönettiği ekipler: hem ekip rolleri hem izin sayfalarının otomatik açılması için
   managedTeams: { select: TEAM_ROLE_SOURCE },
@@ -83,10 +93,10 @@ type PermissionSourceUser = {
   /** Kişiye özel kapatılan izinler. Eski sorgularda olmayabilir. */
   deniedPermissions?: { permission: string }[];
   /**
-   * Üyesi olduğu ve rollerini aldığı ekipler (rolleriyle). "Ekip rollerini
-   * almasın" denmiş üyelikler sorguda süzülür. Eski sorgularda olmayabilir.
+   * Üyesi olduğu ekipler (rolleriyle) ve bu üyeye geçmeyen ekip rolleri.
+   * Eski sorgularda olmayabilir.
    */
-  teamMemberships?: { team: TeamRoleSource }[];
+  teamMemberships?: TeamMembershipSource[];
   /** Yönettiği ekipler; roles yoksa yalnız "yönetici mi" bilgisi için kullanılır */
   managedTeams: TeamRoleSource[];
   /** Kişi kartı; yoksa çalışma şekli bilinmez (izin modülü kısıtlanmaz) */
@@ -200,15 +210,19 @@ function withImpliedPermissions(permissions: Permission[]): Permission[] {
 
 /** Kişinin ekiplerinden (üyesi ya da yöneticisi olduğu) gelen roller */
 export function teamRoles(user: {
-  teamMemberships?: { team: TeamRoleSource }[];
+  teamMemberships?: TeamMembershipSource[];
   managedTeams?: TeamRoleSource[];
 }): { isSystem: boolean; permissions: { permission: string }[] }[] {
-  const teams = [
-    ...(user.teamMemberships ?? []).map((item) => item.team),
-    ...(user.managedTeams ?? []),
-  ];
-  return teams
-    .flatMap((team) => team.roles ?? [])
+  // Üye olduğu ekiplerde: bu üyeye "geçmesin" denmiş roller hariç
+  const fromMemberships = (user.teamMemberships ?? []).flatMap((item) => {
+    const blocked = new Set((item.roleBlocks ?? []).map((b) => b.roleId));
+    return (item.team.roles ?? []).filter(
+      (teamRole) => teamRole.roleId === undefined || !blocked.has(teamRole.roleId),
+    );
+  });
+  // Yönettiği ekipler: yönetici her zaman bütün ekip rollerini alır
+  const fromManaged = (user.managedTeams ?? []).flatMap((team) => team.roles ?? []);
+  return [...fromMemberships, ...fromManaged]
     .map((item) => item.role)
     .filter((role) => !role.isSystem);
 }
@@ -226,8 +240,14 @@ export function permissionHolderWhere(permission: string) {
     { extraPermissions: { some: { permission } }, ...notDenied },
     { roleAssignments: { some: viaRole }, ...notDenied },
     {
+      // Ekibinde bu izni veren bir rol var ve izni veren hiçbir ekip rolü bu
+      // üyeye kapatılmamış. (Aynı ekipte izni veren iki rolden yalnız biri
+      // kapatılmışsa kişi burada sayılmaz; izin hesabı collectPermissions'ta doğru.)
       teamMemberships: {
-        some: { receivesTeamRoles: true, team: { roles: { some: viaRole } } },
+        some: {
+          team: { roles: { some: viaRole } },
+          roleBlocks: { none: { teamRole: viaRole } },
+        },
       },
       ...notDenied,
     },

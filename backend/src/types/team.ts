@@ -9,8 +9,8 @@ export type TeamItem = {
   id: number;
   name: string;
   manager: TeamPerson;
-  /** receivesTeamRoles false: üye ekipte ama ekibin rollerinden izin almaz */
-  members: (TeamPerson & { receivesTeamRoles: boolean })[];
+  /** blockedRoleIds: bu üyeye geçmeyen ekip rolleri (üye ekipte kalır) */
+  members: (TeamPerson & { blockedRoleIds: number[] })[];
   /** Ekibe verilen roller: yönetici ve üyeler bu rollerin izinlerini alır */
   roles: { id: number; name: string }[];
 };
@@ -20,9 +20,11 @@ export type CreateTeamInput = {
   managerId: number;
   memberIds?: number[];
   roleIds?: number[];
-  /** Ekibin rollerini ALMAYACAK üyeler (ekipte kalırlar, rolden izin almazlar) */
-  noRoleMemberIds?: number[];
+  /** Üyeye geçmeyecek ekip rolleri (üye ekipte kalır, o rolden izin almaz) */
+  roleBlocks?: TeamRoleBlockInput[];
 };
+
+export type TeamRoleBlockInput = { userId: number; roleId: number };
 
 export type UpdateTeamInput = {
   name?: string;
@@ -31,8 +33,8 @@ export type UpdateTeamInput = {
   /** Verilirse ekibin rolleri tamamen bu listeyle değişir */
   roleIds?: number[];
   /**
-   * Verilirse: bu listedeki üyeler ekibin rollerini almaz, diğer üyeler alır.
+   * Verilirse üyeye geçmeyen ekip rolleri tamamen bu listeyle değişir.
    * Verilmezse mevcut ayar korunur (eski ekranlar bozulmasın).
    */
-  noRoleMemberIds?: number[];
+  roleBlocks?: TeamRoleBlockInput[];
 };
