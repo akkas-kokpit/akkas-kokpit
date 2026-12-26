@@ -2095,6 +2095,37 @@ model PdksLocation {
   updatedAt    DateTime @updatedAt
 }
 
+/// ÇSYS > Özel Çalışma Günleri: normalde tatil olan bir günde (çoğunlukla
+/// cumartesi) ya da farklı saatte çalışılacak gün. Seçilen ekiplerde (allTeams
+/// ise herkes) o gün iş günü sayılır; mesai saati, mola ve hedef buradan gelir.
+model PdksSpecialDay {
+  id          Int                      @id @default(autoincrement())
+  /// YYYY-MM-DD (İstanbul)
+  date        String
+  /// HH:MM
+  startTime   String
+  endTime     String
+  breakMode   PdksSpecialDayBreakMode  @default(NONE)
+  /// breakMode CUSTOM ise tek mola aralığı (HH:MM)
+  breakStart  String?
+  breakEnd    String?
+  /// true: tüm şirket; false: yalnız teamIds'teki ekipler
+  allTeams    Boolean                  @default(true)
+  teamIds     Int[]                    @default([])
+  note        String?
+  createdById Int?
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+
+  @@index([date])
+}
+
+enum PdksSpecialDayBreakMode {
+  NONE // mola yok
+  NORMAL // normal planlı molalar
+  CUSTOM // o güne özel tek mola
+}
+
 model PdksEvent {
   id         Int           @id @default(autoincrement())
   sessionId  Int

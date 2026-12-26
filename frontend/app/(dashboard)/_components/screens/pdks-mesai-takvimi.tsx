@@ -40,7 +40,8 @@ function dayStatus(date: string, report: DayReport) {
   if (report.approvedLeaves?.length) return "leave";
   if (report.netSeconds >= report.dailyTargetMinutes * 60) return "complete";
   const weekday = new Date(date).getUTCDay();
-  if ((weekday === 0 || weekday === 6) && !report.grossSeconds && !report.events.length) {
+  // Özel çalışma günü (ör. cumartesi mesaisi) hafta sonu olsa da iş günüdür
+  if ((weekday === 0 || weekday === 6) && !report.specialDay && !report.grossSeconds && !report.events.length) {
     return "off";
   }
   return "short";
