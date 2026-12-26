@@ -30,6 +30,8 @@ import { Segmented } from "./reports-screen";
 
 type EmployeeStatus = "NOT_STARTED" | "WORKING" | "ON_BREAK" | "COMPLETED";
 
+type Activity = { id: number; occurredAt: string; kind: string };
+
 type Employee = {
   userId: number;
   firstName: string;
@@ -37,6 +39,8 @@ type Employee = {
   departments?: string[];  status: EmployeeStatus;
   presence: PdksPresence | null;
   missedPresences?: PdksPresence[];
+  /** Günün giriş-çıkış hareketleri, saat sırasıyla */
+  activities?: Activity[];
   firstClockIn: string | null;
   lastClockOut: string | null;
   /** Mesai / vardiya bilgisi (kişi kartı) */
@@ -94,6 +98,57 @@ const STATUS_LABELS: Record<EmployeeStatus, string> = {
   ON_BREAK: "Molada",
   COMPLETED: "Tamamlandı",
 };
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  QR_IN: "QR ile giriş",
+  REMOTE_IN: "Uzaktan mesai başladı",
+  CLOCK_IN: "Mesai başladı",
+  QR_OUT: "QR ile çıkış",
+  AUTO_OUT: "Otomatik sonlandırıldı",
+  CLOCK_OUT: "Çıkış kaydedildi",
+  BUTTON_OUT: "Butonla çıkış yaptı",
+};
+
+const activityLabel = (kind: string) => ACTIVITY_LABELS[kind] ?? "Mesai işlemi";
+
+/** Kapalıyken gösterilen hareket sayısı; kalanı "daha" düğmesiyle açılır */
+const VISIBLE_ACTIVITIES = 4;
+
+function ActivityList({ activities, name }: { activities: Activity[]; name: string }) {
+  const [open, setOpen] = useState(false);
+  if (activities.length === 0) return <span className="text-[#71859a] dark:text-muted-foreground">Kayıt yok</span>;
+
+  const hidden = activities.length - VISIBLE_ACTIVITIES;
+  const shown = open ? activities : activities.slice(0, VISIBLE_ACTIVITIES);
+
+  return (
+    <>
+      <ul className="space-y-0.5">
+        {shown.map((activity) => (
+          <li key={activity.id} className="flex items-center gap-1.5">
+            <time dateTime={activity.occurredAt} className="tabular-nums text-[#465e75] dark:text-muted-foreground">
+              {formatPdksTime(activity.occurredAt)}
+            </time>
+            <span className={activity.kind === "AUTO_OUT" ? "font-medium text-amber-800 dark:text-amber-300" : "text-[#132c45] dark:text-foreground"}>
+              {activityLabel(activity.kind)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {hidden > 0 && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? `${name}: hareketleri daralt` : `${name}: ${hidden} hareket daha göster`}
+          onClick={() => setOpen((value) => !value)}
+          className="mt-0.5 rounded text-[10px] font-semibold text-[#07616a] dark:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-[#07616a]"
+        >
+          {open ? "Daralt" : `+${hidden} hareket daha`}
+        </button>
+      )}
+    </>
+  );
+}
 
 const STATUS_COLORS: Record<EmployeeStatus, string> = {
   NOT_STARTED: "bg-slate-100 dark:bg-muted text-slate-600 dark:text-muted-foreground",
@@ -352,6 +407,7 @@ export function PdksPersonelTakibiScreen({
         { header: "Toplam Süre", key: "gross", width: 18 },
         { header: "Mesai Teyidi", key: "presence", width: 28 },
         { header: "Teyit Sonuç Saati", key: "presenceTime", width: 23 },
+        { header: "Giriş-Çıkış Hareketleri", key: "activities", width: 38, style: { alignment: { wrapText: true, vertical: "top" } } },
       ];
       sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
       sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF07616A" } };
@@ -377,9 +433,12 @@ export function PdksPersonelTakibiScreen({
             : presence?.status === "PENDING" ? "Teyit bekleniyor" : "",
           presenceTime: presence?.status === "MISSED" ? formatPdksTime(presence.expiresAt)
             : presence?.status === "CONFIRMED" ? formatPdksTime(presence.confirmedAt) : "",
+          activities: (employee.activities ?? [])
+            .map((activity) => `${formatPdksTime(activity.occurredAt)} ${activityLabel(activity.kind)}`)
+            .join("\n"),
         });
       }
-      sheet.autoFilter = { from: "A1", to: "L1" };
+      sheet.autoFilter = { from: "A1", to: "M1" };
 
       const buffer = await workbook.xlsx.writeBuffer();
       const url = URL.createObjectURL(new Blob([buffer], {
@@ -600,7 +659,7 @@ export function PdksPersonelTakibiScreen({
           tabIndex={0}
           className="max-h-[65dvh] min-h-32 overflow-auto focus-visible:outline-2 focus-visible:outline-[#07616a]"
         >
-        <table className="w-full min-w-[40rem] text-left text-[10px] sm:text-[11px]">
+        <table className={`w-full text-left ${missedOnly ? "min-w-[40rem]" : "min-w-[52rem]"} text-[10px] sm:text-[11px]`}>
 
           <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-[#f2f6f8] bg-[#f2f6f8] dark:bg-muted text-[#3a5268] dark:text-muted-foreground [&_th]:px-1 [&_th]:py-1 [&_th]:font-medium [&_th]:whitespace-nowrap sm:[&_th]:px-2">
             <tr>
@@ -613,20 +672,21 @@ export function PdksPersonelTakibiScreen({
               <th scope="col">Mola Süresi</th>
               <th scope="col">Toplam Süre</th>
               <th scope="col">Mesai Teyidi</th>
+              {!missedOnly && <th scope="col">Giriş-Çıkış Hareketleri</th>}
             </tr>
           </thead>
 
           <tbody className="divide-y divide-[#e8eef2] dark:divide-border [&_td]:px-1 [&_td]:whitespace-nowrap sm:[&_td]:px-2">
             {loading ? (
               <tr>
-                <td colSpan={9} className="py-8 text-center text-[#71859a] dark:text-muted-foreground">
+                <td colSpan={missedOnly ? 9 : 10} className="py-8 text-center text-[#71859a] dark:text-muted-foreground">
                   <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />
                   Personel kayıtları yükleniyor...
                 </td>
               </tr>
             ) : displayedEmployees.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-8 text-center text-[#71859a] dark:text-muted-foreground">
+                <td colSpan={missedOnly ? 9 : 10} className="py-8 text-center text-[#71859a] dark:text-muted-foreground">
                   {missedOnly
                     ? "Bu tarihte ve filtrelerde teyit alınamayan personel yok."
                     : "Bu filtrelere uygun personel bulunamadı."}
@@ -743,6 +803,16 @@ export function PdksPersonelTakibiScreen({
                     )}
                     {!employee.presence && "—"}
                   </td>
+                  {!missedOnly && (
+                    <td>
+                      <ActivityList
+                        // Gün değişince açık liste yeniden kapalı başlar
+                        key={serverDate}
+                        activities={employee.activities ?? []}
+                        name={`${employee.firstName} ${employee.lastName}`}
+                      />
+                    </td>
+                  )}
                 </tr>
                 </PdksDepartmentFragment>
               ))

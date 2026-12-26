@@ -146,7 +146,6 @@ export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
  * (_components/section-tabs.tsx). Aynı kümenin maddeleri art arda durmalı.
  */
 export const NAVIGATION_TAB_SETS = {
-  personnelTracking: { title: "Personel Takibi", icon: UsersRound },
   vehicleRecords: { title: "Araç Kayıtları", icon: CalendarClock },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
@@ -202,6 +201,7 @@ export const navigationItems = [
   {
     // Ekip yöneticisine otomatik açılır ve yalnız kendi ekibini görür;
     // herkesi görmek için "pdks:view-all" gerekir (Admin'de açık).
+    // Giriş-çıkış hareketleri (eski Aktivite Takibi) bu tablonun son sütununda.
     label: "Tüm Personel Takibi",
     href: "/csys/personel-takibi",
     icon: Timer,
@@ -209,18 +209,6 @@ export const navigationItems = [
     permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
     permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
-    tabSet: "personnelTracking",
-  },
-  {
-    // Kişi kişi giriş-çıkış saatleri; Tüm Personel Takibi ile aynı veri ve aynı izin
-    label: "Aktivite Takibi",
-    href: "/csys/aktivite-takibi",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-    tabSet: "personnelTracking",
   },
   {
     // Rapor Takvimi gibi: kişi × gün; günlük hedef tamamlandı / tamamlanmadı.
