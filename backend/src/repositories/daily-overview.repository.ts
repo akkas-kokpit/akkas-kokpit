@@ -13,6 +13,7 @@ const vehicleSelect = { id: true, plate: true, brandModel: true } as const;
 const entryInclude = {
   user: { select: personSelect },
   vehicle: { select: vehicleSelect },
+  photos: { select: { id: true }, orderBy: { id: "asc" } },
 } satisfies Prisma.DailyEntryInclude;
 
 const assignmentSelect = {

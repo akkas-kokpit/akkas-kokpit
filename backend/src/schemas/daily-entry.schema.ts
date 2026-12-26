@@ -51,6 +51,12 @@ export const updateDailyEntrySchema = z.object({
   }),
 });
 
+export const dailyEntryPhotoSchema = z.object({
+  params: entryIdParams.extend({
+    photoId: z.coerce.number().int().positive("Geçersiz fotoğraf numarası."),
+  }),
+});
+
 export const dailyEntryIdSchema = z.object({
   params: entryIdParams,
 });
