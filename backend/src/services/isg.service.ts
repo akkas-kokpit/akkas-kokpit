@@ -99,6 +99,12 @@ export function firmMatchKey(name: string): string {
   return normalizeSearch(name);
 }
 
+/** "A Sınıfı İş Güvenliği Uzmanı", "İSG Uzmanı"; hekim ve diğer sağlık personeli değil */
+function isExpertTitle(title: string): boolean {
+  const text = normalizeSearch(title);
+  return /\buzman/.test(text) && /\bis (sagligi ve )?guvenli|\bisg\b/.test(text);
+}
+
 function cleanText(value: string | null | undefined): string | null {
   const text = value?.trim();
   return text ? text : null;
@@ -199,14 +205,53 @@ export class IsgService {
   }
 
   /**
-   * Uzman listesi (yönetici için): İSG sayfalarından birinin izni olan aktif
-   * kişiler ve firması ya da takvim kaydı olan herkes.
+   * Unvanı iş güvenliği uzmanı olan aktif kişiler. Kokpit'te İSG izni olmasa da
+   * yönetici takvimini görüp düzenleyebilsin diye uzman listesine girerler.
    */
-  async experts(actor: IsgActor) {
+  async titledExpertIds(): Promise<number[]> {
+    // Türkçe İ/ı veritabanı aramasında tutmadığı için unvanlar burada karşılaştırılır
+    const titles = await prisma.jobTitle.findMany({ select: { id: true, nameTr: true } });
+    const titleIds = titles.filter((title) => isExpertTitle(title.nameTr)).map((title) => title.id);
+    if (!titleIds.length) return [];
+    const profiles = await prisma.personnelProfile.findMany({
+      where: { jobTitleId: { in: titleIds }, user: { isActive: true } },
+      select: { userId: true },
+    });
+    return profiles.map((profile) => profile.userId);
+  }
+
+  /** Yönetici: listede olmayan kişiyi adıyla arar (unvanı girilmemiş uzman için) */
+  async searchPeople(actor: IsgActor, query: string) {
+    if (!this.canViewAll(actor)) throw forbidden();
+    const words = normalizeSearch(query).split(" ").filter(Boolean);
+    if (words.join("").length < 2) return [];
+    const users = await prisma.user.findMany({
+      where: { isActive: true },
+      select: { ...personSelect, profile: { select: { jobTitle: { select: { nameTr: true } } } } },
+    });
+    return users
+      .map((user) => ({
+        id: user.id,
+        name: fullName(user),
+        title: user.profile?.jobTitle?.nameTr ?? null,
+      }))
+      .filter((person) => words.every((word) => normalizeSearch(person.name).includes(word)))
+      .sort(byName)
+      .slice(0, 20);
+  }
+
+  /**
+   * Uzman listesi (yönetici için): unvanı iş güvenliği uzmanı olanlar, İSG
+   * sayfalarından birinin izni olan aktif kişiler ve firması ya da takvim kaydı
+   * olan herkes. includeId: adla aranıp seçilen, henüz kaydı olmayan kişi.
+   */
+  async experts(actor: IsgActor, includeId?: number) {
     if (!this.canViewAll(actor)) {
       const me = await prisma.user.findUnique({ where: { id: actor.id }, select: personSelect });
-      return me ? [{ id: me.id, name: fullName(me), activeFirmCount: 0 }] : [];
+      return me ? [{ id: me.id, name: fullName(me), activeFirmCount: 0, isExpert: true }] : [];
     }
+
+    const titled = new Set(await this.titledExpertIds());
 
     const users = await prisma.user.findMany({
       where: {
@@ -217,12 +262,13 @@ export class IsgService {
           },
           { isgFirms: { some: {} } },
           { isgEntries: { some: {} } },
+          { id: { in: includeId ? [...titled, includeId] : [...titled] } },
         ],
       },
       select: {
         ...personSelect,
         isActive: true,
-        _count: { select: { isgFirms: { where: { status: "ACTIVE" } } } },
+        _count: { select: { isgFirms: { where: { status: "ACTIVE" } }, isgEntries: true } },
       },
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     });
@@ -232,6 +278,9 @@ export class IsgService {
       name: fullName(user),
       isActive: user.isActive,
       activeFirmCount: user._count.isgFirms,
+      /** false: yalnız izni olan kişi (yönetici, yazılım); listede ayrı grupta durur */
+      isExpert:
+        titled.has(user.id) || user._count.isgFirms > 0 || user._count.isgEntries > 0 || user.id === includeId,
     })).sort(byName);
   }
 

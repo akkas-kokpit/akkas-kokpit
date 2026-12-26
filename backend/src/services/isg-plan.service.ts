@@ -233,16 +233,18 @@ export class IsgPlanService {
   }
 
   /**
-   * Plan Takibi: bir ayda her uzmanın durumu. Uzman listesi İSG Firmalar /
-   * Takvim izni olan aktif kişiler ve firması olan herkestir.
+   * Plan Takibi: bir ayda her uzmanın durumu. Uzman listesi unvanı iş güvenliği
+   * uzmanı olanlar, İSG izni olan aktif kişiler ve firması olan herkestir.
    */
   async overview(actor: IsgActor, month: string) {
     if (!this.isg.canViewAll(actor)) throw forbidden();
     const { start, end } = monthRange(month);
+    const titled = new Set(await this.isg.titledExpertIds());
 
     const users = await prisma.user.findMany({
       where: {
         OR: [
+          { id: { in: [...titled] } },
           { isActive: true, OR: [...permissionHolderWhere(CALENDAR_PAGE), ...permissionHolderWhere(FIRMS_PAGE)] },
           { isgFirms: { some: { status: "ACTIVE" } } },
           { isgEntries: { some: { date: { gte: start, lt: end } } } },
@@ -304,7 +306,7 @@ export class IsgPlanService {
     });
 
     const visible = rows.filter(
-      (row) => !managerIds.has(row.expert.id) || row.activeFirms > 0 || row.plannedVisits > 0 || row.plan,
+      (row) => titled.has(row.expert.id) || !managerIds.has(row.expert.id) || row.activeFirms > 0 || row.plannedVisits > 0 || row.plan,
     );
 
     // Gönderilmemişler üstte, sonra ada göre
