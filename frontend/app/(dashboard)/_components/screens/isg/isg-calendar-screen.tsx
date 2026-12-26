@@ -591,10 +591,11 @@ export function IsgCalendarScreen() {
     () => new Map((data?.dayNotes ?? []).map((note) => [note.date, note.text])),
     [data],
   );
-  // Firmalarda ve kayıtlarda geçen hekim adları
+  // Kokpit'teki hekimler, firmalarda ve kayıtlarda geçen hekim adları
   const physicianOptions = useMemo(() => {
     const names = new Map<string, string>();
     for (const name of [
+      ...(data?.physicians ?? []),
       ...(data?.firms ?? []).map((firm) => firm.physicianName),
       ...(data?.entries ?? []).map((entry) => entry.physicianName),
     ]) {
@@ -1137,6 +1138,11 @@ export function IsgCalendarScreen() {
       {/* Gün başlığındaki "Kiminle" için öneriler */}
       <datalist id={COMPANION_LIST_ID}>
         <option value="Bireysel" />
+        {physicianOptions.map((name) => (
+          <option key={name} value={`Dr. ${name}`} />
+        ))}
+      </datalist>
+      <datalist id={PHYSICIAN_LIST_ID}>
         {physicianOptions.map((name) => (
           <option key={name} value={`Dr. ${name}`} />
         ))}
@@ -2462,6 +2468,7 @@ function TypeFirmRow({
 }
 
 /** Hekim adlarının önerildiği liste (takvim ekranında bir kez çizilir) */
+const PHYSICIAN_LIST_ID = "isg-hekim-secenekleri";
 const COMPANION_LIST_ID = "isg-kiminle-secenekleri";
 
 /** "2026-12-08" → "8 Aralık 2026 Salı" */
@@ -4134,6 +4141,7 @@ function EntryPanel({
                   aria-hidden
                 />
                 <Input
+                  list={PHYSICIAN_LIST_ID}
                   value={physicianName}
                   onChange={(event) => setPhysicianName(event.target.value)}
                   placeholder="İşyeri hekiminin adı"

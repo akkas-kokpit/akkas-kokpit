@@ -119,6 +119,8 @@ export type IsgCalendar = {
   /** Gün başlığı: bölge (text) ve kiminle (Bireysel / hekim adı) */
   dayNotes: IsgDayNote[];
   checkNotes: IsgCheckNote[];
+  /** Kokpit'teki hekimler ("Dr. Ali KÖSE"): öneri listesi */
+  physicians: string[];
   firms: IsgCalendarFirm[];
 };
 
@@ -181,10 +183,9 @@ export async function searchIsgPeople(query: string) {
 
 export async function fetchIsgFirms(filter: IsgFirmFilter = "all") {
   const query = filter === "all" ? "" : `?filtre=${filter}`;
-  const result = await apiFetch<{ firms: IsgFirmWithStats[] }>(
+  return apiFetch<{ firms: IsgFirmWithStats[]; physicians: string[] }>(
     `/isg/firms${query}`,
   );
-  return result.firms;
 }
 
 /** Atanmamış firmayı kendi listesine al (yönetici expertId ile başka uzmana) */

@@ -80,6 +80,7 @@ export function IsgFirmsScreen() {
   const [result, setResult] = useState<{
     version: number;
     firms: IsgFirmWithStats[];
+    physicians: string[];
     error: string | null;
   } | null>(null);
   const [search, setSearch] = useState("");
@@ -105,11 +106,19 @@ export function IsgFirmsScreen() {
   useEffect(() => {
     let cancelled = false;
     fetchIsgFirms()
-      .then((firms) => !cancelled && setResult({ version, firms, error: null }))
+      .then(
+        ({ firms, physicians }) =>
+          !cancelled && setResult({ version, firms, physicians, error: null }),
+      )
       .catch(
         (err) =>
           !cancelled &&
-          setResult({ version, firms: [], error: errorMessage(err) }),
+          setResult({
+            version,
+            firms: [],
+            physicians: [],
+            error: errorMessage(err),
+          }),
       );
     return () => {
       cancelled = true;
@@ -117,6 +126,10 @@ export function IsgFirmsScreen() {
   }, [version]);
 
   const firms = useMemo(() => result?.firms ?? [], [result]);
+  const physicianSuggestions = useMemo(
+    () => physicianNames(firms, result?.physicians ?? []),
+    [firms, result],
+  );
   const loading = result?.version !== version;
   const error = result?.error ?? null;
 
@@ -592,7 +605,7 @@ export function IsgFirmsScreen() {
           defaultExpertId={
             filter.startsWith("expert:") ? Number(filter.slice(7)) : null
           }
-          physicianSuggestions={physicianNames(firms)}
+          physicianSuggestions={physicianSuggestions}
           onClose={() => setAdding(false)}
           onSaved={() => {
             setAdding(false);
@@ -623,7 +636,7 @@ export function IsgFirmsScreen() {
           firm={editing}
           canAssign={manager}
           experts={expert.experts}
-          physicianSuggestions={physicianNames(firms)}
+          physicianSuggestions={physicianSuggestions}
           onClose={() => setEditing(null)}
           onSaved={(message) => {
             setEditing(null);
@@ -881,12 +894,20 @@ function OsgbImportPanel({
   );
 }
 
-function physicianNames(firms: { physicianName: string | null }[]): string[] {
-  return [
-    ...new Set(
-      firms.map((firm) => firm.physicianName).filter(Boolean) as string[],
-    ),
-  ].sort((a, b) => a.localeCompare(b, "tr"));
+/** Kokpit'teki hekimler ile firmalara yazılmış hekim adları, tekrarsız */
+function physicianNames(
+  firms: { physicianName: string | null }[],
+  physicians: string[],
+): string[] {
+  const names = new Map<string, string>();
+  for (const name of [
+    ...firms.map((firm) => firm.physicianName),
+    ...physicians,
+  ]) {
+    const clean = name?.replace(/^dr\.?\s*/i, "").trim();
+    if (clean) names.set(clean.toLocaleUpperCase("tr-TR"), `Dr. ${clean}`);
+  }
+  return [...names.values()].sort((a, b) => a.localeCompare(b, "tr"));
 }
 
 /* ---------- Uzmanın eklediği firmayı Kokpit firmasıyla eşleştir ---------- */
