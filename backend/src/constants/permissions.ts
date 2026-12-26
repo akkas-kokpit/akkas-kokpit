@@ -44,7 +44,6 @@ export const PERMISSIONS = [
   "checkup:manage",
   "checkup:report",
   "payroll:manage",
-  "payroll:view",
   "receivables:view",
   "companies:import",
   "visitors:manage",

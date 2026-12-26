@@ -597,9 +597,24 @@ model DailyEntry {
 
   user    User     @relation(fields: [userId], references: [id])
   vehicle Vehicle? @relation(fields: [vehicleId], references: [id])
+  photos  DailyEntryPhoto[]
 
   @@index([entryDate])
   @@index([userId, entryDate])
+}
+
+/// Kişinin araç kaydına eklediği araç fotoğrafı (dosya uploads/entry-photos altında)
+model DailyEntryPhoto {
+  id         Int      @id @default(autoincrement())
+  entryId    Int
+  storedName String   @unique
+  mimeType   String
+  size       Int
+  createdAt  DateTime @default(now())
+
+  entry DailyEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([entryId])
 }
 
 /// Günlük araç raporunda yöneticinin belirli bir gün için yazdığı not.
