@@ -3448,6 +3448,8 @@ const CHECK_TABLES: {
   head: string;
   /** Kayıt sayısı rozeti */
   pill: string;
+  /** Firma adı hücresi: solda takvimdeki renk, zemin aynı rengin açığı */
+  nameClass?: string;
   flag?: EntryFlag;
 }[] = [
   {
@@ -3458,6 +3460,7 @@ const CHECK_TABLES: {
     stripe: "border-l-[#ffee4a]",
     head: "border-t-[#ffee4a]",
     pill: "bg-[#ffee4a] text-yellow-950",
+    nameClass: "border-l-[#ffee4a] bg-yellow-50 dark:bg-yellow-950/40",
     flag: "EXTRA",
   },
   {
@@ -3477,6 +3480,7 @@ const CHECK_TABLES: {
     stripe: "border-l-orange-400",
     head: "border-t-orange-400",
     pill: "bg-orange-400 text-slate-950",
+    nameClass: "border-l-orange-400 bg-orange-50 dark:bg-orange-950/40",
     flag: "UNREGISTERED",
   },
   {
@@ -3487,6 +3491,7 @@ const CHECK_TABLES: {
     stripe: "border-l-sky-400",
     head: "border-t-sky-400",
     pill: "bg-sky-400 text-slate-950",
+    nameClass: "border-l-sky-400 bg-sky-50 dark:bg-sky-950/40",
     flag: "FOREIGN",
   },
   {
@@ -3497,6 +3502,7 @@ const CHECK_TABLES: {
     stripe: "border-l-violet-400",
     head: "border-t-violet-400",
     pill: "bg-violet-400 text-slate-950",
+    nameClass: "border-l-violet-400 bg-violet-50 dark:bg-violet-950/40",
   },
   {
     category: "IPTAL",
@@ -3506,6 +3512,7 @@ const CHECK_TABLES: {
     stripe: "border-l-red-400",
     head: "border-t-red-400",
     pill: "bg-red-400 text-slate-950",
+    nameClass: "border-l-red-400 bg-red-50 dark:bg-red-950/40",
     flag: "ENDED",
   },
 ];
@@ -3612,11 +3619,7 @@ function Checks({
             head={table.head}
             pill={table.pill}
             // Excel'de bu tablo boyasız: firmalar takvimde yok, rengi de yok
-            nameClass={
-              table.category === "OP_OLAN_BURADA_OLMAYAN"
-                ? undefined
-                : table.pill
-            }
+            nameClass={table.nameClass}
             rows={table.rows}
             firms={firms}
             onAdd={
@@ -3678,7 +3681,7 @@ function CheckTable({
   title,
   head,
   pill,
-  nameClass = "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100",
+  nameClass = "border-l-slate-400 bg-slate-50 dark:bg-slate-800",
   rows,
   firms,
   onAdd,
@@ -3690,7 +3693,6 @@ function CheckTable({
   stripe: string;
   head: string;
   pill: string;
-  /** Firma adı hücresinin dolgusu: takvimdeki renkle aynı (Excel'deki gibi) */
   nameClass?: string;
   rows: CheckRow[];
   firms: IsgCalendarFirm[];
@@ -3798,7 +3800,7 @@ function CheckTable({
             >
               <td
                 className={cn(
-                  "border-r border-slate-200 px-2 py-1 align-top font-semibold uppercase dark:border-slate-700",
+                  "border-r border-l-4 border-r-slate-200 px-2 py-1 align-top font-semibold text-slate-900 uppercase dark:border-r-slate-700 dark:text-slate-100",
                   nameClass,
                 )}
               >
