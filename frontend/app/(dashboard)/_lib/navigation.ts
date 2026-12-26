@@ -138,6 +138,17 @@ export const NAVIGATION_GROUPS = {
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
 
 /**
+ * Bir grubun içinden yalnızca bazı sayfaları tek satırda toplar: maddelere
+ * `tabSet: "..."` yaz; menüde tek satır, sayfanın üstünde sekme olurlar
+ * (_components/section-tabs.tsx). Aynı kümenin maddeleri art arda durmalı.
+ */
+export const NAVIGATION_TAB_SETS = {
+  vehicleRecords: { title: "Araç Kayıtları", icon: CalendarClock },
+} as const satisfies Record<string, { title: string; icon: LucideIcon }>;
+
+export type NavigationTabSet = keyof typeof NAVIGATION_TAB_SETS;
+
+/**
  * Birden fazla grubu kapsayan üst başlıklar. Bir grubu üst başlığın altına
  * almak için NAVIGATION_GROUPS'ta gruba `parent: "..."` yaz; o gruplar
  * menüde art arda durmalı.
@@ -465,6 +476,8 @@ export const navigationItems = [
     group: "vehicles",
   },
   {
+    // Bütün araçların geciken ve yaklaşan kayıtları. Periyodikler ile aynı ekran
+    // ve aynı izin; menüde "Araç Kayıtları" adıyla tek satırdır.
     label: "Yaklaşanlar",
     href: "/arac-yaklasanlar",
     icon: CalendarClock,
@@ -472,8 +485,10 @@ export const navigationItems = [
     permissionLabel: "Araç kayıtlarını görüntüle",
     permissionGroup: "Araç Yönetimi",
     group: "vehicles",
+    tabSet: "vehicleRecords",
   },
   {
+    // Seçili aracın bütün kayıtları; ?arac=ID ile o araç açılır
     label: "Periyodikler",
     href: "/arac-kayitlari-onizleme",
     icon: Car,
@@ -481,6 +496,7 @@ export const navigationItems = [
     permissionLabel: "Araç kayıtlarını görüntüle",
     permissionGroup: "Araç Yönetimi",
     group: "vehicles",
+    tabSet: "vehicleRecords",
   },
   {
     label: "Araç Atama",
@@ -998,6 +1014,8 @@ export const navigationItems = [
   /** Yetkilendirme ekranındaki başlık */
   permissionGroup: PermissionGroup;
   group?: NavigationGroup;
+  /** Aynı kümedeki sayfalar menüde tek satır, sayfada sekme olur */
+  tabSet?: NavigationTabSet;
   /** Doluysa bu öğe, href'i bu olan menü öğesinin altında alt başlık olarak görünür. */
   parent?: string;
   /** Çalışanın kendi sayfası: Admin görmez, isterse kendine açar */
@@ -1030,6 +1048,32 @@ export type NavigationParentSection = {
   icon: LucideIcon;
   children: NavigationSection[];
 };
+
+/** Menüde tek satır: ya tek sayfa ya da sekmeli küme (`tabs` dolu) */
+export type NavigationEntry = { item: NavigationItem; tabs?: NavigationSection };
+
+/** Bir bölümün maddelerini menü satırlarına çevirir (`tabSet` olanlar birleşir) */
+export function navigationEntries(items: NavigationItem[]): NavigationEntry[] {
+  const entries: NavigationEntry[] = [];
+  const sets = new Map<NavigationTabSet, NavigationSection>();
+
+  for (const item of items) {
+    const key = "tabSet" in item ? item.tabSet : undefined;
+    if (!key) {
+      entries.push({ item });
+      continue;
+    }
+    const known = sets.get(key);
+    if (known) {
+      known.items.push(item);
+      continue;
+    }
+    const tabs: NavigationSection = { ...NAVIGATION_TAB_SETS[key], items: [item], tabs: true };
+    sets.set(key, tabs);
+    entries.push({ item, tabs });
+  }
+  return entries;
+}
 
 /** Grup menüde tek satır mı (sayfaları sekme olarak mı açılır) */
 export function isTabGroup(group: NavigationGroup): boolean {
@@ -1091,6 +1135,11 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
     // Sekmeli grup tek sayfa kalsa da menüde aynı adla ("İzinler") görünür
     if (group && isTabGroup(group)) {
       return { title, icon, items, group, tabs: true };
+    }
+    // Gruptan yalnızca sekmeli küme kaldıysa grup başlığı yerine kümenin satırı
+    const entries = navigationEntries(items);
+    if (key && entries.length === 1 && entries[0].tabs && !alwaysGrouped.includes(key)) {
+      return { ...entries[0].tabs, group };
     }
     return key &&
       items.length === 1 &&

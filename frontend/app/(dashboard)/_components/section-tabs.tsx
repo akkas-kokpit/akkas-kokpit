@@ -11,14 +11,15 @@ import {
   hasOwnTabs,
   isTabGroup,
   NAVIGATION_GROUPS,
+  NAVIGATION_TAB_SETS,
   navigationItems,
 } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { NavBadge } from "./nav-badge";
 
 /**
- * Sekmeli grupların (navigation.ts'te `tabs: true`: Mail İmzası, İzinler) sayfa
- * üstündeki sekme çubuğu. Kişi yalnızca izni olan sekmeleri görür; tek sekmesi
+ * Sekmeli grupların (navigation.ts'te `tabs: true`: Mail İmzası, İzinler) ve
+ * sekmeli kümelerin (`tabSet`: Araç Kayıtları) sayfa üstündeki sekme çubuğu. Kişi yalnızca izni olan sekmeleri görür; tek sekmesi
  * varsa çubuk hiç çıkmaz. Her sekme kendi adresidir: izni olmayan adresi elle
  * yazsa da giremez (layout.tsx PermissionGate ve backend).
  */
@@ -27,20 +28,29 @@ export function SectionTabs() {
   const pathname = usePathname();
 
   const current = findNavigationItem(pathname);
-  const group = current && "group" in current ? current.group : undefined;
-  if (!current || !group || !isTabGroup(group) || hasOwnTabs(group)) return null;
+  if (!current) return null;
+
+  const tabSet = "tabSet" in current ? current.tabSet : undefined;
+  const group = "group" in current ? current.group : undefined;
+  const tabGroup = group && isTabGroup(group) && !hasOwnTabs(group) ? group : undefined;
+  if (!tabSet && !tabGroup) return null;
+
+  const title = tabSet
+    ? NAVIGATION_TAB_SETS[tabSet].title
+    : tabGroup && NAVIGATION_GROUPS[tabGroup].title;
 
   const tabs = navigationItems.filter(
     (item) =>
-      "group" in item &&
-      item.group === group &&
+      (tabSet
+        ? "tabSet" in item && item.tabSet === tabSet
+        : "group" in item && item.group === tabGroup) &&
       hasPermission(user, item.permission),
   );
   if (tabs.length < 2) return null;
 
   return (
     <nav
-      aria-label={NAVIGATION_GROUPS[group].title}
+      aria-label={title}
       className="mb-4 flex w-full gap-1 overflow-x-auto rounded-lg bg-secondary/60 p-1 sm:w-fit print:hidden"
     >
       {tabs.map((item) => {

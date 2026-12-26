@@ -24,6 +24,7 @@ import {
   groupNavigation,
   isActivePath,
   isParentSection,
+  navigationEntries,
   navigationItems,
   nestNavigation,
   type NavigationItem,
@@ -227,10 +228,11 @@ function NavGroup({
 
       {collapsed ? (
         <div className="flex flex-col gap-px">
-          {items.map((item) => (
+          {navigationEntries(items).map(({ item, tabs }) => (
             <NavLink
               key={item.href}
               item={item}
+              tabs={tabs}
               pathname={pathname}
               collapsed
             />
@@ -250,10 +252,11 @@ function NavGroup({
         >
           <div className="min-h-0 overflow-hidden">
             <div className="mt-1 ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2">
-              {items.map((item) => (
+              {navigationEntries(items).map(({ item, tabs }) => (
                 <NavLink
                   key={item.href}
                   item={item}
+                  tabs={tabs}
                   pathname={pathname}
                   nested
                 />

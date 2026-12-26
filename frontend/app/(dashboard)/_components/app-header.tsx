@@ -15,6 +15,7 @@ import {
   groupNavigation,
   isActivePath,
   isParentSection,
+  navigationEntries,
   navigationItems,
   nestNavigation,
   type NavigationItem,
@@ -146,10 +147,11 @@ function MobileNavGroup({
       >
         <div className="min-h-0 overflow-hidden">
           <div className="mt-0.5 ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5">
-            {items.map((item) => (
+            {navigationEntries(items).map(({ item, tabs }) => (
               <MobileNavLink
                 key={item.href}
                 item={item}
+                tabs={tabs}
                 pathname={pathname}
                 nested
               />
