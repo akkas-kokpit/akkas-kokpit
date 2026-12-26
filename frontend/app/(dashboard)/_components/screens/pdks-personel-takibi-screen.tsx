@@ -443,7 +443,7 @@ export function PdksPersonelTakibiScreen({
           {missedOnly && (
             <Link
               href="/csys/personel-takibi"
-              className="rounded-lg border border-[#07616a] px-3 py-2 text-xs font-semibold text-[#07616a] dark:text-primary hover:bg-[#e5f3f4] dark:hover:bg-accent"
+              className="flex h-7 items-center rounded-md border border-[#07616a] px-2.5 text-xs font-semibold text-[#07616a] dark:text-primary hover:bg-[#e5f3f4] dark:hover:bg-accent"
             >
               Personel Takibi
             </Link>
@@ -518,9 +518,9 @@ export function PdksPersonelTakibiScreen({
       )}
 
       {missedOnly ? (
-        <section className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3 text-amber-950 dark:text-amber-300">
-          <p className="text-xs font-semibold">Teyit Alınamayan Denemeler</p>
-          <p className="mt-1 text-xl font-semibold tabular-nums">{loading || error ? "—" : missedCount}</p>
+        <section className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1.5 text-amber-950 dark:text-amber-300">
+          <p className="text-[11px] font-semibold">Teyit Alınamayan Denemeler</p>
+          <p className="text-base font-semibold leading-none tabular-nums">{loading || error ? "—" : missedCount}</p>
         </section>
       ) : (
         <section className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 xl:grid-cols-7">
