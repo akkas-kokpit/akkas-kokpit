@@ -532,7 +532,13 @@ function PolledBadge({ def, compact }: { def: BadgeDef; compact: boolean }) {
  * içindeki sayfaların sayılarının toplamı. Böylece grup kapalıyken de
  * yeni bir şey olduğu görünür.
  */
-export function NavGroupBadge({ hrefs }: { hrefs: string[] }) {
+export function NavGroupBadge({
+  hrefs,
+  compact = false,
+}: {
+  hrefs: string[];
+  compact?: boolean;
+}) {
   const defs = hrefs.filter((href) => BADGES[href]);
   const [counts, setCounts] = useState<Record<string, number>>({});
 
@@ -563,6 +569,7 @@ export function NavGroupBadge({ hrefs }: { hrefs: string[] }) {
           firstWithCount ? BADGES[firstWithCount].className : "bg-amber-500"
         }
         label="yeni bildirim"
+        compact={compact}
       />
     </>
   );
