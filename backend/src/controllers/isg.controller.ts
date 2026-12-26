@@ -41,10 +41,15 @@ export class IsgController {
   experts = handle(async (req, res) => {
     const actor = actorOf(req);
     res.status(HTTP_STATUS.OK).json({
-      experts: await this.service.experts(actor),
+      experts: await this.service.experts(actor, positiveInt(req.query.dahil)),
       canViewAll: this.service.canViewAll(actor),
       me: actor.id,
     });
+  });
+
+  searchPeople = handle(async (req, res) => {
+    const people = await this.service.searchPeople(actorOf(req), String(req.query.ara ?? "").slice(0, 80));
+    res.status(HTTP_STATUS.OK).json({ people });
   });
 
   /** ?filtre=mine | unassigned | <uzman no>; yoksa bütün firmalar */

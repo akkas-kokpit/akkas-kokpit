@@ -43,6 +43,8 @@ const firms = requirePermission("isg-firms:manage", "isg-calendar:manage", "isg:
 const calendar = requirePermission("isg-calendar:manage", "isg:view-all");
 
 isgRouter.get("/experts", firms, isgController.experts);
+// Yönetici: uzman listesinde olmayan kişiyi adıyla arama
+isgRouter.get("/people", firms, isgController.searchPeople);
 
 /* ---------- Firmalar ---------- */
 isgRouter.get("/firms", firms, isgController.listFirms);
