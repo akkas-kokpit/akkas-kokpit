@@ -150,9 +150,9 @@ export class DailyEntryService {
         code,
       });
 
-    if (entry.transportMode === "PUBLIC_TRANSPORT") {
+    if (entry.transportMode !== "COMPANY_VEHICLE") {
       throw reject(
-        "Toplu taşıma kaydına araç fotoğrafı eklenemez.",
+        "Fotoğraf yalnız şirket aracıyla girilen kayda eklenebilir.",
         "PHOTO_NOT_ALLOWED",
       );
     }

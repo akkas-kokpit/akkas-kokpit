@@ -82,7 +82,7 @@ export function EntryComposer({
   const canSubmit =
     trimmed.length > 0 && !isTooLong && transportReady && !isSubmitting && !isPreparing;
   // Toplu taşımada fotoğrafı çekilecek bir araç yok
-  const canAddPhotos = mode !== null && mode !== "PUBLIC_TRANSPORT";
+  const canAddPhotos = mode === "COMPANY_VEHICLE";
 
   async function addPhotos(files: File[]) {
     const room = ENTRY_PHOTO_MAX_COUNT - photos.length;
