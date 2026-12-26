@@ -1,4 +1,5 @@
 import {
+  BriefcaseBusiness,
   MapPin,
   SlidersHorizontal,
   CalendarCheck,
@@ -115,15 +116,17 @@ export const NAVIGATION_GROUPS = {
   vehicles: { title: "Araç Yönetimi", icon: CarFront },
   reports: { title: "Günlük Raporlar", icon: FileText },
   leaves: { title: "İzinler", icon: CalendarCheck, parent: "hr", tabs: true },
-  checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
-  visits: { title: "Satış", icon: Handshake },
-  isg: { title: "Akkaş İSG", icon: HardHat },
+  checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck, parent: "akkas" },
+  visits: { title: "Satış", icon: Handshake, parent: "akkas" },
+  isg: { title: "Akkaş İSG", icon: HardHat, parent: "akkas" },
+  // Tek sayfa: başlığı görünmez (untitledGroups), doğrudan Akkaş Özel'in altında durur
+  kvk: { title: "KVK", icon: ShieldCheck, parent: "akkas" },
   pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature, parent: "hr", tabs: true },
   visitors: { title: "Ziyaretçi Takip", icon: DoorOpen, parent: "reception" },
   calls: { title: "İletişim Merkezi", icon: PhoneIncoming, parent: "reception" },
   shipments: { title: "Kargo ve Evrak Takip", icon: PackageOpen, parent: "reception" },
-  collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
+  collections: { title: "Tahsilat Yönetimi", icon: HandCoins, parent: "akkas" },
   payroll: { title: "Bordro", icon: Calculator, parent: "hr", tabs: "own" },
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
@@ -155,6 +158,7 @@ export type NavigationTabSet = keyof typeof NAVIGATION_TAB_SETS;
  */
 export const NAVIGATION_PARENTS = {
   hr: { title: "İK - İnsan ve Kültür", icon: Users },
+  akkas: { title: "Akkaş Özel", icon: BriefcaseBusiness },
   reception: { title: "Resepsiyon Hizmetleri", icon: ConciergeBell },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
@@ -656,6 +660,12 @@ export const navigationItems = [
     group: "reports",
   },
 
+  /* ==========================================================
+     Akkaş Özel (üst başlık: NAVIGATION_PARENTS.akkas)
+     Satış, Akkaş İSG, KVK Yönetim, Teşvik Check-Up, Tahsilat Yönetimi
+     Bu beş grup art arda durmalı; araya başka grup girerse üst başlık bölünür.
+     ========================================================== */
+
   /* ---------- Müşteri Ziyaretleri ---------- */
   {
     label: "Müşteri Görüşme Kaydı",
@@ -688,6 +698,7 @@ export const navigationItems = [
     permissionGroup: "Müşteri ziyaretleri",
     group: "visits",
   },
+
   /* ---------- İSG: uzmanın firmaları ve aylık ziyaret takvimi ---------- */
   {
     // Yönetici: uzmanların gönderdiği aylık planlar tek tabloda. Bu izin aynı
@@ -726,19 +737,6 @@ export const navigationItems = [
     newUntil: "2027-03-31",
   },
 
-  /* ---------- İSG Takip ---------- */
-  {
-    // Personel eğitimleri ve sertifikaları, makineler, bakım ve kalibrasyon.
-    // Kayıt girmek için "isg-tracking:manage" gerekir (permission-catalog.ts).
-    label: "İSG Takip",
-    href: "/isg-takip",
-    icon: ShieldPlus,
-    permission: "isg-tracking:view",
-    permissionLabel: "İSG Takip sayfasını görüntüle",
-    permissionGroup: "İSG Takip",
-    newUntil: "2027-03-31",
-  },
-
   /* ---------- KVK Yönetim ---------- */
   {
     // KVK firmaları, uzmanları ve sözleşme takibi. KVK uzmanları görmez,
@@ -749,20 +747,7 @@ export const navigationItems = [
     permission: "kvk:manage",
     permissionLabel: "KVK Yönetim Paneli'ni kullan",
     permissionGroup: "KVK",
-    newUntil: "2027-03-31",
-  },
-
-  /* ---------- Hukuk Takip ---------- */
-  {
-    // Grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri. Bu izin yalnızca
-    // kişinin avukatı olduğu dosyaları gösterir; hepsi için "legal:view-all",
-    // kayıt girmek için "legal:manage" (permission-catalog.ts).
-    label: "Hukuk Takip",
-    href: "/hukuk",
-    icon: Scale,
-    permission: "legal:view",
-    permissionLabel: "Hukuk Takip: kendi davalarını görüntüle",
-    permissionGroup: "Hukuk Takip",
+    group: "kvk",
     newUntil: "2027-03-31",
   },
 
@@ -824,6 +809,33 @@ export const navigationItems = [
     permissionLabel: "Cari listesi yükle (Excel)",
     permissionGroup: "Yönetim",
     group: "collections",
+  },
+
+  /* ---------- İSG Takip ---------- */
+  {
+    // Personel eğitimleri ve sertifikaları, makineler, bakım ve kalibrasyon.
+    // Kayıt girmek için "isg-tracking:manage" gerekir (permission-catalog.ts).
+    label: "İSG Takip",
+    href: "/isg-takip",
+    icon: ShieldPlus,
+    permission: "isg-tracking:view",
+    permissionLabel: "İSG Takip sayfasını görüntüle",
+    permissionGroup: "İSG Takip",
+    newUntil: "2027-03-31",
+  },
+
+  /* ---------- Hukuk Takip ---------- */
+  {
+    // Grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri. Bu izin yalnızca
+    // kişinin avukatı olduğu dosyaları gösterir; hepsi için "legal:view-all",
+    // kayıt girmek için "legal:manage" (permission-catalog.ts).
+    label: "Hukuk Takip",
+    href: "/hukuk",
+    icon: Scale,
+    permission: "legal:view",
+    permissionLabel: "Hukuk Takip: kendi davalarını görüntüle",
+    permissionGroup: "Hukuk Takip",
+    newUntil: "2027-03-31",
   },
 
   /* ---------- Demirbaş Yönetimi ---------- */
@@ -1125,7 +1137,7 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
   const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls", "workTasks"];
 
   // Bu grupların başlığı hiç görünmez; sayfaları üst başlığın altında düz durur.
-  const untitledGroups: string[] = ["people"];
+  const untitledGroups: string[] = ["people", "kvk"];
 
   return sections.map(({ key, title, icon, items }) => {
     const group = key as NavigationGroup | null;
