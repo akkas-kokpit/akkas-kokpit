@@ -103,31 +103,36 @@ export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
  * Menüdeki açılır/kapanır başlıklı gruplar. Bir gruba madde eklemek için
  * maddeye `group: "..."` yaz; aynı gruptaki maddeler listede art arda durmalı.
  * Gruplar ilk açılışta kapalı gelir (içindeki bir sayfadaysan açık gelir).
+ * `tabs: true`: grup menüde tek satırdır; sayfaları sayfanın üstünde sekme olur
+ * (_components/section-tabs.tsx). Adresler ve izinler ayrı kalır.
+ * `tabs: "own"`: menüde yine tek satır, ama sekmeleri sayfaların kendisi çizer
+ * (Bordro: screens/payroll/payroll-shared.tsx → PayrollTabs).
  */
 export const NAVIGATION_GROUPS = {
-  people: { title: "Kişiler", icon: Users },
+  // Başlığı menüde görünmez (untitledGroups); sayfaları doğrudan İK'nın altında durur.
+  people: { title: "Kişiler", icon: Users, parent: "hr" },
   assets: { title: "Demirbaş Yönetimi", icon: Package },
   vehicles: { title: "Araç Yönetimi", icon: CarFront },
   reports: { title: "Günlük Raporlar", icon: FileText },
-  leaves: { title: "İzinler", icon: CalendarCheck },
+  leaves: { title: "İzinler", icon: CalendarCheck, parent: "hr", tabs: true },
   checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
   visits: { title: "Satış", icon: Handshake },
   isg: { title: "Akkaş İSG", icon: HardHat },
   pdks: { title: "ÇSYS", icon: Timer },
-  signatures: { title: "Mail İmzası", icon: Signature },
+  signatures: { title: "Mail İmzası", icon: Signature, parent: "hr", tabs: true },
   visitors: { title: "Ziyaretçi Takip", icon: DoorOpen, parent: "reception" },
   calls: { title: "İletişim Merkezi", icon: PhoneIncoming, parent: "reception" },
   shipments: { title: "Kargo ve Evrak Takip", icon: PackageOpen, parent: "reception" },
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
-  payroll: { title: "Bordro", icon: Calculator },
+  payroll: { title: "Bordro", icon: Calculator, parent: "hr", tabs: "own" },
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
-  performance: { title: "KPI ve Performans", icon: Gauge },
+  performance: { title: "KPI ve Performans", icon: Gauge, parent: "hr" },
   projects: { title: "Proje Yönetimi", icon: FolderKanban },
   workTasks: { title: "Görev Yönetimi", icon: ClipboardPen },
 } as const satisfies Record<
   string,
-  { title: string; icon: LucideIcon; parent?: NavigationParent }
+  { title: string; icon: LucideIcon; parent?: NavigationParent; tabs?: true | "own" }
 >;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
@@ -138,6 +143,7 @@ export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
  * menüde art arda durmalı.
  */
 export const NAVIGATION_PARENTS = {
+  hr: { title: "İK - İnsan ve Kültür", icon: Users },
   reception: { title: "Resepsiyon Hizmetleri", icon: ConciergeBell },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
@@ -165,6 +171,75 @@ export const navigationItems = [
     permissionGroup: "Kokpit İletişim Sistemi (KİS)",
     newUntil: "2027-02-28",
   },
+
+  /* ---------- ÇSYS ---------- */
+  {
+    label: "Mesai Takibim",
+    href: "/csys/mesai-takibim",
+    icon: Timer,
+    permission: "pdks:manage",
+    permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    personal: true,
+    group: "pdks",
+  },
+  {
+    // Ekip yöneticisine otomatik açılır ve yalnız kendi ekibini görür;
+    // herkesi görmek için "pdks:view-all" gerekir (Admin'de açık).
+    label: "Tüm Personel Takibi",
+    href: "/csys/personel-takibi",
+    icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    // Rapor Takvimi gibi: kişi × gün; günlük hedef tamamlandı / tamamlanmadı.
+    // Tüm Personel Takibi ile aynı kapsam (yönetici kendi ekibini görür).
+    label: "Mesai Takvimi",
+    href: "/csys/mesai-takvimi",
+    icon: CalendarCheck,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    label: "Aktivite Takibi",
+    href: "/csys/aktivite-takibi",
+    icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    // Haftada 3'ten fazla geç kalan personel uyarıları. Kimin göreceği ve
+    // uyarıyı kimin alacağı Yetkilendirme ekranından seçilir (rol ya da kişiye özel).
+    label: "Geç Kalma Uyarıları",
+    href: "/csys/gec-kalma-uyarilari",
+    icon: AlarmClock,
+    permission: "pdks:late-alerts",
+    permissionLabel: "Geç kalma uyarılarını görüntüle ve uyarı al",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    label: "Uzaktan Çalışma Takibi",
+    href: "/csys/mesai-takip-raporu",
+    icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+
+  /* ==========================================================
+     İK - İnsan ve Kültür (üst başlık: NAVIGATION_PARENTS.hr)
+     Kişiler, Mail İmzası, İzinler, KPI ve Performans, Bordro
+     Bu beş grup art arda durmalı; araya başka grup girerse üst başlık bölünür.
+     ========================================================== */
 
   /* ---------- Kişiler ---------- */
   {
@@ -244,25 +319,152 @@ export const navigationItems = [
     group: "leaves",
   },
 
-  /* ---------- Demirbaş Yönetimi ---------- */
+  /* ---------- Performans ---------- */
   {
-    label: "İş Envanterim",
-    href: "/demirbas/zimmetlerim",
-    icon: Package,
-    permission: "my-assets:view",
-    permissionLabel: "Kendi zimmetlerini görüntüle",
-    permissionGroup: "Demirbaş Yönetimi",
+    // Yetkilendirme'den verilir (otomatik açık değil). İzni olan kişi KPI
+    // sistemine dahil olur: karnesi çıkar, form doldurur, departman puanlar.
+    // Kurallar: backend/src/services/performance.service.ts
+    label: "Performansım",
+    href: "/performansim",
+    icon: Gauge,
+    permission: "my-performance:view",
+    permissionLabel: "Kendi performansını görüntüle ve değerlendirmeleri doldur",
+    permissionGroup: "KPI ve Performans",
     personal: true,
-    group: "assets",
+    group: "performance",
   },
   {
-    label: "Zimmet",
-    href: "/demirbas/zimmet",
-    icon: Laptop,
-    permission: "assets:view",
-    permissionLabel: "Zimmet bilgilerini görüntüle",
-    permissionGroup: "Demirbaş Yönetimi",
-    group: "assets",
+    // Yönetici ve İK: ekip karneleri, aylık değerlendirme, departman sonuçları.
+    // Ekip yöneticisi kendi ekibini, "kpi:view-all" olan herkesi görür.
+    label: "Performans Yönetimi",
+    href: "/kpi-performans",
+    icon: ClipboardList,
+    permission: "kpi:view",
+    permissionLabel: "Performans Yönetimi ekranını görüntüle (yönetici / İK)",
+    permissionGroup: "KPI ve Performans",
+    group: "performance",
+  },
+
+  /* ---------- Bordro ---------- */
+  {
+    // Bordrolama ana sayfası: dönem seçimi, durum, adımlar. Bordro sayfalarının
+    // hepsi aynı izinle açılır ("payroll:manage"). Kurallar:
+    // backend/src/services/payroll/payroll.service.ts
+    label: "Bordrolama İşlemleri",
+    href: "/bordrolama",
+    icon: LayoutGrid,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+    newUntil: "2027-02-28",
+  },
+  {
+    label: "Personel Puantaj Listesi",
+    href: "/bordrolama/puantaj",
+    icon: CalendarDays,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Toplu Puantaj Hazırlama",
+    href: "/bordrolama/toplu-puantaj",
+    icon: CalendarDays,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Banka Maaş Ödeme Listesi",
+    href: "/bordrolama/banka-maas",
+    icon: Landmark,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Ek Ödeme ve Kesinti Fişleri",
+    href: "/bordrolama/ek-odeme",
+    icon: HandCoins,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    // Kıdem, İhbar Tazminatı Fişleri (DİA PER1030). Kurallar:
+    // backend/src/services/payroll/payroll-severance.service.ts
+    label: "Kıdem-İhbar Listesi",
+    href: "/bordrolama/kidem-ihbar",
+    icon: HandCoins,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Personel İcra/Nafaka Takibi",
+    href: "/bordrolama/icra-nafaka",
+    icon: Gavel,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "E-Bildirge Hazırlama",
+    href: "/bordrolama/e-bildirge",
+    icon: FileUp,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Personel Rapor Sorgulama",
+    href: "/bordrolama/rapor-sorgulama",
+    icon: Stethoscope,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Ücret Kartları",
+    href: "/bordrolama/ucret-kartlari",
+    icon: IdCard,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    // Personel Parametreleri (DİA PER3000/PER3001): bordronun yasal rakamları, firma/şube/departman
+    // bazında yıl yıl. Kurallar: backend/src/services/payroll/payroll-parameters.service.ts
+    label: "Personel Parametreleri",
+    href: "/bordrolama/parametreler",
+    icon: SlidersHorizontal,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    // Brütten nete / netten brüte ve kıdem-ihbar hesabı. DİA ile aynı yuvarlama.
+    // Şimdilik yalnız hesaplar, kayıt tutmaz. Kurallar:
+    // backend/src/services/payroll/payroll-engine.ts
+    label: "Bordro Hesaplama",
+    href: "/bordro-hesaplama",
+    icon: Calculator,
+    permission: "payroll:view",
+    permissionLabel: "Bordro hesaplamayı görüntüle",
+    permissionGroup: "Bordro",
+    group: "payroll",
+    newUntil: "2027-02-28",
   },
 
   /* ---------- Araç Yönetimi ---------- */
@@ -356,69 +558,6 @@ export const navigationItems = [
     group: "vehicles",
   },
 
-  /* ---------- ÇSYS ---------- */
-  {
-    label: "Mesai Takibim",
-    href: "/csys/mesai-takibim",
-    icon: Timer,
-    permission: "pdks:manage",
-    permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    personal: true,
-    group: "pdks",
-  },
-  {
-    // Ekip yöneticisine otomatik açılır ve yalnız kendi ekibini görür;
-    // herkesi görmek için "pdks:view-all" gerekir (Admin'de açık).
-    label: "Tüm Personel Takibi",
-    href: "/csys/personel-takibi",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
-    // Rapor Takvimi gibi: kişi × gün; günlük hedef tamamlandı / tamamlanmadı.
-    // Tüm Personel Takibi ile aynı kapsam (yönetici kendi ekibini görür).
-    label: "Mesai Takvimi",
-    href: "/csys/mesai-takvimi",
-    icon: CalendarCheck,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
-    label: "Aktivite Takibi",
-    href: "/csys/aktivite-takibi",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
-    // Haftada 3'ten fazla geç kalan personel uyarıları. Kimin göreceği ve
-    // uyarıyı kimin alacağı Yetkilendirme ekranından seçilir (rol ya da kişiye özel).
-    label: "Geç Kalma Uyarıları",
-    href: "/csys/gec-kalma-uyarilari",
-    icon: AlarmClock,
-    permission: "pdks:late-alerts",
-    permissionLabel: "Geç kalma uyarılarını görüntüle ve uyarı al",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
-    label: "Uzaktan Çalışma Takibi",
-    href: "/csys/mesai-takip-raporu",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-
   /* ---------- Proje Yönetimi ---------- */
   {
     // Üyesi olduğu projeleri görür. Proje açmak ("projects:create") ve bütün
@@ -478,32 +617,6 @@ export const navigationItems = [
     permissionLabel: "Görev Raporları: kendi işleri",
     permissionGroup: "Görev Yönetimi",
     group: "workTasks",
-  },
-
-  /* ---------- Performans ---------- */
-  {
-    // Yetkilendirme'den verilir (otomatik açık değil). İzni olan kişi KPI
-    // sistemine dahil olur: karnesi çıkar, form doldurur, departman puanlar.
-    // Kurallar: backend/src/services/performance.service.ts
-    label: "Performansım",
-    href: "/performansim",
-    icon: Gauge,
-    permission: "my-performance:view",
-    permissionLabel: "Kendi performansını görüntüle ve değerlendirmeleri doldur",
-    permissionGroup: "KPI ve Performans",
-    personal: true,
-    group: "performance",
-  },
-  {
-    // Yönetici ve İK: ekip karneleri, aylık değerlendirme, departman sonuçları.
-    // Ekip yöneticisi kendi ekibini, "kpi:view-all" olan herkesi görür.
-    label: "Performans Yönetimi",
-    href: "/kpi-performans",
-    icon: ClipboardList,
-    permission: "kpi:view",
-    permissionLabel: "Performans Yönetimi ekranını görüntüle (yönetici / İK)",
-    permissionGroup: "KPI ve Performans",
-    group: "performance",
   },
 
   /* ---------- Günlük Raporlar ---------- */
@@ -670,7 +783,7 @@ export const navigationItems = [
     permissionGroup: "Teşvik Check-Up",
     group: "checkup",
   },
-  {  
+  {
     // Müşterinin önünde doldurulan form: liste ve "Yeni firma" adımı yok,
     // doğrudan boş Check-Up formu açılır. Firma adı elle yazılır, kayıtlı
     // firmalar önerilmez. Check-Up Formu ile aynı izin ("checkup:manage");
@@ -682,128 +795,6 @@ export const navigationItems = [
     permissionLabel: "Check-Up formlarını doldur",
     permissionGroup: "Teşvik Check-Up",
     group: "checkup",
-  },
-
-  /* ---------- Bordro ---------- */
-  {
-    // Bordrolama ana sayfası: dönem seçimi, durum, adımlar. Bordro sayfalarının
-    // hepsi aynı izinle açılır ("payroll:manage"). Kurallar:
-    // backend/src/services/payroll/payroll.service.ts
-    label: "Bordrolama İşlemleri",
-    href: "/bordrolama",
-    icon: LayoutGrid,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-    newUntil: "2027-02-28",
-  },
-  {
-    label: "Personel Puantaj Listesi",
-    href: "/bordrolama/puantaj",
-    icon: CalendarDays,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-  },
-  {
-    label: "Toplu Puantaj Hazırlama",
-    href: "/bordrolama/toplu-puantaj",
-    icon: CalendarDays,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-  },
-  {
-    label: "Banka Maaş Ödeme Listesi",
-    href: "/bordrolama/banka-maas",
-    icon: Landmark,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-  },
-  {
-    label: "Ek Ödeme ve Kesinti Fişleri",
-    href: "/bordrolama/ek-odeme",
-    icon: HandCoins,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-  },
-  {
-    // Kıdem, İhbar Tazminatı Fişleri (DİA PER1030). Kurallar:
-    // backend/src/services/payroll/payroll-severance.service.ts
-    label: "Kıdem-İhbar Listesi",
-    href: "/bordrolama/kidem-ihbar",
-    icon: HandCoins,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-  },
-  {
-    label: "Personel İcra/Nafaka Takibi",
-    href: "/bordrolama/icra-nafaka",
-    icon: Gavel,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-  },
-  {
-    label: "E-Bildirge Hazırlama",
-    href: "/bordrolama/e-bildirge",
-    icon: FileUp,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-  },
-  {
-    label: "Personel Rapor Sorgulama",
-    href: "/bordrolama/rapor-sorgulama",
-    icon: Stethoscope,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-  },
-  {
-    label: "Ücret Kartları",
-    href: "/bordrolama/ucret-kartlari",
-    icon: IdCard,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-  },
-  {
-    // Personel Parametreleri (DİA PER3000/PER3001): bordronun yasal rakamları, firma/şube/departman
-    // bazında yıl yıl. Kurallar: backend/src/services/payroll/payroll-parameters.service.ts
-    label: "Personel Parametreleri",
-    href: "/bordrolama/parametreler",
-    icon: SlidersHorizontal,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-  },
-  {
-    // Brütten nete / netten brüte ve kıdem-ihbar hesabı. DİA ile aynı yuvarlama.
-    // Şimdilik yalnız hesaplar, kayıt tutmaz. Kurallar:
-    // backend/src/services/payroll/payroll-engine.ts
-    label: "Bordro Hesaplama",
-    href: "/bordro-hesaplama",
-    icon: Calculator,
-    permission: "payroll:view",
-    permissionLabel: "Bordro hesaplamayı görüntüle",
-    permissionGroup: "Bordro",
-    group: "payroll",
-    newUntil: "2027-02-28",
   },
 
   /* ---------- Tahsilat Yönetimi ---------- */
@@ -832,6 +823,26 @@ export const navigationItems = [
     group: "collections",
   },
 
+  /* ---------- Demirbaş Yönetimi ---------- */
+  {
+    label: "İş Envanterim",
+    href: "/demirbas/zimmetlerim",
+    icon: Package,
+    permission: "my-assets:view",
+    permissionLabel: "Kendi zimmetlerini görüntüle",
+    permissionGroup: "Demirbaş Yönetimi",
+    personal: true,
+    group: "assets",
+  },
+  {
+    label: "Zimmet",
+    href: "/demirbas/zimmet",
+    icon: Laptop,
+    permission: "assets:view",
+    permissionLabel: "Zimmet bilgilerini görüntüle",
+    permissionGroup: "Demirbaş Yönetimi",
+    group: "assets",
+  },
   /* ---------- Ziyaretçi Takip ---------- */
   {
     // Resepsiyon: ziyaretçi kaydı, giriş-çıkış ve "şu an binada" listesi
@@ -1022,14 +1033,29 @@ export type NavigationSection = {
   items: NavigationItem[];
   /** Bölümün grubu (başlıksız gösterilse de); üst başlığa yerleştirmek için */
   group?: NavigationGroup | null;
+  /** Menüde tek satır; sayfaları sekme olarak açılır */
+  tabs?: boolean;
 };
 
-/** Üst başlık: altında kendi başlıklı grupları olan bölüm (Resepsiyon Hizmetleri) */
+/** Üst başlık: altında kendi başlıklı grupları olan bölüm (İK - İnsan ve Kültür, Resepsiyon Hizmetleri) */
 export type NavigationParentSection = {
   title: string;
   icon: LucideIcon;
   children: NavigationSection[];
 };
+
+/** Grup menüde tek satır mı (sayfaları sekme olarak mı açılır) */
+export function isTabGroup(group: NavigationGroup): boolean {
+  const def = NAVIGATION_GROUPS[group];
+  return "tabs" in def;
+}
+
+/** Sekme çubuğunu sayfaların kendisi mi çiziyor (Bordro) */
+export function hasOwnTabs(group: NavigationGroup): boolean {
+  const def = NAVIGATION_GROUPS[group];
+  return "tabs" in def && def.tabs === "own";
+}
+
 /**
  * Maddeleri sırasını bozmadan bölümlere ayırır.
  * Art arda gelen aynı gruptaki maddeler tek bölüm oluşturur.
@@ -1067,8 +1093,18 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
   const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls", "workTasks"];
 
+  // Bu grupların başlığı hiç görünmez; sayfaları üst başlığın altında düz durur.
+  const untitledGroups: string[] = ["people"];
+
   return sections.map(({ key, title, icon, items }) => {
     const group = key as NavigationGroup | null;
+    if (key && untitledGroups.includes(key)) {
+      return { title: null, icon: null, items, group };
+    }
+    // Sekmeli grup tek sayfa kalsa da menüde aynı adla ("İzinler") görünür
+    if (group && isTabGroup(group)) {
+      return { title, icon, items, group, tabs: true };
+    }
     return key &&
       items.length === 1 &&
       groupSize(key) > 1 &&

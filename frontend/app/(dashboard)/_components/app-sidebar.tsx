@@ -83,23 +83,29 @@ function NavLink({
   className,
   collapsed = false,
   onClick,
+  tabs,
 }: {
   item: NavigationItem;
+  /** Sekmeli grup (Mail İmzası, İzinler): tek satır, ilk açık sekmeye gider */
+  tabs?: NavigationSection;
   pathname: string;
   nested?: boolean;
   className?: string;
   collapsed?: boolean;
   onClick?: () => void;
 }) {
-  const Icon = item.icon;
-  const isActive = isActivePath(pathname, item.href);
+  const Icon = tabs?.icon ?? item.icon;
+  const label = tabs?.title ?? item.label;
+  // Sekmeli grupta hangi sekme açık olursa olsun satır seçili görünür
+  const hrefs = (tabs?.items ?? [item]).map((entry) => entry.href);
+  const isActive = hrefs.some((href) => isActivePath(pathname, href));
 
   return (
     <Link
       href={item.href}
       onClick={onClick}
-      title={collapsed ? item.label : undefined}
-      aria-label={collapsed ? item.label : undefined}
+      title={collapsed ? label : undefined}
+      aria-label={collapsed ? label : undefined}
       aria-current={isActive ? "page" : undefined}
       className={cn(
         "relative flex min-h-8 items-center rounded-lg text-sm transition-colors",
@@ -124,7 +130,7 @@ function NavLink({
           )}
           aria-hidden
         />
-        <NavNewBadge href={item.href} />
+        {tabs ? <NavNewGroupBadge hrefs={hrefs} /> : <NavNewBadge href={item.href} />}
       </span>
 
       {!collapsed && (
@@ -136,14 +142,19 @@ function NavLink({
               nested && "text-[13px]",
             )}
           >
-            {item.label}
+            {label}
           </span>
-          <NavBadge href={item.href} />
+          {tabs ? <NavGroupBadge hrefs={hrefs} /> : <NavBadge href={item.href} />}
         </>
       )}
 
       {/* Dar menüde: bildirim varsa simgenin köşesinde nokta */}
-      {collapsed && <NavBadge href={item.href} compact />}
+      {collapsed &&
+        (tabs ? (
+          <NavGroupBadge hrefs={hrefs} compact />
+        ) : (
+          <NavBadge href={item.href} compact />
+        ))}
     </Link>
   );
 }
@@ -282,9 +293,21 @@ function NavParentGroup({
   if (collapsed) {
     return (
       <div className="flex flex-col gap-px">
-        {items.map((item) => (
-          <NavLink key={item.href} item={item} pathname={pathname} collapsed />
-        ))}
+        {sections.map((section) =>
+          section.tabs ? (
+            <NavLink
+              key={section.title}
+              item={section.items[0]}
+              tabs={section}
+              pathname={pathname}
+              collapsed
+            />
+          ) : (
+            section.items.map((item) => (
+              <NavLink key={item.href} item={item} pathname={pathname} collapsed />
+            ))
+          ),
+        )}
       </div>
     );
   }
@@ -328,7 +351,15 @@ function NavParentGroup({
         <div className="min-h-0 overflow-hidden">
           <div className="mt-1 ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2">
             {sections.map((section, index) =>
-              section.title && section.icon ? (
+              section.tabs ? (
+                <NavLink
+                  key={section.title}
+                  item={section.items[0]}
+                  tabs={section}
+                  pathname={pathname}
+                  nested
+                />
+              ) : section.title && section.icon ? (
                 <NavGroup
                   key={section.title}
                   title={section.title}
@@ -505,6 +536,14 @@ export function AppSidebar() {
               title={section.title}
               icon={section.icon}
               sections={section.children}
+              pathname={pathname}
+              collapsed={collapsed}
+            />
+          ) : section.tabs ? (
+            <NavLink
+              key={section.title}
+              item={section.items[0]}
+              tabs={section}
               pathname={pathname}
               collapsed={collapsed}
             />

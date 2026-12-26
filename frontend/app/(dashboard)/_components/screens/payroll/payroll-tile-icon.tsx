@@ -17,7 +17,9 @@ export type PayrollTileKind =
   | "ebildirge"
   | "rapor"
   | "muhasebe"
-  | "parametre";
+  | "parametre"
+  | "ucret"
+  | "hesap";
 
 /** 24×24 çizgi simgeler */
 const GLYPHS: Record<PayrollTileKind, string[]> = {
@@ -32,6 +34,8 @@ const GLYPHS: Record<PayrollTileKind, string[]> = {
   // Defter: iki sütun (borç / alacak)
   // Sürgüler: yıl yıl girilen bordro rakamları
   parametre: ["M4 7h16M4 12h16M4 17h16", "M8 5v4M15 10v4M10 15v4"],
+  ucret: ["M3 6h18v13H3z", "M7 11.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M6 16c.6-1.6 5.4-1.6 6 0", "M14.5 10.5H18M14.5 14H18"],
+  hesap: ["M6 3h12v18H6z", "M9 6.5h6v3H9z", "M9 13h.01M12 13h.01M15 13h.01M9 17h.01M12 17h.01M15 17h.01"],
   muhasebe: ["M4 4h16v16H4z", "M12 4v16", "M6.5 8h3.5M6.5 11h3.5M14 8h3.5M14 11h3.5", "M6.5 16h11"],
 };
 

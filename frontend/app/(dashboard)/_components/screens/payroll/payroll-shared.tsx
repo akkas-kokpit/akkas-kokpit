@@ -1,13 +1,35 @@
 "use client";
 
-import { useCallback, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  Calculator,
+  CalendarCheck,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  FileUp,
+  Gavel,
+  HandCoins,
+  IdCard,
+  Landmark,
+  LayoutGrid,
+  ReceiptText,
+  SlidersHorizontal,
+  Stethoscope,
+  type LucideIcon,
+} from "lucide-react";
 
+import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { ApiError } from "@/lib/api";
 import { MONTH_NAMES, PERIOD_STATUS_LABELS, type PeriodStatus } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
+
+import { isActivePath } from "../../../_lib/navigation";
+import { hasPermission } from "../../../_lib/permissions";
 
 /* ------------------------------------------------------------------------ */
 /* Seçili dönem: bütün bordro sayfalarında ortak, tarayıcıda hatırlanır       */
@@ -92,38 +114,62 @@ export function PeriodStatusBadge({ status }: { status: PeriodStatus }) {
 /* Bordro alt sayfaları arasında sekmeler                                    */
 /* ------------------------------------------------------------------------ */
 
-const TABS = [
-  { href: "/bordrolama", label: "Bordrolama İşlemleri" },
-  { href: "/bordrolama/puantaj", label: "Personel Puantaj Listesi" },
-  { href: "/bordrolama/toplu-puantaj", label: "Toplu Puantaj Hazırlama" },
-  { href: "/bordrolama/banka-maas", label: "Banka Maaş Ödeme Listesi" },
-  { href: "/bordrolama/muhasebe", label: "Muhasebe Fişi" },
-  { href: "/bordrolama/ek-odeme", label: "Ek Ödeme ve Kesinti Fişleri" },
-  { href: "/bordrolama/kidem-ihbar", label: "Kıdem-İhbar Listesi" },
-  { href: "/bordrolama/icra-nafaka", label: "Personel İcra/Nafaka Takibi" },
-  { href: "/bordrolama/e-bildirge", label: "E-Bildirge Hazırlama" },
-  { href: "/bordrolama/rapor-sorgulama", label: "Personel Rapor Sorgulama" },
-  { href: "/bordrolama/ucret-kartlari", label: "Ücret Kartları" },
-  { href: "/bordrolama/parametreler", label: "Personel Parametreleri" },
+type PayrollTab = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  /** Sayfanın izni (navigation.ts ile aynı) */
+  permission: "payroll:manage" | "payroll:view";
+};
+
+const TABS: PayrollTab[] = [
+  { href: "/bordrolama", label: "Bordrolama İşlemleri", icon: LayoutGrid, permission: "payroll:manage" },
+  { href: "/bordrolama/puantaj", label: "Personel Puantaj Listesi", icon: CalendarCheck, permission: "payroll:manage" },
+  { href: "/bordrolama/toplu-puantaj", label: "Toplu Puantaj Hazırlama", icon: CalendarDays, permission: "payroll:manage" },
+  { href: "/bordrolama/banka-maas", label: "Banka Maaş Ödeme Listesi", icon: Landmark, permission: "payroll:manage" },
+  { href: "/bordrolama/muhasebe", label: "Muhasebe Fişi", icon: BookOpen, permission: "payroll:manage" },
+  { href: "/bordrolama/ek-odeme", label: "Ek Ödeme ve Kesinti Fişleri", icon: ReceiptText, permission: "payroll:manage" },
+  { href: "/bordrolama/kidem-ihbar", label: "Kıdem-İhbar Listesi", icon: HandCoins, permission: "payroll:manage" },
+  { href: "/bordrolama/icra-nafaka", label: "Personel İcra/Nafaka Takibi", icon: Gavel, permission: "payroll:manage" },
+  { href: "/bordrolama/e-bildirge", label: "E-Bildirge Hazırlama", icon: FileUp, permission: "payroll:manage" },
+  { href: "/bordrolama/rapor-sorgulama", label: "Personel Rapor Sorgulama", icon: Stethoscope, permission: "payroll:manage" },
+  { href: "/bordrolama/ucret-kartlari", label: "Ücret Kartları", icon: IdCard, permission: "payroll:manage" },
+  { href: "/bordrolama/parametreler", label: "Personel Parametreleri", icon: SlidersHorizontal, permission: "payroll:manage" },
+  { href: "/bordro-hesaplama", label: "Bordro Hesaplama", icon: Calculator, permission: "payroll:view" },
 ];
 
+/**
+ * Bordro sayfaları, iki sıra kart olarak. Kişi yalnızca izni olan sayfaların
+ * kartını görür. Telefonda iki sıra yana kaydırılır, sayfayı aşağı itmez.
+ */
 export function PayrollTabs() {
   const pathname = usePathname();
+  const user = useLiveSessionUser();
+  const tabs = TABS.filter((tab) => hasPermission(user, tab.permission));
+  if (tabs.length < 2) return null;
+
   return (
-    <nav className="-mb-0.5 flex flex-wrap gap-1" aria-label="Bordro sayfaları">
-      {TABS.map((tab) => {
-        const active = tab.href === "/bordrolama" ? pathname === tab.href : pathname.startsWith(tab.href);
+    <nav
+      aria-label="Bordro sayfaları"
+      style={{ "--payroll-tab-cols": Math.ceil(tabs.length / 2) } as CSSProperties}
+      className="-mx-1 grid auto-cols-[9.5rem] grid-flow-col grid-rows-2 gap-1.5 overflow-x-auto p-1 lg:grid-flow-row lg:grid-cols-[repeat(var(--payroll-tab-cols),minmax(0,1fr))] lg:grid-rows-none lg:overflow-visible"
+    >
+      {tabs.map((tab) => {
+        const active = tab.href === "/bordrolama" ? pathname === tab.href : isActivePath(pathname, tab.href);
         return (
           <Link
             key={tab.href}
             href={tab.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "whitespace-nowrap rounded-lg px-2.5 py-1 text-sm font-medium transition",
-              active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              "flex min-h-12 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[13px] leading-tight font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              active
+                ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                : "border-border bg-card text-foreground hover:border-primary/40 hover:bg-muted",
             )}
           >
-            {tab.label}
+            <tab.icon className={cn("size-[18px] shrink-0", !active && "text-primary")} aria-hidden />
+            <span className="min-w-0">{tab.label}</span>
           </Link>
         );
       })}

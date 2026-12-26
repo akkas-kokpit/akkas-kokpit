@@ -39,13 +39,19 @@ function MobileNavLink({
   item,
   pathname,
   nested = false,
+  tabs,
 }: {
   item: NavigationItem;
+  /** Sekmeli grup (Mail İmzası, İzinler): tek satır, ilk açık sekmeye gider */
+  tabs?: NavigationSection;
   pathname: string;
   nested?: boolean;
 }) {
-  const Icon = item.icon;
-  const isActive = isActivePath(pathname, item.href);
+  const Icon = tabs?.icon ?? item.icon;
+  const label = tabs?.title ?? item.label;
+  // Sekmeli grupta hangi sekme açık olursa olsun satır seçili görünür
+  const hrefs = (tabs?.items ?? [item]).map((entry) => entry.href);
+  const isActive = hrefs.some((href) => isActivePath(pathname, href));
 
   return (
     <Link
@@ -64,10 +70,10 @@ function MobileNavLink({
           className={cn("size-4 shrink-0", isActive && "text-sidebar-primary")}
           aria-hidden
         />
-        <NavNewBadge href={item.href} />
+        {tabs ? <NavNewGroupBadge hrefs={hrefs} /> : <NavNewBadge href={item.href} />}
       </span>
-      <span className="min-w-0 flex-1 leading-snug break-words">{item.label}</span>
-      <NavBadge href={item.href} />
+      <span className="min-w-0 flex-1 leading-snug break-words">{label}</span>
+      {tabs ? <NavGroupBadge hrefs={hrefs} /> : <NavBadge href={item.href} />}
     </Link>
   );
 }
@@ -213,7 +219,15 @@ function MobileNavParentGroup({
         <div className="min-h-0 overflow-hidden">
           <div className="mt-0.5 ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5">
             {sections.map((section, index) =>
-              section.title && section.icon ? (
+              section.tabs ? (
+                <MobileNavLink
+                  key={section.title}
+                  item={section.items[0]}
+                  tabs={section}
+                  pathname={pathname}
+                  nested
+                />
+              ) : section.title && section.icon ? (
                 <MobileNavGroup
                   key={section.title}
                   title={section.title}
@@ -368,6 +382,13 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
                     title={section.title}
                     icon={section.icon}
                     sections={section.children}
+                    pathname={pathname}
+                  />
+                ) : section.tabs ? (
+                  <MobileNavLink
+                    key={section.title}
+                    item={section.items[0]}
+                    tabs={section}
                     pathname={pathname}
                   />
                 ) : section.title && section.icon ? (

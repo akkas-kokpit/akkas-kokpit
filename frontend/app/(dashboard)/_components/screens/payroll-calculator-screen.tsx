@@ -3,10 +3,10 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Building2, Calculator, HandCoins, Landmark, Wallet } from "lucide-react";
 
+import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { ApiError } from "@/lib/api";
 import {
@@ -19,6 +19,9 @@ import {
   type TreasuryDiscount,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
+
+import { hasPermission } from "../../_lib/permissions";
+import { PayrollHeader } from "./payroll/payroll-shared";
 
 type Tab = "monthly" | "severance";
 
@@ -40,35 +43,39 @@ function errorMessage(error: unknown) {
 /** Bordro Hesaplama: brütten nete / netten brüte ve kıdem-ihbar */
 export function PayrollCalculatorScreen() {
   const [tab, setTab] = useState<Tab>("monthly");
+  // Bordrolama izni yoksa "Geri" gidilemeyecek bir sayfaya götürmesin
+  const canManage = hasPermission(useLiveSessionUser(), "payroll:manage");
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader
+      <PayrollHeader
         title="Bordro Hesaplama"
         description="2026 parametreleriyle aylık bordro ve kıdem-ihbar hesabı. Sonuç kaydedilmez."
-      >
-        <div className="flex gap-1 rounded-xl bg-muted p-1 sm:self-start">
-          {(
-            [
-              ["monthly", "Aylık bordro"],
-              ["severance", "Kıdem / ihbar"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              aria-pressed={tab === key}
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-sm font-medium transition",
-                tab === key ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </PageHeader>
+        back={canManage ? undefined : false}
+        actions={
+          <div className="flex gap-1 rounded-xl bg-muted p-1 sm:self-start">
+            {(
+              [
+                ["monthly", "Aylık bordro"],
+                ["severance", "Kıdem / ihbar"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                aria-pressed={tab === key}
+                className={cn(
+                  "rounded-lg px-3 py-1.5 text-sm font-medium transition",
+                  tab === key ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       {tab === "monthly" ? <MonthlyCalculator /> : <SeveranceCalculator />}
     </div>
