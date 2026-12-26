@@ -1066,15 +1066,20 @@ export function IsgCalendarScreen() {
     const details = [
       result.createdFirms && `${result.createdFirms} yeni firma açıldı`,
       result.checks && `${result.checks} kontrol satırı eklendi`,
+      result.shortNames &&
+        `${result.shortNames} firmanın takvimdeki adı Excel'den alındı`,
       result.existing && `${result.existing} kayıt takvimde zaten vardı`,
       result.skipped && `${result.skipped} ziyaret atlandı`,
     ].filter(Boolean);
-    const changed = added + result.createdFirms + result.checks > 0;
+    const changed =
+      added + result.createdFirms + result.checks + result.shortNames > 0;
     showToast({
       kind: "success",
       title: added
         ? `${result.visits} ziyaret ve ${result.dayWorks} gün işi takvime eklendi.`
-        : "Eklenecek yeni kayıt yoktu.",
+        : result.shortNames
+          ? "Firma adları Excel'deki gibi güncellendi."
+          : "Eklenecek yeni kayıt yoktu.",
       description: details.length ? `${details.join(", ")}.` : undefined,
       ...(changed
         ? {
@@ -3606,6 +3611,12 @@ function Checks({
             stripe={table.stripe}
             head={table.head}
             pill={table.pill}
+            // Excel'de bu tablo boyasız: firmalar takvimde yok, rengi de yok
+            nameClass={
+              table.category === "OP_OLAN_BURADA_OLMAYAN"
+                ? undefined
+                : table.pill
+            }
             rows={table.rows}
             firms={firms}
             onAdd={
@@ -3667,6 +3678,7 @@ function CheckTable({
   title,
   head,
   pill,
+  nameClass = "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100",
   rows,
   firms,
   onAdd,
@@ -3678,6 +3690,8 @@ function CheckTable({
   stripe: string;
   head: string;
   pill: string;
+  /** Firma adı hücresinin dolgusu: takvimdeki renkle aynı (Excel'deki gibi) */
+  nameClass?: string;
   rows: CheckRow[];
   firms: IsgCalendarFirm[];
   onAdd?: (
@@ -3782,7 +3796,12 @@ function CheckTable({
               key={row.key}
               className="group/row border-b border-slate-200 dark:border-slate-700"
             >
-              <td className="border-r border-slate-200 bg-slate-100 px-2 py-1 align-top font-semibold text-slate-900 uppercase dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+              <td
+                className={cn(
+                  "border-r border-slate-200 px-2 py-1 align-top font-semibold uppercase dark:border-slate-700",
+                  nameClass,
+                )}
+              >
                 {row.text}
               </td>
               <td className="px-1 py-0.5 align-top text-slate-800 dark:text-slate-200">

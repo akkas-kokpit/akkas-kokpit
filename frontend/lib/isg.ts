@@ -482,6 +482,7 @@ export type IsgImportUndo = {
   createdFirmIds: number[];
   claimedFirmIds: number[];
   noteDates: string[];
+  shortNames: { firmId: number; shortName: string }[];
 };
 
 export type IsgImportResult = {
@@ -491,6 +492,8 @@ export type IsgImportResult = {
   skipped: number;
   createdFirms: number;
   checks: number;
+  /** Kısa adı Excel'deki yazım olan firma sayısı */
+  shortNames: number;
   undo: IsgImportUndo;
 };
 
