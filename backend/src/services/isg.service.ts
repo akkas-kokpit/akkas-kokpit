@@ -1539,12 +1539,24 @@ export class IsgService {
       return date ? [{ expertId, date, text: note.text, companion: note.companion }] : [];
     });
 
-    await prisma.$transaction([
-      prisma.isgCalendarEntry.createMany({ data: entryData }),
-      prisma.isgDayNote.createMany({ data: noteData, skipDuplicates: true }),
+    const [created, createdNotes] = await prisma.$transaction([
+      prisma.isgCalendarEntry.createManyAndReturn({ data: entryData, select: { id: true } }),
+      prisma.isgDayNote.createManyAndReturn({ data: noteData, skipDuplicates: true, select: { date: true } }),
     ]);
 
     await IsgPlanService.touch(expertId, [target.start]);
-    return { copied: entryData.length, skipped: entries.length - entryData.length };
+    return {
+      copied: entryData.length,
+      skipped: entries.length - entryData.length,
+      /** Geri almak için; Excel yüklemenin geri alma ucuyla aynı biçimde */
+      undo: {
+        entryIds: created.map((entry) => entry.id),
+        checkNoteIds: [],
+        createdFirmIds: [],
+        claimedFirmIds: [],
+        noteDates: createdNotes.map((note) => fromDateOnly(note.date)),
+        shortNames: [],
+      },
+    };
   }
 }

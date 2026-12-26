@@ -255,6 +255,10 @@ export const undoIsgImportSchema = z.object({
       createdFirmIds: idList,
       claimedFirmIds: idList,
       noteDates: z.array(date).max(31),
+      shortNames: z
+        .array(z.object({ firmId: z.number().int().positive(), shortName: z.string().max(60) }))
+        .max(1000)
+        .optional(),
     }),
   }),
 });
