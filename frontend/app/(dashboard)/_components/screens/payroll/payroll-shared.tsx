@@ -1,13 +1,32 @@
 "use client";
 
-import { useCallback, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  CalendarCheck,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  FileUp,
+  Gavel,
+  HandCoins,
+  IdCard,
+  Landmark,
+  LayoutGrid,
+  ReceiptText,
+  SlidersHorizontal,
+  Stethoscope,
+  type LucideIcon,
+} from "lucide-react";
 
 import { ApiError } from "@/lib/api";
 import { MONTH_NAMES, PERIOD_STATUS_LABELS, type PeriodStatus } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
+
+import { isActivePath } from "../../../_lib/navigation";
 
 /* ------------------------------------------------------------------------ */
 /* Seçili dönem: bütün bordro sayfalarında ortak, tarayıcıda hatırlanır       */
@@ -92,38 +111,52 @@ export function PeriodStatusBadge({ status }: { status: PeriodStatus }) {
 /* Bordro alt sayfaları arasında sekmeler                                    */
 /* ------------------------------------------------------------------------ */
 
-const TABS = [
-  { href: "/bordrolama", label: "Bordrolama İşlemleri" },
-  { href: "/bordrolama/puantaj", label: "Personel Puantaj Listesi" },
-  { href: "/bordrolama/toplu-puantaj", label: "Toplu Puantaj Hazırlama" },
-  { href: "/bordrolama/banka-maas", label: "Banka Maaş Ödeme Listesi" },
-  { href: "/bordrolama/muhasebe", label: "Muhasebe Fişi" },
-  { href: "/bordrolama/ek-odeme", label: "Ek Ödeme ve Kesinti Fişleri" },
-  { href: "/bordrolama/kidem-ihbar", label: "Kıdem-İhbar Listesi" },
-  { href: "/bordrolama/icra-nafaka", label: "Personel İcra/Nafaka Takibi" },
-  { href: "/bordrolama/e-bildirge", label: "E-Bildirge Hazırlama" },
-  { href: "/bordrolama/rapor-sorgulama", label: "Personel Rapor Sorgulama" },
-  { href: "/bordrolama/ucret-kartlari", label: "Ücret Kartları" },
-  { href: "/bordrolama/parametreler", label: "Personel Parametreleri" },
+type PayrollTab = { href: string; label: string; icon: LucideIcon };
+
+const TABS: PayrollTab[] = [
+  { href: "/bordrolama", label: "Bordrolama İşlemleri", icon: LayoutGrid },
+  { href: "/bordrolama/puantaj", label: "Personel Puantaj Listesi", icon: CalendarCheck },
+  { href: "/bordrolama/toplu-puantaj", label: "Toplu Puantaj Hazırlama", icon: CalendarDays },
+  { href: "/bordrolama/banka-maas", label: "Banka Maaş Ödeme Listesi", icon: Landmark },
+  { href: "/bordrolama/muhasebe", label: "Muhasebe Fişi", icon: BookOpen },
+  { href: "/bordrolama/ek-odeme", label: "Ek Ödeme ve Kesinti Fişleri", icon: ReceiptText },
+  { href: "/bordrolama/kidem-ihbar", label: "Kıdem-İhbar Listesi", icon: HandCoins },
+  { href: "/bordrolama/icra-nafaka", label: "Personel İcra/Nafaka Takibi", icon: Gavel },
+  { href: "/bordrolama/e-bildirge", label: "E-Bildirge Hazırlama", icon: FileUp },
+  { href: "/bordrolama/rapor-sorgulama", label: "Personel Rapor Sorgulama", icon: Stethoscope },
+  { href: "/bordrolama/ucret-kartlari", label: "Ücret Kartları", icon: IdCard },
+  { href: "/bordrolama/parametreler", label: "Personel Parametreleri", icon: SlidersHorizontal },
 ];
 
+/**
+ * Bordro sayfaları, iki sıra kart olarak (hepsi aynı izinle: "payroll:manage").
+ * Telefonda iki sıra yana kaydırılır, sayfayı aşağı itmez.
+ */
 export function PayrollTabs() {
   const pathname = usePathname();
+
   return (
-    <nav className="-mb-0.5 flex flex-wrap gap-1" aria-label="Bordro sayfaları">
+    <nav
+      aria-label="Bordro sayfaları"
+      style={{ "--payroll-tab-cols": Math.ceil(TABS.length / 2) } as CSSProperties}
+      className="-mx-1 grid auto-cols-[9.5rem] grid-flow-col grid-rows-2 gap-1.5 overflow-x-auto p-1 lg:grid-flow-row lg:grid-cols-[repeat(var(--payroll-tab-cols),minmax(0,1fr))] lg:grid-rows-none lg:overflow-visible"
+    >
       {TABS.map((tab) => {
-        const active = tab.href === "/bordrolama" ? pathname === tab.href : pathname.startsWith(tab.href);
+        const active = tab.href === "/bordrolama" ? pathname === tab.href : isActivePath(pathname, tab.href);
         return (
           <Link
             key={tab.href}
             href={tab.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "whitespace-nowrap rounded-lg px-2.5 py-1 text-sm font-medium transition",
-              active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              "flex min-h-12 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[13px] leading-tight font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              active
+                ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                : "border-border bg-card text-foreground hover:border-primary/40 hover:bg-muted",
             )}
           >
-            {tab.label}
+            <tab.icon className={cn("size-[18px] shrink-0", !active && "text-primary")} aria-hidden />
+            <span className="min-w-0">{tab.label}</span>
           </Link>
         );
       })}

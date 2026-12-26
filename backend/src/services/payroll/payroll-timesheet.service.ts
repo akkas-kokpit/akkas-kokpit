@@ -217,7 +217,7 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
       const calculationEnd = now.getTime() < end.getTime() ? now : end;
       let netSeconds = 0;
       for (const session of daySessions) {
-        netSeconds += calculateSession(session, calculationEnd, countingStartOn(date, shift), end).netSeconds;
+        netSeconds += calculateSession(session, calculationEnd, countingStartOn(date, shift), end, shift.breaks).netSeconds;
       }
       const worked = daySessions.length > 0;
 

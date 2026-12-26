@@ -8,6 +8,7 @@ import {
 } from "../middlewares/auth.js";
 import { pdksController } from "../modules/pdks/pdks.module.js";
 import { pdksLocationsController } from "../controllers/pdks-locations.controller.js";
+import { pdksSpecialDaysController } from "../controllers/pdks-special-days.controller.js";
 
 export const pdksRouter = Router();
 
@@ -33,6 +34,16 @@ pdksRouter.post("/locations", requirePermission("pdks:locations"), pdksLocations
 pdksRouter.post("/locations/import-env", requirePermission("pdks:locations"), pdksLocationsController.importEnv);
 pdksRouter.patch("/locations/:id", requirePermission("pdks:locations"), pdksLocationsController.update);
 pdksRouter.delete("/locations/:id", requirePermission("pdks:locations"), pdksLocationsController.remove);
+
+
+// ==========================================
+// ÖZEL ÇALIŞMA GÜNLERİ (ÇSYS > Özel Çalışma Günleri)
+// ==========================================
+
+pdksRouter.get("/special-days", requirePermission("pdks:special-days"), pdksSpecialDaysController.list);
+pdksRouter.post("/special-days", requirePermission("pdks:special-days"), pdksSpecialDaysController.create);
+pdksRouter.patch("/special-days/:id", requirePermission("pdks:special-days"), pdksSpecialDaysController.update);
+pdksRouter.delete("/special-days/:id", requirePermission("pdks:special-days"), pdksSpecialDaysController.remove);
 
 
 // ==========================================
@@ -119,6 +130,9 @@ pdksRouter.post(
   "/clock-out",
   pdksController.clockOut,
 );
+
+// Yaklaşan özel çalışma günlerim (ör. cumartesi mesaisi)
+pdksRouter.get("/special-days/mine", pdksSpecialDaysController.mine);
 
 // Günlük çalışma ve mola özeti
 pdksRouter.get(

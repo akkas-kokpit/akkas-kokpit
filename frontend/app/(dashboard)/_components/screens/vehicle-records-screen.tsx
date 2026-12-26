@@ -79,14 +79,20 @@ function VehicleCell({ vehicle, firm }: { vehicle: Vehicle | undefined; firm: st
   return <div className="min-w-0"><p className="truncate text-xs">{vehicle?.brandModel}</p><p className={cn("truncate text-[11px]", firm ? "text-subtle" : "text-warning")} title={firm}>{firm || "Firma girilmemiş"}</p></div>;
 }
 
-export function VehicleRecordsScreen({ vehicleId, upcoming = false }: { vehicleId?: number; upcoming?: boolean; demo?: boolean }) {
+export function VehicleRecordsScreen({ vehicleId, initialVehicleId, upcoming = false }: {
+  /** Araçlar › araç sayfası: yalnız bu araç */
+  vehicleId?: number;
+  /** Periyodikler: açılışta seçili araç; sonra değiştirilebilir */
+  initialVehicleId?: number;
+  upcoming?: boolean;
+}) {
   const user = useSessionUser();
   const canManage = user?.permissions?.includes("vehicle-records:manage") ?? false;
   const [busy, setBusy] = useState(false);
   const operation = useRef(false);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [selected, setSelected] = useState<number | null>(vehicleId ?? null);
+  const [selected, setSelected] = useState<number | null>(vehicleId ?? initialVehicleId ?? null);
   const [tab, setTab] = useState<"Genel" | Kind>("Genel");
   // Bölümler ilk açılışta hep açık; kullanıcı kapattıklarını burada tutarız
   const [closedKinds, setClosedKinds] = useState<Kind[]>([]);
@@ -223,7 +229,7 @@ export function VehicleRecordsScreen({ vehicleId, upcoming = false }: { vehicleI
         <h1 className="text-lg font-semibold tracking-tight">{upcoming ? "Yaklaşanlar" : vehicle?.plate ?? "Araç bulunamadı"}</h1>
         <span className={cn("text-xs text-muted-foreground", !upcoming && "hidden sm:inline")}>{upcoming ? "Filo takvimi" : [vehicle?.brandModel, firmOf(vehicle)].filter(Boolean).join(" · ")}</span>
       </div>
-      <div className="flex items-center gap-2">{!upcoming && <VehicleAlertsBell entries={bellEntries} vehicles={vehicles} scope={vehicle?.plate ?? ""} />}{true && <Link href={upcoming ? "/arac-kayitlari-onizleme" : "/arac-kayitlari-onizleme/yaklasanlar"} aria-label={upcoming ? "Araç detayı" : "Yaklaşanlar"} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs"><CalendarClock className="size-3.5" /><span className={cn(!upcoming && "hidden sm:inline")}>{upcoming ? "Araç detayı" : "Yaklaşanlar"}</span></Link>}{!upcoming && vehicle && canManage && <Button className="h-9 px-2.5 text-xs" onClick={() => open(tab === "Genel" ? "Poliçeler" : tab)}><Plus className="size-3.5" />Kayıt ekle</Button>}</div>
+      <div className="flex items-center gap-2">{!upcoming && <VehicleAlertsBell entries={bellEntries} vehicles={vehicles} scope={vehicle?.plate ?? ""} />}{vehicleId !== undefined && <Link href="/arac-yaklasanlar" aria-label="Yaklaşanlar" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs"><CalendarClock className="size-3.5" /><span className="hidden sm:inline">Yaklaşanlar</span></Link>}{!upcoming && vehicle && canManage && <Button className="h-9 px-2.5 text-xs" onClick={() => open(tab === "Genel" ? "Poliçeler" : tab)}><Plus className="size-3.5" />Kayıt ekle</Button>}</div>
     </header>
     {upcoming ? <>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{counts.map(c => <button key={c.id} type="button" aria-pressed={filter === c.id} onClick={() => setFilter(c.id)} className={cn("rounded-lg border bg-card px-3 py-1.5 text-left transition-colors", filter === c.id ? "border-ring ring-1 ring-ring" : "border-border hover:bg-secondary/40")}><span className="block truncate text-xs text-muted-foreground">{c.label}</span><strong className={cn("block text-lg font-semibold tabular-nums", c.count > 0 && c.tone === "late" && "text-destructive", c.count > 0 && c.tone === "warn" && "text-warning")}>{c.count}</strong></button>)}</div>
@@ -245,7 +251,7 @@ export function VehicleRecordsScreen({ vehicleId, upcoming = false }: { vehicleI
           <div className="hidden grid-cols-[120px_minmax(0,1fr)_minmax(0,1.6fr)_96px_130px_36px] gap-x-3 border-b border-border bg-secondary/20 px-3 py-1.5 text-[11px] font-medium text-subtle sm:grid"><span>Plaka</span><span>Araç · firma</span><span>Kayıt</span><span>Tarih</span><span>Durum</span><span /></div>
           {filtered.map(e => {
             const v = vehicleOf(e.vehicleId); return <div key={e.id} className="grid items-center gap-x-3 gap-y-1 border-b border-secondary px-3 py-1.5 last:border-0 sm:grid-cols-[120px_minmax(0,1fr)_minmax(0,1.6fr)_96px_130px_36px]">
-              {v ? <PlateBadge plate={v.plate} /> : <span />}
+              {v ? <Link href={`/arac-kayitlari-onizleme?arac=${v.id}`} title={`${v.plate} aracının bütün kayıtları`} className="w-fit rounded-[4px] ring-offset-2 ring-offset-card transition-shadow hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"><PlateBadge plate={v.plate} /></Link> : <span />}
               <VehicleCell vehicle={v} firm={firmOf(v)} />
               <div className="min-w-0"><p className="truncate text-[13px] font-medium" title={entryTitle(e)}>{entryTitle(e)}</p>{entryDetail(e) && <p className="truncate text-xs text-muted-foreground">{entryDetail(e)}</p>}</div>
               <span className="text-xs tabular-nums">{dateLabel(e.values.due)}</span>

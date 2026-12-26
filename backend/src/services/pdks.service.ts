@@ -6,6 +6,7 @@ import { prisma } from "../config/env.js";
 import { activeAreas } from "./pdks-locations.service.js";
 import { LEAVE_HOLIDAYS } from "../constants/leave-holidays.js";
 import type { Prisma } from "../generated/prisma/client.js";
+import type { SpecialDayRule } from "../utils/shift-history.js";
 
 type PdksEvent = {
   id: number;
@@ -24,6 +25,9 @@ type PdksSession = {
   events: PdksEvent[];
 };
 
+/** Gün içindeki dakika aralıkları [başlangıç, bitiş) */
+export type BreakRanges = ReadonlyArray<readonly [number, number]>;
+
 export const SCHEDULED_BREAKS = [
   [10 * 60, 10 * 60 + 5],
   [11 * 60, 11 * 60 + 5],
@@ -31,7 +35,7 @@ export const SCHEDULED_BREAKS = [
   [14 * 60 + 30, 14 * 60 + 35],
   [16 * 60, 16 * 60 + 5],
   [17 * 60 + 30, 17 * 60 + 35],
-] as const;
+] as const satisfies BreakRanges;
 export const DAILY_TARGET_MINUTES = 9 * 60 + 45 -
   SCHEDULED_BREAKS.reduce((total, [start, end]) => total + end - start, 0);
 
@@ -77,6 +81,8 @@ export type PdksShiftSource = {
   shiftStartTime: string | null;
   shiftEndTime: string | null;
   shiftDailyMinutes: number | null;
+  /** ÇSYS > Özel Çalışma Günleri: o güne özel saat ve mola (varsa mesainin yerine geçer) */
+  special?: SpecialDayRule | null;
 } | null | undefined;
 
 export type PdksShift = {
@@ -88,6 +94,10 @@ export type PdksShift = {
   windowStart: number;
   windowEnd: number;
   dailyTargetMinutes: number;
+  /** O gün otomatik düşülen planlı molalar */
+  breaks: BreakRanges;
+  /** Özel çalışma günü: o gün tatil olsa da iş günü sayılır */
+  special: { id: number; note: string | null } | null;
 };
 
 function parseShiftTime(value: string | null | undefined): number | null {
@@ -96,8 +106,8 @@ function parseShiftTime(value: string | null | undefined): number | null {
   return hour * 60 + minute;
 }
 
-function scheduledBreakMinutesBetween(from: number, to: number) {
-  return SCHEDULED_BREAKS.reduce(
+function scheduledBreakMinutesBetween(from: number, to: number, breaks: BreakRanges = SCHEDULED_BREAKS) {
+  return breaks.reduce(
     (total, [start, end]) => total + Math.max(0, Math.min(to, end) - Math.max(from, start)),
     0,
   );
@@ -106,7 +116,37 @@ function scheduledBreakMinutesBetween(from: number, to: number) {
 const formatShiftTime = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
+/** Özel çalışma gününün molaları */
+export function specialDayBreaks(special: Pick<SpecialDayRule, "breakMode" | "breakStart" | "breakEnd">): BreakRanges {
+  if (special.breakMode === "NORMAL") return SCHEDULED_BREAKS;
+  if (special.breakMode === "CUSTOM") {
+    const from = parseShiftTime(special.breakStart);
+    const to = parseShiftTime(special.breakEnd);
+    return from !== null && to !== null && from < to ? [[from, to]] : [];
+  }
+  return [];
+}
+
 export function resolveShift(source: PdksShiftSource): PdksShift {
+  const special = source?.special;
+  const specialStart = parseShiftTime(special?.startTime);
+  const specialEnd = parseShiftTime(special?.endTime);
+  if (special && specialStart !== null && specialEnd !== null && specialEnd > specialStart) {
+    // O güne özel çalışma: saat, mola ve hedef bu kayıttan
+    const breaks = specialDayBreaks(special);
+    return {
+      name: special.note?.trim() || "Özel çalışma günü",
+      startTime: formatShiftTime(specialStart),
+      endTime: formatShiftTime(specialEnd),
+      startMinutes: specialStart,
+      windowStart: specialStart,
+      windowEnd: specialEnd,
+      dailyTargetMinutes: specialEnd - specialStart - scheduledBreakMinutesBetween(specialStart, specialEnd, breaks),
+      breaks,
+      special: { id: special.id, note: special.note },
+    };
+  }
+
   const ownStart = parseShiftTime(source?.shiftStartTime);
   let ownEnd = parseShiftTime(source?.shiftEndTime);
   if (ownStart !== null && ownEnd !== null && ownEnd <= ownStart) ownEnd = null;
@@ -137,6 +177,8 @@ export function resolveShift(source: PdksShiftSource): PdksShift {
     windowStart,
     windowEnd: Math.min(windowEnd, 24 * 60),
     dailyTargetMinutes,
+    breaks: SCHEDULED_BREAKS,
+    special: null,
   };
 }
 
@@ -187,7 +229,7 @@ export function leaveAdjustedTargetMinutes(shift: PdksShift, leaves: LeaveSlot[]
   let leaveMinutes = 0;
   for (let minute = shift.windowStart; minute < shift.windowEnd; minute++) {
     const covered = ranges.some(([from, to]) => minute >= from && minute < to);
-    const isBreak = SCHEDULED_BREAKS.some(([from, to]) => minute >= from && minute < to);
+    const isBreak = shift.breaks.some(([from, to]) => minute >= from && minute < to);
     if (covered && !isBreak) leaveMinutes++;
   }
   return Math.max(0, shift.dailyTargetMinutes - leaveMinutes);
@@ -203,18 +245,19 @@ export function lateMinutesFor(
   firstClockIn: Date | null | undefined,
   leaves: LeaveSlot[],
 ): number {
-  if (!firstClockIn || shift.startMinutes === null || !isLateCheckDay(date)) return 0;
+  // Özel çalışma gününde (ör. cumartesi mesaisi) geç kalma o günün saatine göre aranır
+  if (!firstClockIn || shift.startMinutes === null || !(shift.special || isLateCheckDay(date))) return 0;
   if (leaveCoversMinute(leaves, shift.startMinutes)) return 0;
   const minutes = Math.floor((firstClockIn.getTime() - countingStartOn(date, shift).getTime()) / 60_000);
   return minutes > LATE_TOLERANCE_MINUTES ? minutes : 0;
 }
 
-function scheduledBreakMilliseconds(start: number, end: number): number {
+function scheduledBreakMilliseconds(start: number, end: number, breaks: BreakRanges = SCHEDULED_BREAKS): number {
   const elapsedScheduledBreak = (timestamp: number) => {
     const local = timestamp + ISTANBUL_OFFSET_MS;
     const day = Math.floor(local / DAY_MS);
     const time = local - day * DAY_MS;
-    return SCHEDULED_BREAKS.reduce((total, [start, end]) => {
+    return breaks.reduce((total, [start, end]) => {
       const startMs = start * 60_000;
       const endMs = end * 60_000;
       return total + day * (endMs - startMs) +
@@ -238,6 +281,8 @@ export function calculateSession(
   now: Date,
   rangeStart?: Date,
   rangeEnd?: Date,
+  /** O günün planlı molaları (özel çalışma gününde farklı olabilir) */
+  breaks: BreakRanges = SCHEDULED_BREAKS,
 ) {
   const start = Math.max(session.startedAt.getTime(), rangeStart?.getTime() ?? -Infinity);
   const end = Math.min(
@@ -249,7 +294,7 @@ export function calculateSession(
   // Uzaktan mesaide planlı molalar otomatik düşülmez; sadece elle başlatılan mola sayılır
   const scheduled = session.isRemote
     ? () => 0
-    : scheduledBreakMilliseconds;
+    : (from: number, to: number) => scheduledBreakMilliseconds(from, to, breaks);
 
   let breakMilliseconds = scheduled(start, end);
   let breakStart: Date | null = null;
@@ -340,7 +385,7 @@ export class PdksService {
       },
       include: { events: true },
     });
-    return sessions.reduce((total, session) => total + calculateSession(session, now, start, end).netSeconds, 0);
+    return sessions.reduce((total, session) => total + calculateSession(session, now, start, end, shift.breaks).netSeconds, 0);
   }
 
   private assertClockInAllowed(now: Date) {
@@ -852,6 +897,7 @@ if (action === "CLOCK_OUT" && !active) {
         calculationEnd,
         countingStartsAt,
         end,
+        shift.breaks,
       );
 
       grossSeconds += result.grossSeconds;
@@ -919,6 +965,10 @@ if (action === "CLOCK_OUT" && !active) {
       presence: activeSession?.isRemote ? getPresence(activeSession, now) : null,
       dailyTargetMinutes,
       shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
+      /** Özel çalışma günü (ör. cumartesi mesaisi): o gün iş günü sayılır */
+      specialDay: shift.special
+        ? { id: shift.special.id, note: shift.special.note, startTime: shift.startTime, endTime: shift.endTime, targetMinutes: shift.dailyTargetMinutes }
+        : null,
       countingStartsAt,
       firstClockIn: sessions[0]?.startedAt ?? null,
       // O günün kayıtlarına göre: o gün açık kalan mesai varsa çıkış yok
@@ -959,17 +1009,14 @@ if (action === "CLOCK_OUT" && !active) {
     const now = new Date();
 
     return {
-      items: sessions.map((session) => ({
-        ...session,
-        ...calculateSession(
-          session,
-          now,
-          countingStartOn(
-            getIstanbulDate(session.startedAt),
-            resolveShift(shiftOn(userId, getIstanbulDate(session.startedAt))),
-          ),
-        ),
-      })),
+      items: sessions.map((session) => {
+        const date = getIstanbulDate(session.startedAt);
+        const shift = resolveShift(shiftOn(userId, date));
+        return {
+          ...session,
+          ...calculateSession(session, now, countingStartOn(date, shift), undefined, shift.breaks),
+        };
+      }),
       total,
       page: safePage,
       limit: safeLimit,
@@ -1000,6 +1047,8 @@ if (action === "CLOCK_OUT" && !active) {
 
     // Gelecek iş günlerinin hedefi için kişinin bugünkü (güncel) mesaisi
     const shift = resolveShift(await this.repository.findShift(userId, getIstanbulDate(new Date())));
+    // Özel çalışma günleri (ör. cumartesi mesaisi) gelecek günlerde de iş günü sayılır
+    const shiftOn = await this.repository.findShiftBook([userId]);
 
     const [year, monthNumber] = month.split("-").map(Number);
     const dayCount = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
@@ -1029,6 +1078,12 @@ if (action === "CLOCK_OUT" && !active) {
         date,
         weekday: new Date(`${date}T12:00:00Z`).getUTCDay(),
         holiday: LEAVE_HOLIDAYS.get(date) ?? null,
+        special: (() => {
+          const dayShift = resolveShift(shiftOn(userId, date));
+          return dayShift.special
+            ? { startTime: dayShift.startTime, endTime: dayShift.endTime, targetMinutes: dayShift.dailyTargetMinutes, note: dayShift.special.note }
+            : null;
+        })(),
         report: reports[index],
       })),
     };
@@ -1094,6 +1149,8 @@ if (action === "CLOCK_OUT" && !active) {
         lateMinutes: number;
         remote: boolean;
         leave: string | null;
+        /** Özel çalışma günü: o günün saati (ör. "09:00–14:00") */
+        special: string | null;
       }> = {};
 
       for (const date of pastDates) {
@@ -1107,12 +1164,13 @@ if (action === "CLOCK_OUT" && !active) {
 
         let netSeconds = 0;
         for (const session of daySessions) {
-          netSeconds += calculateSession(session, calculationEnd, countingStartOn(date, shift), end).netSeconds;
+          netSeconds += calculateSession(session, calculationEnd, countingStartOn(date, shift), end, shift.breaks).netSeconds;
         }
 
         const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
         const holiday = LEAVE_HOLIDAYS.get(date);
-        const offDay = weekday === 0 || weekday === 6 || Boolean(holiday && !holiday.half);
+        // Özel çalışma günü (ör. cumartesi mesaisi) tatil olsa da o kişi için iş günüdür
+        const offDay = !shift.special && (weekday === 0 || weekday === 6 || Boolean(holiday && !holiday.half));
         const fullLeave = dayLeaves.some((leave) => leave.period === "FULL_DAY");
         const worked = daySessions.length > 0;
         const active = daySessions.some((session) => session.status === "ACTIVE" && session.endedAt === null);
@@ -1139,6 +1197,7 @@ if (action === "CLOCK_OUT" && !active) {
           lateMinutes: lateMinutesFor(date, shift, daySessions[0]?.startedAt, dayLeaves),
           remote: daySessions.some((session) => session.isRemote),
           leave: leaveText || null,
+          special: shift.special ? `${shift.startTime}–${shift.endTime}` : null,
         };
       }
 
@@ -1243,6 +1302,7 @@ if (action === "CLOCK_OUT" && !active) {
           calculationEnd,
           countingStartsAt,
           end,
+          shift.breaks,
         );
 
         grossSeconds += result.grossSeconds;

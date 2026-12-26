@@ -178,6 +178,12 @@ export function PayrollHubScreen() {
       href: "/bordrolama/rapor-sorgulama",
       status: c ? (c.pendingReports > 0 ? `${c.pendingReports} rapor onay bekliyor` : "Bekleyen rapor yok") : undefined,
     },
+    {
+      title: "Ücret Kartları",
+      kind: "ucret",
+      href: "/bordrolama/ucret-kartlari",
+      status: c ? `${c.wageCards} ücret kartı` : undefined,
+    },
     { title: "Personel Parametreleri", kind: "parametre", href: "/bordrolama/parametreler", status: "Yasal rakam ve oranlar" },
   ];
 
@@ -239,16 +245,13 @@ export function PayrollHubScreen() {
 
           <section className="rounded-2xl border border-border bg-card p-4">
             <h2 className="mb-3 text-sm font-semibold">Bordrolama İşlemleri</h2>
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
               {tiles.map((tile) => (
                 <li key={tile.title}>
                   <TileLink tile={tile} />
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs text-muted-foreground">
-              Bordroya esas ücretler <Link href="/bordrolama/ucret-kartlari" className="underline">Ücret Kartları</Link>&apos;ndan girilir.
-            </p>
           </section>
 
           <PayrollActionBar>

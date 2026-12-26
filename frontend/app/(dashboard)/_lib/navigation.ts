@@ -1,7 +1,9 @@
 import {
+  BriefcaseBusiness,
   MapPin,
   SlidersHorizontal,
   CalendarCheck,
+  CalendarPlus,
   CalendarClock,
   CalendarDays,
   Car,
@@ -103,34 +105,52 @@ export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
  * Menüdeki açılır/kapanır başlıklı gruplar. Bir gruba madde eklemek için
  * maddeye `group: "..."` yaz; aynı gruptaki maddeler listede art arda durmalı.
  * Gruplar ilk açılışta kapalı gelir (içindeki bir sayfadaysan açık gelir).
+ * `tabs: true`: grup menüde tek satırdır; sayfaları sayfanın üstünde sekme olur
+ * (_components/section-tabs.tsx). Adresler ve izinler ayrı kalır.
+ * `tabs: "own"`: menüde yine tek satır, ama sekmeleri sayfaların kendisi çizer
+ * (Bordro: screens/payroll/payroll-shared.tsx → PayrollTabs).
  */
 export const NAVIGATION_GROUPS = {
-  people: { title: "Kişiler", icon: Users },
+  // Başlığı menüde görünmez (untitledGroups); sayfaları doğrudan İK'nın altında durur.
+  people: { title: "Kişiler", icon: Users, parent: "hr" },
   assets: { title: "Demirbaş Yönetimi", icon: Package },
   vehicles: { title: "Araç Yönetimi", icon: CarFront },
   reports: { title: "Günlük Raporlar", icon: FileText },
-  leaves: { title: "İzinler", icon: CalendarCheck },
-  checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
-  visits: { title: "Satış", icon: Handshake },
-  isg: { title: "Akkaş İSG", icon: HardHat },
+  leaves: { title: "İzinler", icon: CalendarCheck, parent: "hr", tabs: true },
+  checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck, parent: "akkas" },
+  visits: { title: "Satış", icon: Handshake, parent: "akkas" },
+  isg: { title: "Akkaş İSG", icon: HardHat, parent: "akkas" },
+  // Tek sayfa: başlığı görünmez (untitledGroups), doğrudan Akkaş Özel'in altında durur
+  kvk: { title: "KVK", icon: ShieldCheck, parent: "akkas" },
   pdks: { title: "ÇSYS", icon: Timer },
-  signatures: { title: "Mail İmzası", icon: Signature },
+  signatures: { title: "Mail İmzası", icon: Signature, parent: "hr", tabs: true },
   visitors: { title: "Ziyaretçi Takip", icon: DoorOpen, parent: "reception" },
   calls: { title: "İletişim Merkezi", icon: PhoneIncoming, parent: "reception" },
   shipments: { title: "Kargo ve Evrak Takip", icon: PackageOpen, parent: "reception" },
-  collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
-  payroll: { title: "Bordro", icon: Calculator },
+  collections: { title: "Tahsilat Yönetimi", icon: HandCoins, parent: "akkas" },
+  payroll: { title: "Bordro", icon: Calculator, parent: "hr", tabs: "own" },
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
-  performance: { title: "KPI ve Performans", icon: Gauge },
+  performance: { title: "KPI ve Performans", icon: Gauge, parent: "hr" },
   projects: { title: "Proje Yönetimi", icon: FolderKanban },
   workTasks: { title: "Görev Yönetimi", icon: ClipboardPen },
 } as const satisfies Record<
   string,
-  { title: string; icon: LucideIcon; parent?: NavigationParent }
+  { title: string; icon: LucideIcon; parent?: NavigationParent; tabs?: true | "own" }
 >;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
+
+/**
+ * Bir grubun içinden yalnızca bazı sayfaları tek satırda toplar: maddelere
+ * `tabSet: "..."` yaz; menüde tek satır, sayfanın üstünde sekme olurlar
+ * (_components/section-tabs.tsx). Aynı kümenin maddeleri art arda durmalı.
+ */
+export const NAVIGATION_TAB_SETS = {
+  vehicleRecords: { title: "Araç Kayıtları", icon: CalendarClock },
+} as const satisfies Record<string, { title: string; icon: LucideIcon }>;
+
+export type NavigationTabSet = keyof typeof NAVIGATION_TAB_SETS;
 
 /**
  * Birden fazla grubu kapsayan üst başlıklar. Bir grubu üst başlığın altına
@@ -138,6 +158,8 @@ export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
  * menüde art arda durmalı.
  */
 export const NAVIGATION_PARENTS = {
+  hr: { title: "İK - İnsan ve Kültür", icon: Users },
+  akkas: { title: "Akkaş Özel", icon: BriefcaseBusiness },
   reception: { title: "Resepsiyon Hizmetleri", icon: ConciergeBell },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
@@ -165,6 +187,78 @@ export const navigationItems = [
     permissionGroup: "Kokpit İletişim Sistemi (KİS)",
     newUntil: "2027-02-28",
   },
+
+  /* ---------- ÇSYS ---------- */
+  {
+    label: "Mesai Takibim",
+    href: "/csys/mesai-takibim",
+    icon: Timer,
+    permission: "pdks:manage",
+    permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    personal: true,
+    group: "pdks",
+  },
+  {
+    // Ekip yöneticisine otomatik açılır ve yalnız kendi ekibini görür;
+    // herkesi görmek için "pdks:view-all" gerekir (Admin'de açık).
+    // Giriş-çıkış hareketleri (eski Aktivite Takibi) bu tablonun son sütununda.
+    label: "Tüm Personel Takibi",
+    href: "/csys/personel-takibi",
+    icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    // Rapor Takvimi gibi: kişi × gün; günlük hedef tamamlandı / tamamlanmadı.
+    // Tüm Personel Takibi ile aynı kapsam (yönetici kendi ekibini görür).
+    label: "Mesai Takvimi",
+    href: "/csys/mesai-takvimi",
+    icon: CalendarCheck,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    // Haftada 3'ten fazla geç kalan personel uyarıları. Kimin göreceği ve
+    // uyarıyı kimin alacağı Yetkilendirme ekranından seçilir (rol ya da kişiye özel).
+    label: "Geç Kalma Uyarıları",
+    href: "/csys/gec-kalma-uyarilari",
+    icon: AlarmClock,
+    permission: "pdks:late-alerts",
+    permissionLabel: "Geç kalma uyarılarını görüntüle ve uyarı al",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    // Ayda 1-2 cumartesi gibi özel çalışma günleri: tüm şirket ya da seçilen
+    // ekipler için o günün saati ve molası. Ekiplere uygulama bildirimi gider.
+    label: "Özel Çalışma Günleri",
+    href: "/csys/ozel-calisma-gunleri",
+    icon: CalendarPlus,
+    permission: "pdks:special-days",
+    permissionLabel: "Özel çalışma günlerini (cumartesi mesaisi) yönet",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    label: "Uzaktan Çalışma Takibi",
+    href: "/csys/mesai-takip-raporu",
+    icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+
+  /* ==========================================================
+     İK - İnsan ve Kültür (üst başlık: NAVIGATION_PARENTS.hr)
+     Kişiler, Mail İmzası, İzinler, KPI ve Performans, Bordro
+     Bu beş grup art arda durmalı; araya başka grup girerse üst başlık bölünür.
+     ========================================================== */
 
   /* ---------- Kişiler ---------- */
   {
@@ -244,242 +338,6 @@ export const navigationItems = [
     group: "leaves",
   },
 
-  /* ---------- Demirbaş Yönetimi ---------- */
-  {
-    label: "İş Envanterim",
-    href: "/demirbas/zimmetlerim",
-    icon: Package,
-    permission: "my-assets:view",
-    permissionLabel: "Kendi zimmetlerini görüntüle",
-    permissionGroup: "Demirbaş Yönetimi",
-    personal: true,
-    group: "assets",
-  },
-  {
-    label: "Zimmet",
-    href: "/demirbas/zimmet",
-    icon: Laptop,
-    permission: "assets:view",
-    permissionLabel: "Zimmet bilgilerini görüntüle",
-    permissionGroup: "Demirbaş Yönetimi",
-    group: "assets",
-  },
-
-  /* ---------- Araç Yönetimi ---------- */
-  {
-    label: "Araçlar",
-    href: "/araclar",
-    icon: Car,
-    permission: "vehicles:manage",
-    permissionLabel: "Araçları yönet",
-    permissionGroup: "Araç Yönetimi",
-    group: "vehicles",
-  },
-  {
-    label: "Yaklaşanlar",
-    href: "/arac-yaklasanlar",
-    icon: CalendarClock,
-    permission: "vehicle-records:view",
-    permissionLabel: "Araç kayıtlarını görüntüle",
-    permissionGroup: "Araç Yönetimi",
-    group: "vehicles",
-  },
-  {
-    label: "Periyodikler",
-    href: "/arac-kayitlari-onizleme",
-    icon: Car,
-    permission: "vehicle-records:view",
-    permissionLabel: "Araç kayıtlarını görüntüle",
-    permissionGroup: "Araç Yönetimi",
-    group: "vehicles",
-  },
-  {
-    label: "Araç Atama",
-    href: "/atamalar",
-    icon: CalendarClock,
-    permission: "assignments:manage",
-    permissionLabel: "Araç atamalarını yönet",
-    permissionGroup: "Araç Yönetimi",
-    group: "vehicles",
-  },
-  {
-    // Çalışanların araç talepleri düşer; buradan araç atanır ya da reddedilir.
-    // Atama yapabilmek için "assignments:manage" izni de gerekir.
-    label: "Gelen Araç Talepleri",
-    href: "/arac-talepleri",
-    icon: Inbox,
-    permission: "vehicle-requests:manage",
-    permissionLabel: "Gelen araç taleplerini gör, ata ya da reddet",
-    permissionGroup: "Araç Yönetimi",
-    group: "vehicles",
-  },
-  {
-    // Kendi izni var: Yetkilendirme'den açılır. Gelen talepleri yönetmek
-    // ayrı izin: "vehicle-requests:manage"
-    label: "Araç Taleplerim",
-    href: "/arac-taleplerim",
-    icon: CarFront,
-    permission: "my-vehicle-requests:view",
-    permissionLabel: "Araç talep et (Araç Taleplerim)",
-    permissionGroup: "Araç Yönetimi",
-    personal: true,
-    group: "vehicles",
-  },
-  {
-    label: "Günlük görünüm",
-    href: "/admin",
-    icon: CalendarDays,
-    permission: "daily-overview:view",
-    permissionLabel: "Günün araç görünümü",
-    permissionGroup: "Araç Yönetimi",
-    group: "vehicles",
-  },
-  {
-    // Günlük ve haftalık rapor tek ekranda; eski adresler buraya yönlenir
-    label: "Araç raporu",
-    href: "/car-reports",
-    icon: ClipboardList,
-    permission: "reports:view",
-    permissionLabel: "Araç raporlarını görüntüle",
-    permissionGroup: "Araç Yönetimi",
-    group: "vehicles",
-  },
-  {
-    // Eski adı "Günlük kayıtlarım"; adres aynı kaldı (/panel)
-    label: "Günlük Araç Planı",
-    href: "/panel",
-    icon: NotebookPen,
-    permission: "my-entries:manage",
-    permissionLabel: "Kendi günlük kayıtlarını gir",
-    permissionGroup: "Araç Yönetimi",
-    personal: true,
-    group: "vehicles",
-  },
-
-  /* ---------- ÇSYS ---------- */
-  {
-    label: "Mesai Takibim",
-    href: "/csys/mesai-takibim",
-    icon: Timer,
-    permission: "pdks:manage",
-    permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    personal: true,
-    group: "pdks",
-  },
-  {
-    // Ekip yöneticisine otomatik açılır ve yalnız kendi ekibini görür;
-    // herkesi görmek için "pdks:view-all" gerekir (Admin'de açık).
-    label: "Tüm Personel Takibi",
-    href: "/csys/personel-takibi",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
-    // Rapor Takvimi gibi: kişi × gün; günlük hedef tamamlandı / tamamlanmadı.
-    // Tüm Personel Takibi ile aynı kapsam (yönetici kendi ekibini görür).
-    label: "Mesai Takvimi",
-    href: "/csys/mesai-takvimi",
-    icon: CalendarCheck,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
-    label: "Aktivite Takibi",
-    href: "/csys/aktivite-takibi",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
-    // Haftada 3'ten fazla geç kalan personel uyarıları. Kimin göreceği ve
-    // uyarıyı kimin alacağı Yetkilendirme ekranından seçilir (rol ya da kişiye özel).
-    label: "Geç Kalma Uyarıları",
-    href: "/csys/gec-kalma-uyarilari",
-    icon: AlarmClock,
-    permission: "pdks:late-alerts",
-    permissionLabel: "Geç kalma uyarılarını görüntüle ve uyarı al",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
-    label: "Uzaktan Çalışma Takibi",
-    href: "/csys/mesai-takip-raporu",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-
-  /* ---------- Proje Yönetimi ---------- */
-  {
-    // Üyesi olduğu projeleri görür. Proje açmak ("projects:create") ve bütün
-    // projeleri yönetmek ("projects:admin") ayrı izin: permission-catalog.ts
-    label: "Projeler",
-    href: "/projeler",
-    icon: FolderKanban,
-    permission: "projects:view",
-    permissionLabel: "Proje Yönetimi (üyesi olduğu projeler)",
-    permissionGroup: "Proje Yönetimi",
-    group: "projects",
-  },
-  {
-    // Bütün projelerde kişiye atanmış iş paketleri; Projeler ile aynı izin.
-    // Adres eski adından ("Görevlerim") kaldı.
-    label: "İş Paketlerim",
-    href: "/gorevlerim",
-    icon: ListTodo,
-    permission: "projects:view",
-    permissionLabel: "Proje Yönetimi (üyesi olduğu projeler)",
-    permissionGroup: "Proje Yönetimi",
-    group: "projects",
-  },
-  {
-    // Bütün projelerde kişilerin görev durumu ve görev takvimi. İzni olan
-    // bütün projeleri salt okunur görür (görevlere girebilmesi için ayrıca
-    // "Proje Yönetimi" izni de gerekir).
-    label: "Proje Raporu",
-    href: "/proje-raporu",
-    icon: ChartGantt,
-    permission: "projects:report",
-    permissionLabel: "Proje raporu (bütün projeler, salt okunur)",
-    permissionGroup: "Proje Yönetimi",
-    group: "projects",
-  },
-
-  /* ---------- Görev Yönetimi ---------- */
-  {
-    // Kendisine atanan görevler. Yalnızca Yetkilendirme'den verilir. Bu izni
-    // olan ekip yöneticisi buradan kendi ekibinin üyelerine görev atar.
-    // Herkese atamak: "tasks:manage-all" (permission-catalog.ts)
-    label: "Görevlerim",
-    href: "/gorev-yonetimi/gorevlerim",
-    icon: ListTodo,
-    permission: "tasks:view",
-    permissionLabel: "Görevlerim (kendisine atanan görevler)",
-    permissionGroup: "Görev Yönetimi",
-    group: "workTasks",
-  },
-  {
-    // Kimin üstünde ne iş var. Yalnızca Yetkilendirme'den verilir. Ekip
-    // yöneticisi yalnız kendi ekiplerini görür; bütün ekipler için "tasks:manage-all" gerekir.
-    label: "Görev Raporları",
-    href: "/gorev-yonetimi/gorev-raporlari",
-    icon: ChartColumnBig,
-    permission: "task-reports:view",
-    permissionLabel: "Görev Raporları: kendi işleri",
-    permissionGroup: "Görev Yönetimi",
-    group: "workTasks",
-  },
-
   /* ---------- Performans ---------- */
   {
     // Yetkilendirme'den verilir (otomatik açık değil). İzni olan kişi KPI
@@ -504,184 +362,6 @@ export const navigationItems = [
     permissionLabel: "Performans Yönetimi ekranını görüntüle (yönetici / İK)",
     permissionGroup: "KPI ve Performans",
     group: "performance",
-  },
-
-  /* ---------- Günlük Raporlar ---------- */
-  {
-    label: "Günlük Raporum",
-    href: "/my-report",
-    icon: FileText,
-    permission: "my-report:write",
-    permissionLabel: "Günlük rapor yaz",
-    permissionGroup: "Günlük raporlar",
-    personal: true,
-    group: "reports",
-  },
-  {
-    label: "Günlük Çalışma Raporları",
-    href: "/reports",
-    icon: Inbox,
-    permission: "work-reports:view",
-    permissionLabel: "Çalışanların raporlarını oku",
-    permissionGroup: "Günlük raporlar",
-    group: "reports",
-  },
-  {
-    // Kişiler × günler: kim hangi gün rapor gönderdi. Ayrı yetki; Admin'de
-    // açık, başkasına Yetkilendirme'den verilir. Yönetici kendi ekiplerini
-    // görür; herkesi görmek için ayrıca "report-calendar:view-all" gerekir.
-    // Rapor içeriği yine yalnız alıcıya / Admin'e açılır.
-    label: "Rapor Takvimi",
-    href: "/rapor-takvimi",
-    icon: CalendarDays,
-    permission: "report-calendar:view",
-    permissionLabel: "Rapor takvimini görüntüle (ekibinin hangi gün rapor gönderdiği)",
-    permissionGroup: "Günlük raporlar",
-    group: "reports",
-  },
-
-  /* ---------- Müşteri Ziyaretleri ---------- */
-  {
-    label: "Müşteri Görüşme Kaydı",
-    href: "/satis-ziyaretlerim",
-    icon: Handshake,
-    permission: "sales-visits:write",
-    permissionLabel: "Kendi ziyaretlerini gir",
-    permissionGroup: "Müşteri ziyaretleri",
-    personal: true,
-    group: "visits",
-  },
-  {
-    // Teklif hazırlama; tüm teklifleri görmek ve teklif alanlarını yönetmek
-    // ayrı izinler (permission-catalog.ts). Adres ziyaretlerden bağımsız:
-    // menüde yeri değişse de adres ve izin aynı kalır.
-    label: "Teklifler",
-    href: "/teklifler",
-    icon: FileSignature,
-    permission: "offers:create",
-    permissionLabel: "Teklif hazırla ve gönder",
-    permissionGroup: "Müşteri ziyaretleri",
-    group: "visits",
-  },
-  {
-    label: "Müşteri Ziyaret Raporları",
-    href: "/satis-ziyaretleri",
-    icon: Handshake,
-    permission: "sales-visits:view-all",
-    permissionLabel: "Tüm ziyaret raporlarını görüntüle",
-    permissionGroup: "Müşteri ziyaretleri",
-    group: "visits",
-  },
-  /* ---------- İSG: uzmanın firmaları ve aylık ziyaret takvimi ---------- */
-  {
-    // Yönetici: uzmanların gönderdiği aylık planlar tek tabloda. Bu izin aynı
-    // zamanda Firmalar ve Takvim sayfalarında uzman seçmeyi, başka uzmanın
-    // kayıtlarını düzenlemeyi ve firmayı başka uzmana aktarmayı açar.
-    label: "Plan Takibi",
-    href: "/isg/plan-takibi",
-    icon: ClipboardList,
-    permission: "isg:view-all",
-    permissionLabel: "Bütün uzmanların planlarını ve takvimini yönet",
-    permissionGroup: "İSG",
-    group: "isg",
-    newUntil: "2027-03-31",
-  },
-  {
-    // Uzman kendi firmalarını ekler. Bütün uzmanları görmek ve firmayı başka
-    // uzmana aktarmak için "isg:view-all" gerekir (permission-catalog.ts).
-    label: "Firmalar",
-    href: "/isg/firmalar",
-    icon: Building2,
-    permission: "isg-firms:manage",
-    permissionLabel: "Kendi İSG firmalarını yönet",
-    permissionGroup: "İSG",
-    group: "isg",
-    newUntil: "2027-03-31",
-  },
-  {
-    // Firmalar sağda sabit durur, sürüklenip takvimde bir güne bırakılır.
-    label: "Ziyaret Takvimi",
-    href: "/isg/ziyaret-takvimi",
-    icon: CalendarDays,
-    permission: "isg-calendar:manage",
-    permissionLabel: "Kendi İSG ziyaret takvimini kullan",
-    permissionGroup: "İSG",
-    group: "isg",
-    newUntil: "2027-03-31",
-  },
-
-  /* ---------- İSG Takip ---------- */
-  {
-    // Personel eğitimleri ve sertifikaları, makineler, bakım ve kalibrasyon.
-    // Kayıt girmek için "isg-tracking:manage" gerekir (permission-catalog.ts).
-    label: "İSG Takip",
-    href: "/isg-takip",
-    icon: ShieldPlus,
-    permission: "isg-tracking:view",
-    permissionLabel: "İSG Takip sayfasını görüntüle",
-    permissionGroup: "İSG Takip",
-    newUntil: "2027-03-31",
-  },
-
-  /* ---------- KVK Yönetim ---------- */
-  {
-    // KVK firmaları, uzmanları ve sözleşme takibi. KVK uzmanları görmez,
-    // yalnız izin verilen yöneticiler kullanır; tek izin sayfanın tamamını açar.
-    label: "KVK Yönetim",
-    href: "/kvk",
-    icon: ShieldCheck,
-    permission: "kvk:manage",
-    permissionLabel: "KVK Yönetim Paneli'ni kullan",
-    permissionGroup: "KVK",
-    newUntil: "2027-03-31",
-  },
-
-  /* ---------- Hukuk Takip ---------- */
-  {
-    // Grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri. Bu izin yalnızca
-    // kişinin avukatı olduğu dosyaları gösterir; hepsi için "legal:view-all",
-    // kayıt girmek için "legal:manage" (permission-catalog.ts).
-    label: "Hukuk Takip",
-    href: "/hukuk",
-    icon: Scale,
-    permission: "legal:view",
-    permissionLabel: "Hukuk Takip: kendi davalarını görüntüle",
-    permissionGroup: "Hukuk Takip",
-    newUntil: "2027-03-31",
-  },
-
-  /* ---------- Teşvik Check-Up ---------- */
-  {
-    label: "Check-Up Formu",
-    href: "/checkup",
-    icon: ClipboardCheck,
-    permission: "checkup:manage",
-    permissionLabel: "Check-Up formlarını doldur",
-    permissionGroup: "Teşvik Check-Up",
-    group: "checkup",
-  },
-  {
-    // Ayrı adres: "/checkup/..." altına konursa Check-Up izniyle açılırdı.
-    label: "Check-Up Raporu",
-    href: "/checkup-raporu",
-    icon: FileSpreadsheet,
-    permission: "checkup:report",
-    permissionLabel: "Check-Up raporlarını görüntüle",
-    permissionGroup: "Teşvik Check-Up",
-    group: "checkup",
-  },
-  {  
-    // Müşterinin önünde doldurulan form: liste ve "Yeni firma" adımı yok,
-    // doğrudan boş Check-Up formu açılır. Firma adı elle yazılır, kayıtlı
-    // firmalar önerilmez. Check-Up Formu ile aynı izin ("checkup:manage");
-    // ayrı yetki gerekmez. Sayfa: app/musteri-arayuzu/staff-page.tsx
-    label: "Özel Müşteri Arayüzü",
-    href: "/musteri-arayuzu",
-    icon: UserRound,
-    permission: "checkup:manage",
-    permissionLabel: "Check-Up formlarını doldur",
-    permissionGroup: "Teşvik Check-Up",
-    group: "checkup",
   },
 
   /* ---------- Bordro ---------- */
@@ -793,6 +473,322 @@ export const navigationItems = [
     group: "payroll",
   },
 
+  /* ---------- Araç Yönetimi ---------- */
+  {
+    label: "Araçlar",
+    href: "/araclar",
+    icon: Car,
+    permission: "vehicles:manage",
+    permissionLabel: "Araçları yönet",
+    permissionGroup: "Araç Yönetimi",
+    group: "vehicles",
+  },
+  {
+    // Bütün araçların geciken ve yaklaşan kayıtları. Periyodikler ile aynı ekran
+    // ve aynı izin; menüde "Araç Kayıtları" adıyla tek satırdır.
+    label: "Yaklaşanlar",
+    href: "/arac-yaklasanlar",
+    icon: CalendarClock,
+    permission: "vehicle-records:view",
+    permissionLabel: "Araç kayıtlarını görüntüle",
+    permissionGroup: "Araç Yönetimi",
+    group: "vehicles",
+    tabSet: "vehicleRecords",
+  },
+  {
+    // Seçili aracın bütün kayıtları; ?arac=ID ile o araç açılır
+    label: "Periyodikler",
+    href: "/arac-kayitlari-onizleme",
+    icon: Car,
+    permission: "vehicle-records:view",
+    permissionLabel: "Araç kayıtlarını görüntüle",
+    permissionGroup: "Araç Yönetimi",
+    group: "vehicles",
+    tabSet: "vehicleRecords",
+  },
+  {
+    label: "Araç Atama",
+    href: "/atamalar",
+    icon: CalendarClock,
+    permission: "assignments:manage",
+    permissionLabel: "Araç atamalarını yönet",
+    permissionGroup: "Araç Yönetimi",
+    group: "vehicles",
+  },
+  {
+    // Çalışanların araç talepleri düşer; buradan araç atanır ya da reddedilir.
+    // Atama yapabilmek için "assignments:manage" izni de gerekir.
+    label: "Gelen Araç Talepleri",
+    href: "/arac-talepleri",
+    icon: Inbox,
+    permission: "vehicle-requests:manage",
+    permissionLabel: "Gelen araç taleplerini gör, ata ya da reddet",
+    permissionGroup: "Araç Yönetimi",
+    group: "vehicles",
+  },
+  {
+    // Kendi izni var: Yetkilendirme'den açılır. Gelen talepleri yönetmek
+    // ayrı izin: "vehicle-requests:manage"
+    label: "Araç Taleplerim",
+    href: "/arac-taleplerim",
+    icon: CarFront,
+    permission: "my-vehicle-requests:view",
+    permissionLabel: "Araç talep et (Araç Taleplerim)",
+    permissionGroup: "Araç Yönetimi",
+    personal: true,
+    group: "vehicles",
+  },
+  {
+    label: "Günlük görünüm",
+    href: "/admin",
+    icon: CalendarDays,
+    permission: "daily-overview:view",
+    permissionLabel: "Günün araç görünümü",
+    permissionGroup: "Araç Yönetimi",
+    group: "vehicles",
+  },
+  {
+    // Günlük ve haftalık rapor tek ekranda; eski adresler buraya yönlenir
+    label: "Araç raporu",
+    href: "/car-reports",
+    icon: ClipboardList,
+    permission: "reports:view",
+    permissionLabel: "Araç raporlarını görüntüle",
+    permissionGroup: "Araç Yönetimi",
+    group: "vehicles",
+  },
+  {
+    // Eski adı "Günlük kayıtlarım"; adres aynı kaldı (/panel)
+    label: "Günlük Araç Planı",
+    href: "/panel",
+    icon: NotebookPen,
+    permission: "my-entries:manage",
+    permissionLabel: "Kendi günlük kayıtlarını gir",
+    permissionGroup: "Araç Yönetimi",
+    personal: true,
+    group: "vehicles",
+  },
+
+  /* ---------- Proje Yönetimi ---------- */
+  {
+    // Üyesi olduğu projeleri görür. Proje açmak ("projects:create") ve bütün
+    // projeleri yönetmek ("projects:admin") ayrı izin: permission-catalog.ts
+    label: "Projeler",
+    href: "/projeler",
+    icon: FolderKanban,
+    permission: "projects:view",
+    permissionLabel: "Proje Yönetimi (üyesi olduğu projeler)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
+  },
+  {
+    // Bütün projelerde kişiye atanmış iş paketleri; Projeler ile aynı izin.
+    // Adres eski adından ("Görevlerim") kaldı.
+    label: "İş Paketlerim",
+    href: "/gorevlerim",
+    icon: ListTodo,
+    permission: "projects:view",
+    permissionLabel: "Proje Yönetimi (üyesi olduğu projeler)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
+  },
+  {
+    // Bütün projelerde kişilerin görev durumu ve görev takvimi. İzni olan
+    // bütün projeleri salt okunur görür (görevlere girebilmesi için ayrıca
+    // "Proje Yönetimi" izni de gerekir).
+    label: "Proje Raporu",
+    href: "/proje-raporu",
+    icon: ChartGantt,
+    permission: "projects:report",
+    permissionLabel: "Proje raporu (bütün projeler, salt okunur)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
+  },
+
+  /* ---------- Görev Yönetimi ---------- */
+  {
+    // Kendisine atanan görevler. Yalnızca Yetkilendirme'den verilir. Bu izni
+    // olan ekip yöneticisi buradan kendi ekibinin üyelerine görev atar.
+    // Herkese atamak: "tasks:manage-all" (permission-catalog.ts)
+    label: "Görevlerim",
+    href: "/gorev-yonetimi/gorevlerim",
+    icon: ListTodo,
+    permission: "tasks:view",
+    permissionLabel: "Görevlerim (kendisine atanan görevler)",
+    permissionGroup: "Görev Yönetimi",
+    group: "workTasks",
+  },
+  {
+    // Kimin üstünde ne iş var. Yalnızca Yetkilendirme'den verilir. Ekip
+    // yöneticisi yalnız kendi ekiplerini görür; bütün ekipler için "tasks:manage-all" gerekir.
+    label: "Görev Raporları",
+    href: "/gorev-yonetimi/gorev-raporlari",
+    icon: ChartColumnBig,
+    permission: "task-reports:view",
+    permissionLabel: "Görev Raporları: kendi işleri",
+    permissionGroup: "Görev Yönetimi",
+    group: "workTasks",
+  },
+
+  /* ---------- Günlük Raporlar ---------- */
+  {
+    label: "Günlük Raporum",
+    href: "/my-report",
+    icon: FileText,
+    permission: "my-report:write",
+    permissionLabel: "Günlük rapor yaz",
+    permissionGroup: "Günlük raporlar",
+    personal: true,
+    group: "reports",
+  },
+  {
+    label: "Günlük Çalışma Raporları",
+    href: "/reports",
+    icon: Inbox,
+    permission: "work-reports:view",
+    permissionLabel: "Çalışanların raporlarını oku",
+    permissionGroup: "Günlük raporlar",
+    group: "reports",
+  },
+  {
+    // Kişiler × günler: kim hangi gün rapor gönderdi. Ayrı yetki; Admin'de
+    // açık, başkasına Yetkilendirme'den verilir. Yönetici kendi ekiplerini
+    // görür; herkesi görmek için ayrıca "report-calendar:view-all" gerekir.
+    // Rapor içeriği yine yalnız alıcıya / Admin'e açılır.
+    label: "Rapor Takvimi",
+    href: "/rapor-takvimi",
+    icon: CalendarDays,
+    permission: "report-calendar:view",
+    permissionLabel: "Rapor takvimini görüntüle (ekibinin hangi gün rapor gönderdiği)",
+    permissionGroup: "Günlük raporlar",
+    group: "reports",
+  },
+
+  /* ==========================================================
+     Akkaş Özel (üst başlık: NAVIGATION_PARENTS.akkas)
+     Satış, Akkaş İSG, KVK Yönetim, Teşvik Check-Up, Tahsilat Yönetimi
+     Bu beş grup art arda durmalı; araya başka grup girerse üst başlık bölünür.
+     ========================================================== */
+
+  /* ---------- Müşteri Ziyaretleri ---------- */
+  {
+    label: "Müşteri Görüşme Kaydı",
+    href: "/satis-ziyaretlerim",
+    icon: Handshake,
+    permission: "sales-visits:write",
+    permissionLabel: "Kendi ziyaretlerini gir",
+    permissionGroup: "Müşteri ziyaretleri",
+    personal: true,
+    group: "visits",
+  },
+  {
+    // Teklif hazırlama; tüm teklifleri görmek ve teklif alanlarını yönetmek
+    // ayrı izinler (permission-catalog.ts). Adres ziyaretlerden bağımsız:
+    // menüde yeri değişse de adres ve izin aynı kalır.
+    label: "Teklifler",
+    href: "/teklifler",
+    icon: FileSignature,
+    permission: "offers:create",
+    permissionLabel: "Teklif hazırla ve gönder",
+    permissionGroup: "Müşteri ziyaretleri",
+    group: "visits",
+  },
+  {
+    label: "Müşteri Ziyaret Raporları",
+    href: "/satis-ziyaretleri",
+    icon: Handshake,
+    permission: "sales-visits:view-all",
+    permissionLabel: "Tüm ziyaret raporlarını görüntüle",
+    permissionGroup: "Müşteri ziyaretleri",
+    group: "visits",
+  },
+
+  /* ---------- İSG: uzmanın firmaları ve aylık ziyaret takvimi ---------- */
+  {
+    // Yönetici: uzmanların gönderdiği aylık planlar tek tabloda. Bu izin aynı
+    // zamanda Firmalar ve Takvim sayfalarında uzman seçmeyi, başka uzmanın
+    // kayıtlarını düzenlemeyi ve firmayı başka uzmana aktarmayı açar.
+    label: "Plan Takibi",
+    href: "/isg/plan-takibi",
+    icon: ClipboardList,
+    permission: "isg:view-all",
+    permissionLabel: "Bütün uzmanların planlarını ve takvimini yönet",
+    permissionGroup: "İSG",
+    group: "isg",
+    newUntil: "2027-03-31",
+  },
+  {
+    // Uzman kendi firmalarını ekler. Bütün uzmanları görmek ve firmayı başka
+    // uzmana aktarmak için "isg:view-all" gerekir (permission-catalog.ts).
+    label: "Firmalar",
+    href: "/isg/firmalar",
+    icon: Building2,
+    permission: "isg-firms:manage",
+    permissionLabel: "Kendi İSG firmalarını yönet",
+    permissionGroup: "İSG",
+    group: "isg",
+    newUntil: "2027-03-31",
+  },
+  {
+    // Firmalar sağda sabit durur, sürüklenip takvimde bir güne bırakılır.
+    label: "Ziyaret Takvimi",
+    href: "/isg/ziyaret-takvimi",
+    icon: CalendarDays,
+    permission: "isg-calendar:manage",
+    permissionLabel: "Kendi İSG ziyaret takvimini kullan",
+    permissionGroup: "İSG",
+    group: "isg",
+    newUntil: "2027-03-31",
+  },
+
+  /* ---------- KVK Yönetim ---------- */
+  {
+    // KVK firmaları, uzmanları ve sözleşme takibi. KVK uzmanları görmez,
+    // yalnız izin verilen yöneticiler kullanır; tek izin sayfanın tamamını açar.
+    label: "KVK Yönetim",
+    href: "/kvk",
+    icon: ShieldCheck,
+    permission: "kvk:manage",
+    permissionLabel: "KVK Yönetim Paneli'ni kullan",
+    permissionGroup: "KVK",
+    group: "kvk",
+    newUntil: "2027-03-31",
+  },
+
+  /* ---------- Teşvik Check-Up ---------- */
+  {
+    label: "Check-Up Formu",
+    href: "/checkup",
+    icon: ClipboardCheck,
+    permission: "checkup:manage",
+    permissionLabel: "Check-Up formlarını doldur",
+    permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
+  },
+  {
+    // Ayrı adres: "/checkup/..." altına konursa Check-Up izniyle açılırdı.
+    label: "Check-Up Raporu",
+    href: "/checkup-raporu",
+    icon: FileSpreadsheet,
+    permission: "checkup:report",
+    permissionLabel: "Check-Up raporlarını görüntüle",
+    permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
+  },
+  {
+    // Müşterinin önünde doldurulan form: liste ve "Yeni firma" adımı yok,
+    // doğrudan boş Check-Up formu açılır. Firma adı elle yazılır, kayıtlı
+    // firmalar önerilmez. Check-Up Formu ile aynı izin ("checkup:manage");
+    // ayrı yetki gerekmez. Sayfa: app/musteri-arayuzu/staff-page.tsx
+    label: "Özel Müşteri Arayüzü",
+    href: "/musteri-arayuzu",
+    icon: UserRound,
+    permission: "checkup:manage",
+    permissionLabel: "Check-Up formlarını doldur",
+    permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
+  },
+
   /* ---------- Tahsilat Yönetimi ---------- */
   {
     // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
@@ -819,6 +815,53 @@ export const navigationItems = [
     group: "collections",
   },
 
+  /* ---------- İSG Takip ---------- */
+  {
+    // Personel eğitimleri ve sertifikaları, makineler, bakım ve kalibrasyon.
+    // Kayıt girmek için "isg-tracking:manage" gerekir (permission-catalog.ts).
+    label: "İSG Takip",
+    href: "/isg-takip",
+    icon: ShieldPlus,
+    permission: "isg-tracking:view",
+    permissionLabel: "İSG Takip sayfasını görüntüle",
+    permissionGroup: "İSG Takip",
+    newUntil: "2027-03-31",
+  },
+
+  /* ---------- Hukuk Takip ---------- */
+  {
+    // Grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri. Bu izin yalnızca
+    // kişinin avukatı olduğu dosyaları gösterir; hepsi için "legal:view-all",
+    // kayıt girmek için "legal:manage" (permission-catalog.ts).
+    label: "Hukuk Takip",
+    href: "/hukuk",
+    icon: Scale,
+    permission: "legal:view",
+    permissionLabel: "Hukuk Takip: kendi davalarını görüntüle",
+    permissionGroup: "Hukuk Takip",
+    newUntil: "2027-03-31",
+  },
+
+  /* ---------- Demirbaş Yönetimi ---------- */
+  {
+    label: "İş Envanterim",
+    href: "/demirbas/zimmetlerim",
+    icon: Package,
+    permission: "my-assets:view",
+    permissionLabel: "Kendi zimmetlerini görüntüle",
+    permissionGroup: "Demirbaş Yönetimi",
+    personal: true,
+    group: "assets",
+  },
+  {
+    label: "Zimmet",
+    href: "/demirbas/zimmet",
+    icon: Laptop,
+    permission: "assets:view",
+    permissionLabel: "Zimmet bilgilerini görüntüle",
+    permissionGroup: "Demirbaş Yönetimi",
+    group: "assets",
+  },
   /* ---------- Ziyaretçi Takip ---------- */
   {
     // Resepsiyon: ziyaretçi kaydı, giriş-çıkış ve "şu an binada" listesi
@@ -987,6 +1030,8 @@ export const navigationItems = [
   /** Yetkilendirme ekranındaki başlık */
   permissionGroup: PermissionGroup;
   group?: NavigationGroup;
+  /** Aynı kümedeki sayfalar menüde tek satır, sayfada sekme olur */
+  tabSet?: NavigationTabSet;
   /** Doluysa bu öğe, href'i bu olan menü öğesinin altında alt başlık olarak görünür. */
   parent?: string;
   /** Çalışanın kendi sayfası: Admin görmez, isterse kendine açar */
@@ -1009,14 +1054,55 @@ export type NavigationSection = {
   items: NavigationItem[];
   /** Bölümün grubu (başlıksız gösterilse de); üst başlığa yerleştirmek için */
   group?: NavigationGroup | null;
+  /** Menüde tek satır; sayfaları sekme olarak açılır */
+  tabs?: boolean;
 };
 
-/** Üst başlık: altında kendi başlıklı grupları olan bölüm (Resepsiyon Hizmetleri) */
+/** Üst başlık: altında kendi başlıklı grupları olan bölüm (İK - İnsan ve Kültür, Resepsiyon Hizmetleri) */
 export type NavigationParentSection = {
   title: string;
   icon: LucideIcon;
   children: NavigationSection[];
 };
+
+/** Menüde tek satır: ya tek sayfa ya da sekmeli küme (`tabs` dolu) */
+export type NavigationEntry = { item: NavigationItem; tabs?: NavigationSection };
+
+/** Bir bölümün maddelerini menü satırlarına çevirir (`tabSet` olanlar birleşir) */
+export function navigationEntries(items: NavigationItem[]): NavigationEntry[] {
+  const entries: NavigationEntry[] = [];
+  const sets = new Map<NavigationTabSet, NavigationSection>();
+
+  for (const item of items) {
+    const key = "tabSet" in item ? item.tabSet : undefined;
+    if (!key) {
+      entries.push({ item });
+      continue;
+    }
+    const known = sets.get(key);
+    if (known) {
+      known.items.push(item);
+      continue;
+    }
+    const tabs: NavigationSection = { ...NAVIGATION_TAB_SETS[key], items: [item], tabs: true };
+    sets.set(key, tabs);
+    entries.push({ item, tabs });
+  }
+  return entries;
+}
+
+/** Grup menüde tek satır mı (sayfaları sekme olarak mı açılır) */
+export function isTabGroup(group: NavigationGroup): boolean {
+  const def = NAVIGATION_GROUPS[group];
+  return "tabs" in def;
+}
+
+/** Sekme çubuğunu sayfaların kendisi mi çiziyor (Bordro) */
+export function hasOwnTabs(group: NavigationGroup): boolean {
+  const def = NAVIGATION_GROUPS[group];
+  return "tabs" in def && def.tabs === "own";
+}
+
 /**
  * Maddeleri sırasını bozmadan bölümlere ayırır.
  * Art arda gelen aynı gruptaki maddeler tek bölüm oluşturur.
@@ -1054,8 +1140,23 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
   const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls", "workTasks"];
 
+  // Bu grupların başlığı hiç görünmez; sayfaları üst başlığın altında düz durur.
+  const untitledGroups: string[] = ["people", "kvk"];
+
   return sections.map(({ key, title, icon, items }) => {
     const group = key as NavigationGroup | null;
+    if (key && untitledGroups.includes(key)) {
+      return { title: null, icon: null, items, group };
+    }
+    // Sekmeli grup tek sayfa kalsa da menüde aynı adla ("İzinler") görünür
+    if (group && isTabGroup(group)) {
+      return { title, icon, items, group, tabs: true };
+    }
+    // Gruptan yalnızca sekmeli küme kaldıysa grup başlığı yerine kümenin satırı
+    const entries = navigationEntries(items);
+    if (key && entries.length === 1 && entries[0].tabs && !alwaysGrouped.includes(key)) {
+      return { ...entries[0].tabs, group };
+    }
     return key &&
       items.length === 1 &&
       groupSize(key) > 1 &&
