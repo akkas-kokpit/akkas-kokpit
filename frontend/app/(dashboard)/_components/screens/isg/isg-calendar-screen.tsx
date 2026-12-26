@@ -1172,6 +1172,7 @@ export function IsgCalendarScreen() {
               expertId={expert.expertId}
               me={expert.me}
               onChange={expert.setExpertId}
+              onAdd={expert.addExpert}
             />
           )}
           <div

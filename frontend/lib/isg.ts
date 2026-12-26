@@ -17,6 +17,8 @@ export type IsgExpert = {
   name: string;
   isActive?: boolean;
   activeFirmCount: number;
+  /** false: yalnız izni olan kişi (yönetici, yazılım) */
+  isExpert?: boolean;
 };
 
 export type IsgFirm = {
@@ -158,10 +160,21 @@ const withExpert = (
 
 /* ---------- Uzmanlar ---------- */
 
-export function fetchIsgExperts() {
+/** includeId: adla aranıp seçilen, henüz kaydı olmayan kişi de listede gelsin */
+export function fetchIsgExperts(includeId?: number | null) {
   return apiFetch<{ experts: IsgExpert[]; canViewAll: boolean; me: number }>(
-    "/isg/experts",
+    `/isg/experts${includeId ? `?dahil=${includeId}` : ""}`,
   );
+}
+
+export type IsgPerson = { id: number; name: string; title: string | null };
+
+/** Yönetici: uzman listesinde olmayan kişiyi adıyla arar */
+export async function searchIsgPeople(query: string) {
+  const result = await apiFetch<{ people: IsgPerson[] }>(
+    `/isg/people?${new URLSearchParams({ ara: query })}`,
+  );
+  return result.people;
 }
 
 /* ---------- Firmalar ---------- */
