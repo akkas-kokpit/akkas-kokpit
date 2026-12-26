@@ -29,6 +29,9 @@ export type UpdateDailyEntryInput = {
   description?: string;
 };
 
+/** Araç fotoğrafı: path süreli bağlantı, API adresine eklenir */
+export type EntryPhotoItem = { id: number; path: string };
+
 export type DailyEntryItem = {
   id: number;
   entryDate: string;
@@ -42,6 +45,7 @@ export type DailyEntryItem = {
   vehicle: VehicleSummary | null;
   /** Şahsi araçla girilen kayıtta plaka */
   personalPlate: string | null;
+  photos: EntryPhotoItem[];
 };
 
 export type MyDayResponse = {

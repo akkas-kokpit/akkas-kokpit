@@ -1,5 +1,6 @@
 import { API_URL, ApiError, apiFetch } from "@/lib/api";
 import { clearSession, getAccessToken } from "@/lib/auth-storage";
+import type { EntryPhoto } from "@/lib/entry-photos";
 
 type Person = {
   id: number;
@@ -18,6 +19,7 @@ export type OverviewEntry = {
   transportMode: "COMPANY_VEHICLE" | "PERSONAL_VEHICLE" | "PUBLIC_TRANSPORT";
   vehicle: VehicleSummary | null;
   personalPlate: string | null;
+  photos: EntryPhoto[];
 };
 
 /** Şirket aracı yerine kişinin sahaya nasıl çıktığı */

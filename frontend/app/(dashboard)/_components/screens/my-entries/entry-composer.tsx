@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { BusFront, CarFront, CircleAlert, UserRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,14 @@ import {
   type DailyEntry,
   type TransportMode,
 } from "@/lib/daily-entries";
+import {
+  ENTRY_PHOTO_MAX_COUNT,
+  shrinkPhoto,
+  uploadEntryPhoto,
+} from "@/lib/entry-photos";
 import { cn } from "@/lib/utils";
+
+import { PhotoPickerButtons, PhotoThumb } from "../../entry-photos";
 
 const MAX_LENGTH = 2000;
 
@@ -19,6 +26,9 @@ const MODES: { value: TransportMode; icon: typeof UserRound }[] = [
   { value: "PERSONAL_VEHICLE", icon: UserRound },
   { value: "PUBLIC_TRANSPORT", icon: BusFront },
 ];
+
+/** Seçilmiş ama henüz gönderilmemiş fotoğraf */
+type PendingPhoto = { file: File; url: string };
 
 interface EntryComposerProps {
   date: string;
@@ -47,7 +57,21 @@ export function EntryComposer({
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [photos, setPhotos] = useState<PendingPhoto[]>([]);
+  const [isPreparing, setIsPreparing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const photosRef = useRef<PendingPhoto[]>([]);
+
+  useEffect(() => {
+    photosRef.current = photos;
+  }, [photos]);
+
+  // Ekrandan çıkınca önizlemeler bellekte kalmasın
+  useEffect(
+    () => () =>
+      photosRef.current.forEach((photo) => URL.revokeObjectURL(photo.url)),
+    [],
+  );
 
   const trimmed = text.trim();
   const isTooLong = text.length > MAX_LENGTH;
@@ -56,7 +80,36 @@ export function EntryComposer({
     mode === "PUBLIC_TRANSPORT" ||
     (mode === "PERSONAL_VEHICLE" && plate.trim().length > 0);
   const canSubmit =
-    trimmed.length > 0 && !isTooLong && transportReady && !isSubmitting;
+    trimmed.length > 0 && !isTooLong && transportReady && !isSubmitting && !isPreparing;
+  // Toplu taşımada fotoğrafı çekilecek bir araç yok
+  const canAddPhotos = mode !== null && mode !== "PUBLIC_TRANSPORT";
+
+  async function addPhotos(files: File[]) {
+    const room = ENTRY_PHOTO_MAX_COUNT - photos.length;
+    setError(
+      files.length > room
+        ? `Bir kayda en fazla ${ENTRY_PHOTO_MAX_COUNT} fotoğraf eklenebilir.`
+        : null,
+    );
+    setIsPreparing(true);
+
+    try {
+      for (const file of files.slice(0, room)) {
+        const small = await shrinkPhoto(file);
+        const photo = { file: small, url: URL.createObjectURL(small) };
+        setPhotos((current) => [...current, photo]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Fotoğraf eklenemedi.");
+    } finally {
+      setIsPreparing(false);
+    }
+  }
+
+  function removePhoto(photo: PendingPhoto) {
+    URL.revokeObjectURL(photo.url);
+    setPhotos((current) => current.filter((item) => item !== photo));
+  }
 
   async function submit() {
     if (!canSubmit) return;
@@ -70,13 +123,33 @@ export function EntryComposer({
         description: trimmed,
         ...(mode
           ? {
-              transportMode: mode,
-              personalPlate:
-                mode === "PERSONAL_VEHICLE" ? plate.trim() : null,
-            }
+            transportMode: mode,
+            personalPlate:
+              mode === "PERSONAL_VEHICLE" ? plate.trim() : null,
+          }
           : {}),
       });
+
+      // Kayıt oluştu: fotoğraf gitmese de kayıt durur, tekrar kaydedilip çiftlenmez
+      let failed = 0;
+      let reason = "";
+      for (const photo of canAddPhotos ? photos : []) {
+        try {
+          await uploadEntryPhoto(entry.id, photo.file);
+        } catch (err) {
+          failed += 1;
+          reason = err instanceof Error ? err.message : "";
+        }
+      }
+
+      photos.forEach((photo) => URL.revokeObjectURL(photo.url));
+      setPhotos([]);
       setText("");
+      if (failed > 0) {
+        setError(
+          `Kaydın eklendi ama ${failed} fotoğraf yüklenemedi. Aşağıdaki kayıttan yeniden ekleyebilirsin. ${reason}`.trim(),
+        );
+      }
       await onCreated(entry);
       textareaRef.current?.focus();
     } catch (err) {
@@ -206,6 +279,41 @@ export function EntryComposer({
           className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm leading-relaxed outline-none placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
         />
       </div>
+
+      {canAddPhotos && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <PhotoPickerButtons
+              disabled={
+                isSubmitting ||
+                isPreparing ||
+                photos.length >= ENTRY_PHOTO_MAX_COUNT
+              }
+              onPick={(files) => void addPhotos(files)}
+            />
+            <span className="text-xs text-subtle" aria-live="polite">
+              {isPreparing
+                ? "Fotoğraf hazırlanıyor..."
+                : photos.length > 0
+                  ? `${photos.length}/${ENTRY_PHOTO_MAX_COUNT} fotoğraf`
+                  : "Aracın fotoğrafı (isteğe bağlı)"}
+            </span>
+          </div>
+          {photos.length > 0 && (
+            <div className="flex flex-wrap gap-3 pt-1.5">
+              {photos.map((photo, index) => (
+                <PhotoThumb
+                  key={photo.url}
+                  src={photo.url}
+                  label={`Eklenecek fotoğraf ${index + 1}`}
+                  disabled={isSubmitting}
+                  onRemove={() => removePhoto(photo)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {error && (
         <div
