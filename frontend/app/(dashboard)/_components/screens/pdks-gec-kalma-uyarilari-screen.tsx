@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlarmClock, ChevronLeft, ChevronRight, Loader2, RefreshCw, Search } from "lucide-react";
 
+import { Segmented } from "./reports-screen";
+
 import {
   fetchLateAlerts,
   fetchLateArrivals,
@@ -292,16 +294,15 @@ export function PdksGecKalmaUyarilariScreen() {
                 className="h-9 w-full rounded-lg border border-[#dce6eb] bg-white pl-8 pr-3 text-sm outline-none focus:border-[#07616a] dark:border-border dark:bg-card"
               />
             </label>
-            <select
-              value={department}
-              onChange={(e) => setDepartment(e.target.value)}
-              className="h-9 rounded-lg border border-[#dce6eb] bg-white px-2 text-sm dark:border-border dark:bg-card"
-            >
-              <option value="">Tüm bölümler</option>
-              {departments.map((d) => (
-                <option key={d} value={d}>{d}</option>
-              ))}
-            </select>
+            {/* Bölüm seçimi: Mesai Takvimi'ndeki gibi sekmeler */}
+            {departments.length > 1 && (
+              <Segmented
+                label="Bölüm"
+                value={department}
+                options={[{ value: "", label: "Tümü" }, ...departments.map((d) => ({ value: d, label: d }))]}
+                onChange={setDepartment}
+              />
+            )}
             <ul className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#60748b] sm:ml-auto sm:w-auto dark:text-muted-foreground">
               <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-emerald-500" />15 dk&apos;ya kadar</li>
               <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-amber-300" />16–25 dk</li>
