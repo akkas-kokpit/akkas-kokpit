@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, FileUp, LoaderCircle, Search } from "lucide-react";
 
 import { SidePanel } from "@/components/side-panel";
@@ -149,15 +149,33 @@ export function IsgImportPanel({
     }
   };
 
-  const undecided =
-    preview?.names.filter((row) => !choices[row.key]).length ?? 0;
+  // Ekrandaki sırayla: "Göster" yukarıdan aşağı gezdirsin
+  const undecided = GROUPS.flatMap(
+    (group) =>
+      preview?.names.filter(
+        (row) => row.state === group.state && !choices[row.key],
+      ) ?? [],
+  );
   const newCount = Object.values(choices).filter(
     (choice) => choice.action === "new",
   ).length;
 
+  /** Seçim bekleyen ilk firmaya götürür; kapalı gruptaysa grubu açar */
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const showUndecided = () => {
+    const select = bodyRef.current?.querySelector<HTMLSelectElement>(
+      "select[data-undecided]",
+    );
+    if (!select) return;
+    const group = select.closest("details");
+    if (group) group.open = true;
+    select.scrollIntoView({ block: "center" });
+    select.focus({ preventScroll: true });
+  };
+
   return (
     <SidePanel label="Excel'den yükle" size="lg" onClose={onClose}>
-      <div className="flex flex-col">
+      <div ref={bodyRef} className="flex flex-col">
         <div className="flex flex-col gap-4 p-5">
           <div className="pr-10">
             <h2 className="text-lg font-semibold">Excel&apos;den yükle</h2>
@@ -232,7 +250,8 @@ export function IsgImportPanel({
 
               <p className="text-xs text-muted-foreground">
                 Ziyaretler “Planlandı” olarak gelir, gidilenleri takvimde
-                işaretlersiniz.
+                işaretlersiniz. Firmalar takvimde Excel&apos;de yazan adla
+                görünür; elle verdiğiniz kısa adlar değişmez.
                 {preview.existing > 0 &&
                   ` Bu ay takvimde ${preview.existing} kayıt var; onlar değişmez, yalnız eksikler eklenir.`}
               </p>
@@ -298,20 +317,33 @@ export function IsgImportPanel({
           <div className="sticky bottom-0 mt-auto flex flex-col gap-2 border-t border-border bg-card px-5 py-3">
             {error && <ErrorLine text={error} />}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm text-muted-foreground">
-                {undecided > 0
-                  ? `${undecided} firma için seçim yapın.`
-                  : newCount > 0
+              {undecided.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={showUndecided}
+                  className="min-w-0 flex-1 text-left text-sm font-medium text-amber-700 underline underline-offset-2 dark:text-amber-400"
+                >
+                  {undecided.length === 1
+                    ? `“${undecided[0].name}” için firma seçin`
+                    : `${undecided.length} firma için seçim yapın, sıradaki: “${undecided[0].name}”`}
+                </button>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {newCount > 0
                     ? `${newCount} ad yeni firma olarak eklenecek.`
                     : "Bütün firmalar eşleşti."}
-              </p>
+                </p>
+              )}
               <div className="flex gap-2">
                 <Button variant="outline" onClick={onClose} disabled={busy}>
                   Vazgeç
                 </Button>
                 <Button
-                  onClick={() => void run()}
-                  disabled={busy || undecided > 0}
+                  // Seçim eksikse aktarmaz, eksik firmaya götürür
+                  onClick={() =>
+                    undecided.length > 0 ? showUndecided() : void run()
+                  }
+                  disabled={busy}
                 >
                   {busy && (
                     <LoaderCircle className="animate-spin" aria-hidden />
@@ -419,7 +451,12 @@ function NameLine({
   };
 
   return (
-    <li className="grid gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-2">
+    <li
+      className={cn(
+        "grid gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-2",
+        !choice && "bg-amber-50 dark:bg-amber-950/40",
+      )}
+    >
       <div className="min-w-0">
         <p className="text-sm font-medium break-words">
           {MARKS.filter((mark) => row.marks.includes(mark.category)).map(
@@ -448,6 +485,7 @@ function NameLine({
           value={value}
           onChange={(event) => select(event.target.value)}
           aria-label={`${row.name} hangi firma`}
+          data-undecided={choice ? undefined : ""}
           className={cn(ISG_SELECT_CLASS, !choice && "border-amber-500")}
         >
           {!choice && (

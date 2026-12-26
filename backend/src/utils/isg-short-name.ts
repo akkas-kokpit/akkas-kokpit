@@ -46,7 +46,29 @@ export function autoShortName(name: string): string {
   return text.replace(/\s/g, "").length < 4 ? tokens.slice(0, 2).join(" ") : text;
 }
 
+/** Takvim hücresine taşmadan sığan uzunluk */
+const CELL_LENGTH = 22;
+
+/**
+ * Takvimde görünen otomatik ad: en fazla üç kelime ("ABM ASAL BİRLİK
+ * MÜHENDİSLİK" → "ABM ASAL BİRLİK"), hücreye sığmıyorsa iki. Ardından gelen numara
+ * şubeyi ayırdığı için atılmaz. Firma eşleştirme bunu değil, daha uzun olan
+ * autoShortName'i kullanır.
+ */
+export function calendarFirmName(name: string): string {
+  const words = autoShortName(name).split(" ");
+  let count = Math.min(words.length, 3);
+  if (count === 3 && words.slice(0, 3).join(" ").length > CELL_LENGTH) count = 2;
+  if (words.length > count && /^\d+$/.test(words[count])) count += 1;
+  const short = words.slice(0, count);
+  // "KARDEŞLER VE", "BOYA -" gibi yarım kalmasın
+  while (short.length > 1 && /^(ve|ile|[-–&,.]+)$/i.test(short[short.length - 1])) short.pop();
+  // "RED MARİN-GÖKHAN GÜLÇİÇEK": yarım kalan kişi adı da atılır
+  if (count < words.length) short.push(short.pop()!.replace(/(?<=[^-]{2})-.*$/, ""));
+  return short.join(" ").replace(/[\s,;:(–-]+$/, "");
+}
+
 /** Takvimde, listede ve çıktılarda görünen ad */
 export function displayFirmName(firm: { name: string; shortName?: string | null }): string {
-  return firm.shortName?.trim() || autoShortName(firm.name);
+  return firm.shortName?.trim() || calendarFirmName(firm.name);
 }

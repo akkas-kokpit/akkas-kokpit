@@ -34,6 +34,7 @@ import {
   Plus,
   Search,
   Stethoscope,
+  Undo2,
   X,
 } from "lucide-react";
 
@@ -74,6 +75,7 @@ import {
   type IsgEntryStatus,
   type IsgFirmSearchResult,
   type IsgImportResult,
+  type IsgImportUndo,
   type IsgPlan,
   answerIsgFirmMatch,
   fetchIsgFirmMatches,
@@ -405,6 +407,32 @@ type DayClip = {
   labels: string[];
 };
 const CLIP_KEY = "isg-kopyalanan-gun";
+
+/** Aya topluca eklenen son kayıtlar: geçen aydan kopya ya da Excel yüklemesi */
+type BulkUndo = { kind: "copy" | "excel"; undo: IsgImportUndo };
+
+const bulkUndoKey = (expertId: number, month: string) =>
+  `isg-geri-al:${expertId}:${month}`;
+
+/** Bildirim kapandıktan ya da sayfa yenilendikten sonra da geri alınabilsin */
+function readBulkUndo(expertId: number, month: string): BulkUndo | null {
+  try {
+    const raw = window.localStorage.getItem(bulkUndoKey(expertId, month));
+    return raw ? (JSON.parse(raw) as BulkUndo) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveBulkUndo(expertId: number, month: string, value: BulkUndo | null) {
+  try {
+    const key = bulkUndoKey(expertId, month);
+    if (value) window.localStorage.setItem(key, JSON.stringify(value));
+    else window.localStorage.removeItem(key);
+  } catch {
+    // saklanamazsa yalnız bildirimdeki "Geri al" çalışır
+  }
+}
 
 /**
  * İSG → Ziyaret Takvimi. Uzmanın aylık programı: firmalar sağda sabit
@@ -822,22 +850,41 @@ export function IsgCalendarScreen() {
     const key = (value: string | null | undefined) =>
       (value ?? "").trim().toLocaleLowerCase("tr-TR");
     const wanted = key(text);
-    const mine = (data?.firms ?? []).find(
-      (firm) =>
-        firm.isOwn &&
-        firm.status === "ACTIVE" &&
-        [firm.displayName, firm.name, firm.shortName].some(
-          (name) => key(name) === wanted,
-        ),
+    // Takvimdeki kısa ad birden çok firmaya uyabilir: unvan tutmuyorsa ve ad
+    // tek firmaya uymuyorsa yanlış firma konmasın, kullanıcı listeden seçsin
+    const pick = <T extends { name: string; displayName: string }>(
+      firms: T[],
+    ): T | "many" | undefined => {
+      const exact = firms.find((firm) => key(firm.name) === wanted);
+      if (exact) return exact;
+      const same = firms.filter((firm) => key(firm.displayName) === wanted);
+      return same.length > 1 ? "many" : same[0];
+    };
+    const askToChoose = () =>
+      showToast({
+        kind: "error",
+        title: `“${text}” adıyla birden çok firma var.`,
+        description: "Sağdaki listede arayıp doğru olanı güne sürükleyin.",
+      });
+    const mine = pick(
+      (data?.firms ?? []).filter(
+        (firm) => firm.isOwn && firm.status === "ACTIVE",
+      ),
     );
+    if (mine === "many") {
+      askToChoose();
+      return;
+    }
     if (mine) {
       await addToDay({ type: "firm", firmId: mine.id }, date);
       return;
     }
     try {
-      const found = (await searchIsgFirms(text, expertParam)).find((firm) =>
-        [firm.displayName, firm.name].some((name) => key(name) === wanted),
-      );
+      const found = pick(await searchIsgFirms(text, expertParam));
+      if (found === "many") {
+        askToChoose();
+        return;
+      }
       if (found) {
         await addToDay(
           {
@@ -1037,6 +1084,48 @@ export function IsgCalendarScreen() {
     }
   };
 
+  /** Toplu eklenen kayıtları siler; gidildi / gidilmedi işaretlenenler kalır */
+  const undoBulk = async ({ kind, undo }: BulkUndo) => {
+    try {
+      const { deleted } = await undoIsgImport({
+        expertId: expertParam,
+        month,
+        undo,
+      });
+      if (expert.expertId) saveBulkUndo(expert.expertId, month, null);
+      showToast({
+        kind: "success",
+        title: `${kind === "copy" ? "Kopyalama" : "Yükleme"} geri alındı, ${deleted} kayıt silindi.`,
+      });
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    } finally {
+      load();
+    }
+  };
+
+  // Silinecek kayıt kalmadıysa düğme görünmez
+  const bulkUndo =
+    data && expert.expertId ? readBulkUndo(expert.expertId, month) : null;
+  const bulkIds = new Set(bulkUndo?.undo.entryIds);
+  const bulkLeft = entries.filter(
+    (entry) => bulkIds.has(entry.id) && entry.status === "PLANNED",
+  ).length;
+
+  const askUndoBulk = () => {
+    if (!bulkUndo) return;
+    const copy = bulkUndo.kind === "copy";
+    showToast({
+      kind: "confirm",
+      danger: true,
+      title: `${copy ? "Geçen aydan kopyalanan" : "Excel'den yüklenen"} ${bulkLeft} kayıt silinsin mi?`,
+      description:
+        "Sonradan elle ekledikleriniz ve gidildi / gidilmedi işaretledikleriniz kalır.",
+      actionLabel: "Geri al",
+      onAction: () => void undoBulk(bulkUndo),
+    });
+  };
+
   const copyPrevious = async () => {
     setCopying(true);
     try {
@@ -1044,11 +1133,17 @@ export function IsgCalendarScreen() {
         expertId: expertParam,
         month,
       });
+      const last: BulkUndo = { kind: "copy", undo: result.undo };
+      if (expert.expertId && result.copied)
+        saveBulkUndo(expert.expertId, month, last);
       showToast({
         kind: "success",
         title: `${monthTitle(shiftMonth(month, -1))} planından ${result.copied} kayıt kopyalandı.`,
         description:
           "Her kayıt aynı haftanın aynı gününe geldi. Kontrol edip düzenleyebilirsiniz.",
+        ...(result.copied
+          ? { actionLabel: "Geri al", onAction: () => void undoBulk(last) }
+          : {}),
       });
       load();
     } catch (err) {
@@ -1066,35 +1161,27 @@ export function IsgCalendarScreen() {
     const details = [
       result.createdFirms && `${result.createdFirms} yeni firma açıldı`,
       result.checks && `${result.checks} kontrol satırı eklendi`,
+      result.shortNames &&
+        `${result.shortNames} firmanın takvimdeki adı Excel'den alındı`,
       result.existing && `${result.existing} kayıt takvimde zaten vardı`,
       result.skipped && `${result.skipped} ziyaret atlandı`,
     ].filter(Boolean);
-    const changed = added + result.createdFirms + result.checks > 0;
+    const last: BulkUndo = { kind: "excel", undo: result.undo };
+    if (expert.expertId && added) saveBulkUndo(expert.expertId, month, last);
+    const changed =
+      added + result.createdFirms + result.checks + result.shortNames > 0;
     showToast({
       kind: "success",
       title: added
         ? `${result.visits} ziyaret ve ${result.dayWorks} gün işi takvime eklendi.`
-        : "Eklenecek yeni kayıt yoktu.",
+        : result.shortNames
+          ? "Firma adları Excel'deki gibi güncellendi."
+          : "Eklenecek yeni kayıt yoktu.",
       description: details.length ? `${details.join(", ")}.` : undefined,
       ...(changed
         ? {
             actionLabel: "Geri al",
-            onAction: () =>
-              void undoIsgImport({
-                expertId: expertParam,
-                month,
-                undo: result.undo,
-              })
-                .then(({ deleted }) =>
-                  showToast({
-                    kind: "success",
-                    title: `Yükleme geri alındı, ${deleted} kayıt silindi.`,
-                  }),
-                )
-                .catch((err) =>
-                  showToast({ kind: "error", title: errorMessage(err) }),
-                )
-                .finally(load),
+            onAction: () => void undoBulk(last),
           }
         : {}),
     });
@@ -1264,6 +1351,22 @@ export function IsgCalendarScreen() {
                 <Copy aria-hidden />
               )}
               Geçen aydan kopyala
+            </Button>
+          )}
+          {bulkLeft > 0 && (
+            <Button
+              variant="outline"
+              onClick={askUndoBulk}
+              title={
+                bulkUndo?.kind === "copy"
+                  ? "Geçen aydan kopyalanan kayıtları sil"
+                  : "Excel'den yüklenen kayıtları sil"
+              }
+            >
+              <Undo2 aria-hidden />
+              {bulkUndo?.kind === "copy"
+                ? "Kopyayı geri al"
+                : "Yüklemeyi geri al"}
             </Button>
           )}
           <Button
@@ -3443,6 +3546,8 @@ const CHECK_TABLES: {
   head: string;
   /** Kayıt sayısı rozeti */
   pill: string;
+  /** Firma adı hücresi: solda takvimdeki renk, zemin aynı rengin açığı */
+  nameClass?: string;
   flag?: EntryFlag;
 }[] = [
   {
@@ -3453,6 +3558,7 @@ const CHECK_TABLES: {
     stripe: "border-l-[#ffee4a]",
     head: "border-t-[#ffee4a]",
     pill: "bg-[#ffee4a] text-yellow-950",
+    nameClass: "border-l-[#ffee4a] bg-yellow-50 dark:bg-yellow-950/40",
     flag: "EXTRA",
   },
   {
@@ -3472,6 +3578,7 @@ const CHECK_TABLES: {
     stripe: "border-l-orange-400",
     head: "border-t-orange-400",
     pill: "bg-orange-400 text-slate-950",
+    nameClass: "border-l-orange-400 bg-orange-50 dark:bg-orange-950/40",
     flag: "UNREGISTERED",
   },
   {
@@ -3482,6 +3589,7 @@ const CHECK_TABLES: {
     stripe: "border-l-sky-400",
     head: "border-t-sky-400",
     pill: "bg-sky-400 text-slate-950",
+    nameClass: "border-l-sky-400 bg-sky-50 dark:bg-sky-950/40",
     flag: "FOREIGN",
   },
   {
@@ -3492,6 +3600,7 @@ const CHECK_TABLES: {
     stripe: "border-l-violet-400",
     head: "border-t-violet-400",
     pill: "bg-violet-400 text-slate-950",
+    nameClass: "border-l-violet-400 bg-violet-50 dark:bg-violet-950/40",
   },
   {
     category: "IPTAL",
@@ -3501,6 +3610,7 @@ const CHECK_TABLES: {
     stripe: "border-l-red-400",
     head: "border-t-red-400",
     pill: "bg-red-400 text-slate-950",
+    nameClass: "border-l-red-400 bg-red-50 dark:bg-red-950/40",
     flag: "ENDED",
   },
 ];
@@ -3606,6 +3716,8 @@ function Checks({
             stripe={table.stripe}
             head={table.head}
             pill={table.pill}
+            // Excel'de bu tablo boyasız: firmalar takvimde yok, rengi de yok
+            nameClass={table.nameClass}
             rows={table.rows}
             firms={firms}
             onAdd={
@@ -3667,6 +3779,7 @@ function CheckTable({
   title,
   head,
   pill,
+  nameClass = "border-l-slate-400 bg-slate-50 dark:bg-slate-800",
   rows,
   firms,
   onAdd,
@@ -3678,6 +3791,7 @@ function CheckTable({
   stripe: string;
   head: string;
   pill: string;
+  nameClass?: string;
   rows: CheckRow[];
   firms: IsgCalendarFirm[];
   onAdd?: (
@@ -3782,7 +3896,12 @@ function CheckTable({
               key={row.key}
               className="group/row border-b border-slate-200 dark:border-slate-700"
             >
-              <td className="border-r border-slate-200 bg-slate-100 px-2 py-1 align-top font-semibold text-slate-900 uppercase dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+              <td
+                className={cn(
+                  "border-r border-l-4 border-r-slate-200 px-2 py-1 align-top font-semibold text-slate-900 uppercase dark:border-r-slate-700 dark:text-slate-100",
+                  nameClass,
+                )}
+              >
                 {row.text}
               </td>
               <td className="px-1 py-0.5 align-top text-slate-800 dark:text-slate-200">
