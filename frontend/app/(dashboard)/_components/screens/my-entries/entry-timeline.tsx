@@ -236,7 +236,7 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
               onKeyDown={handleEditKeyDown}
               className="w-full resize-y rounded-lg border border-input bg-background px-3.5 py-2.5 text-[15px] leading-relaxed outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
             />
-            {entry.transportMode !== "PUBLIC_TRANSPORT" && (
+            {entry.transportMode === "COMPANY_VEHICLE" && (
               <div className="flex flex-wrap items-center gap-2">
                 <PhotoPickerButtons
                   disabled={
