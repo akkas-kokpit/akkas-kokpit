@@ -6,6 +6,7 @@ export const PERMISSIONS = [
   "pdks:manage",
   "pdks:admin",
   "pdks:late-alerts",
+  "pdks:special-days",
   "people:view",
   "my-teams:view",
   "my-signature:view",

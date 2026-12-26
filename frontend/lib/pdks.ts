@@ -69,6 +69,8 @@ export type PdksToday = {
   lateMinutes?: number;
   hasRemote?: boolean;
   holiday?: { date: string; name: string; half?: boolean } | null;
+  /** Özel çalışma günü (ör. cumartesi mesaisi): o gün iş günü sayılır */
+  specialDay?: { id: number; note: string | null; startTime: string | null; endTime: string | null; targetMinutes: number } | null;
   approvedLeaves?: { period: "FULL_DAY" | "MORNING" | "AFTERNOON" | "HOURS"; startTime: string | null; endTime: string | null }[];
   grossSeconds: number;
   breakSeconds: number;
@@ -297,6 +299,8 @@ export type PdksMonthDay = {
   /** 0 = Pazar … 6 = Cumartesi */
   weekday: number;
   holiday: { date: string; name: string; half?: boolean } | null;
+  /** Özel çalışma günü (ör. cumartesi mesaisi): o gün iş günü; saat ve hedef buradan */
+  special?: { startTime: string | null; endTime: string | null; targetMinutes: number; note: string | null } | null;
   /** Gelecek günler için null */
   report: PdksToday | null;
 };
@@ -372,6 +376,8 @@ export type PdksCalendarDay = {
   lateMinutes: number;
   remote: boolean;
   leave: string | null;
+  /** Özel çalışma günü (ör. cumartesi mesaisi): o günün saati, ör. "09:00–14:00" */
+  special?: string | null;
 };
 
 export type PdksCalendar = {

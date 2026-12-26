@@ -379,6 +379,7 @@ function DayCell({ day, label, onOpen }: { day: PdksCalendarDay | undefined; lab
 
   const title = [
     label,
+    day.special ? `Özel çalışma günü ${day.special}` : null,
     KIND_LABEL[day.kind],
     day.netSeconds || day.targetSeconds
       ? `Net ${hm(day.netSeconds)}${day.targetSeconds ? ` / hedef ${hm(day.targetSeconds)}` : ""}`
@@ -419,6 +420,8 @@ function DayCell({ day, label, onOpen }: { day: PdksCalendarDay | undefined; lab
       className={cn(
         "relative mx-auto inline-flex size-5 items-center justify-center rounded-md text-[11px] font-semibold transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none",
         box,
+        // Özel çalışma günü (ör. cumartesi mesaisi): mavi-yeşil çerçeve
+        day.special && "ring-2 ring-teal-500 ring-offset-1 ring-offset-card",
       )}
     >
       {icon}
@@ -437,6 +440,7 @@ function Legend() {
     { box: "bg-violet-500 text-white", icon: "İ", label: "İzinli" },
     { box: "bg-teal-600 text-white", icon: <Plus className="size-3" strokeWidth={3} />, label: "Tatilde çalıştı" },
     { box: "relative", icon: <span className="size-2 rounded-full bg-orange-500" />, label: "Geç kaldı" },
+    { box: "ring-2 ring-teal-500 ring-inset", icon: null, label: "Özel çalışma günü" },
     { box: "bg-muted", icon: null, label: "Hafta sonu / tatil" },
   ];
   return (

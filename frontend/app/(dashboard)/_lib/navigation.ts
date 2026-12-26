@@ -3,6 +3,7 @@ import {
   MapPin,
   SlidersHorizontal,
   CalendarCheck,
+  CalendarPlus,
   CalendarClock,
   CalendarDays,
   Car,
@@ -229,6 +230,17 @@ export const navigationItems = [
     icon: AlarmClock,
     permission: "pdks:late-alerts",
     permissionLabel: "Geç kalma uyarılarını görüntüle ve uyarı al",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    // Ayda 1-2 cumartesi gibi özel çalışma günleri: tüm şirket ya da seçilen
+    // ekipler için o günün saati ve molası. Ekiplere uygulama bildirimi gider.
+    label: "Özel Çalışma Günleri",
+    href: "/csys/ozel-calisma-gunleri",
+    icon: CalendarPlus,
+    permission: "pdks:special-days",
+    permissionLabel: "Özel çalışma günlerini (cumartesi mesaisi) yönet",
     permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
   },
