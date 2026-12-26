@@ -37,6 +37,11 @@ export type UserAccess = {
    * sürece bu rollerin izinlerine sahip. Ekipler sekmesinden değişir.
    */
   teamRoles?: TeamRoleSource[];
+  /**
+   * Ekipte olduğu ama "ekip rollerini almasın" denmiş roller: izin vermez,
+   * yalnız gösterilir. Eski backend göndermezse undefined.
+   */
+  blockedTeamRoles?: TeamRoleSource[];
   /** Rolünden gelmeyen, sadece bu kişiye açılmış izinler */
   extraPermissions: Permission[];
   /**

@@ -477,7 +477,7 @@ function PersonAccess({
               );
             })}
           </div>
-          {teamRoleIds.length > 0 && (
+          {(teamRoleIds.length > 0 || (person.blockedTeamRoles ?? []).length > 0) && (
             <div className="flex flex-col gap-1.5 rounded-lg bg-secondary/50 px-3 py-2.5">
               <span className="text-xs font-semibold text-muted-foreground">
                 Ekiplerinden gelen roller
@@ -498,9 +498,24 @@ function PersonAccess({
                     </li>
                   );
                 })}
+                {(person.blockedTeamRoles ?? []).map((item) => {
+                  const role = roles.find((r) => r.id === item.roleId);
+                  if (!role) return null;
+                  return (
+                    <li
+                      key={`blocked-${item.teamId}-${item.roleId}`}
+                      title="Kişi bu ekipte ama ekibin rollerini almıyor (Ekipler sekmesinde ayarlı)"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-dashed border-destructive/40 bg-destructive/5 px-3 text-[13px] text-destructive"
+                    >
+                      <span className="font-medium line-through">{role.name}</span>
+                      <span className="text-xs">· {item.teamName} · bu kişiye geçmiyor</span>
+                    </li>
+                  );
+                })}
               </ul>
               <span className="text-xs text-subtle">
-                Kişi bu ekiplerde kaldıkça geçerli. Değiştirmek için Ekipler sekmesi.
+                Kişi bu ekiplerde kaldıkça geçerli. Bir ekibin rollerinin bu kişiye geçmemesi
+                ya da yeniden geçmesi için Ekipler sekmesinde üye satırındaki ayar.
               </span>
             </div>
           )}

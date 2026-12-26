@@ -1143,15 +1143,34 @@ model TeamRole {
   createdAt DateTime @default(now())
   team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
   role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  /// Bu ekip rolünün geçmediği üyeler
+  memberBlocks TeamMemberRoleBlock[]
 
   @@id([teamId, roleId])
   @@index([roleId])
+}
+
+/// Ekip rolü bu üyeye geçmesin: üye ekipte kalır ama bu rolden izin almaz.
+/// Üye ekipten çıkınca ya da rol ekipten kaldırılınca kayıt kendiliğinden silinir.
+model TeamMemberRoleBlock {
+  teamId    Int
+  userId    Int
+  roleId    Int
+  createdAt DateTime @default(now())
+
+  member   TeamMember @relation(fields: [teamId, userId], references: [teamId, userId], onDelete: Cascade)
+  teamRole TeamRole   @relation(fields: [teamId, roleId], references: [teamId, roleId], onDelete: Cascade)
+
+  @@id([teamId, userId, roleId])
+  @@index([teamId, roleId])
 }
 
 model TeamMember {
   teamId    Int
   userId    Int
   createdAt DateTime @default(now())
+  /// Bu üyeye geçmeyen ekip rolleri (kişi ekipte kalır, o rolden izin almaz)
+  roleBlocks TeamMemberRoleBlock[]
 
   team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
