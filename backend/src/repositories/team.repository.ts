@@ -1,5 +1,6 @@
 import { prisma } from "../config/env.js";
 import { permissionHolderWhere } from "../utils/effective-permissions.js";
+import type { TeamRoleBlockInput } from "../types/team.js";
 
 const person = { id: true, firstName: true, lastName: true } as const;
 
@@ -9,7 +10,11 @@ const teamWithPeople = {
   // kayıtta onları kaydından da siler. Pasif yönetici görünür (yerine yenisi seçilmeli).
   members: {
     where: { user: { isActive: true } },
-    select: { user: { select: person } },
+    select: {
+      user: { select: person },
+      // Bu üyeye geçmeyen ekip rolleri
+      roleBlocks: { select: { roleId: true } },
+    },
     orderBy: { user: { firstName: "asc" } },
   },
   roles: {
@@ -59,19 +64,31 @@ export class TeamRepository {
     managerId: number;
     memberIds: number[];
     roleIds: number[];
+    roleBlocks: TeamRoleBlockInput[];
   }) {
-    return prisma.team.create({
-      data: {
-        name: data.name,
-        managerId: data.managerId,
-        members: {
-          create: data.memberIds.map((userId) => ({ userId })),
+    return prisma.$transaction(async (tx) => {
+      const team = await tx.team.create({
+        data: {
+          name: data.name,
+          managerId: data.managerId,
+          members: {
+            create: data.memberIds.map((userId) => ({ userId })),
+          },
+          roles: {
+            create: data.roleIds.map((roleId) => ({ roleId })),
+          },
         },
-        roles: {
-          create: data.roleIds.map((roleId) => ({ roleId })),
-        },
-      },
-      include: teamWithPeople,
+      });
+      if (data.roleBlocks.length > 0) {
+        await tx.teamMemberRoleBlock.createMany({
+          data: data.roleBlocks.map((b) => ({ teamId: team.id, ...b })),
+          skipDuplicates: true,
+        });
+      }
+      return tx.team.findUniqueOrThrow({
+        where: { id: team.id },
+        include: teamWithPeople,
+      });
     });
   }
 
@@ -87,6 +104,8 @@ export class TeamRepository {
       managerId?: number;
       memberIds?: number[];
       roleIds?: number[];
+      /** Verilirse üyeye geçmeyen ekip rolleri bu listeyle eşitlenir */
+      roleBlocks?: TeamRoleBlockInput[];
     },
   ) {
     return prisma.$transaction(async (tx) => {
@@ -108,6 +127,24 @@ export class TeamRepository {
           data: data.roleIds.map((roleId) => ({ teamId: id, roleId })),
           skipDuplicates: true,
         });
+      }
+
+      // Üyeler ve roller yazıldıktan sonra: ekipten çıkan üyenin / ekipten
+      // kaldırılan rolün kayıtları zaten kendiliğinden silinmiştir
+      if (data.roleBlocks) {
+        const keep = data.roleBlocks;
+        await tx.teamMemberRoleBlock.deleteMany({
+          where: {
+            teamId: id,
+            NOT: { OR: keep.length ? keep.map((b) => ({ userId: b.userId, roleId: b.roleId })) : [{ userId: -1 }] },
+          },
+        });
+        if (keep.length > 0) {
+          await tx.teamMemberRoleBlock.createMany({
+            data: keep.map((b) => ({ teamId: id, ...b })),
+            skipDuplicates: true,
+          });
+        }
       }
 
       return tx.team.update({

@@ -3,6 +3,7 @@ import type { TeamRepository } from "../repositories/team.repository.js";
 import type {
   CreateTeamInput,
   TeamItem,
+  TeamRoleBlockInput,
   UpdateTeamInput,
 } from "../types/team.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -11,6 +12,31 @@ import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 type TeamRow = NonNullable<Awaited<ReturnType<TeamRepository["findById"]>>>;
 
 const unique = <T>(list: T[] = []): T[] => [...new Set(list)];
+
+/** Yalnız ekipte kalan üyeler ve ekibin rolleri için; tekrarsız */
+function cleanBlocks(
+  blocks: TeamRoleBlockInput[],
+  memberIds: number[],
+  roleIds: number[],
+): TeamRoleBlockInput[] {
+  const seen = new Set<string>();
+  return blocks.filter((b) => {
+    const key = `${b.userId}:${b.roleId}`;
+    if (seen.has(key) || !memberIds.includes(b.userId) || !roleIds.includes(b.roleId)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Kişiye geçmeyen ekip rolleri: sıralı anahtar (önce / sonra karşılaştırmak için) */
+const blocksOf = (blocks: TeamRoleBlockInput[], userId: number) =>
+  blocks
+    .filter((b) => b.userId === userId)
+    .map((b) => b.roleId)
+    .sort((a, b) => a - b)
+    .join(",");
 
 export class TeamService {
   constructor(private readonly teamRepository: TeamRepository) {}
@@ -27,6 +53,7 @@ export class TeamService {
       unique(payload.memberIds).filter((id) => id !== payload.managerId),
     );
     const roleIds = unique(payload.roleIds);
+    const roleBlocks = cleanBlocks(payload.roleBlocks ?? [], memberIds, roleIds);
     await this.assertActive([payload.managerId], "manager");
     await this.assertActive(memberIds, "member");
     await this.assertRoles(roleIds);
@@ -35,6 +62,8 @@ export class TeamService {
       peopleAfter: [payload.managerId, ...memberIds],
       rolesBefore: [],
       rolesAfter: roleIds,
+      blocksBefore: "",
+      blocksAfter: blocksOf(roleBlocks, actorId),
     });
 
     try {
@@ -43,6 +72,7 @@ export class TeamService {
         managerId: payload.managerId,
         memberIds,
         roleIds,
+        roleBlocks,
       });
       await this.teamRepository.ensureReportReader(payload.managerId);
       return this.serialize(team);
@@ -100,11 +130,23 @@ export class TeamService {
     const roleIds = payload.roleIds ? unique(payload.roleIds) : undefined;
     if (roleIds) await this.assertRoles(roleIds);
 
+    // Üyeye geçmeyen ekip rolleri: yalnız ekipte kalan üyeler ve ekibin rolleri
+    const finalRoleIds = roleIds ?? rolesBefore;
+    const blocksNow: TeamRoleBlockInput[] = current.members.flatMap((m) =>
+      m.roleBlocks.map((b) => ({ userId: m.user.id, roleId: b.roleId })),
+    );
+    const roleBlocks = payload.roleBlocks
+      ? cleanBlocks(payload.roleBlocks, cleanMembers, finalRoleIds)
+      : undefined;
+    const blocksAfter = cleanBlocks(roleBlocks ?? blocksNow, cleanMembers, finalRoleIds);
+
     await this.assertNotSelfGrant(actorId, {
       peopleBefore: [current.managerId, ...current.members.map((m) => m.user.id)],
       peopleAfter: [managerId, ...cleanMembers],
       rolesBefore,
       rolesAfter: roleIds ?? rolesBefore,
+      blocksBefore: blocksOf(blocksNow, actorId),
+      blocksAfter: blocksOf(blocksAfter, actorId),
     });
 
     try {
@@ -119,6 +161,7 @@ export class TeamService {
             ? cleanMembers
             : undefined,
         roleIds,
+        roleBlocks,
       });
       await this.teamRepository.ensureReportReader(managerId);
       return this.serialize(team);
@@ -227,6 +270,9 @@ export class TeamService {
       peopleAfter: number[];
       rolesBefore: number[];
       rolesAfter: number[];
+      /** Kişiye bu ekipte geçmeyen ekip rolleri (önce / sonra) */
+      blocksBefore: string;
+      blocksAfter: string;
     },
   ): Promise<void> {
     const inBefore = change.peopleBefore.includes(actorId);
@@ -237,7 +283,9 @@ export class TeamService {
       change.rolesBefore.length !== change.rolesAfter.length ||
       change.rolesBefore.some((id) => !change.rolesAfter.includes(id));
     const hasRoles = change.rolesBefore.length > 0 || change.rolesAfter.length > 0;
-    const affectsMe = rolesChanged || (inBefore !== inAfter && hasRoles);
+    const blockChanged = change.blocksBefore !== change.blocksAfter && hasRoles;
+    const affectsMe =
+      rolesChanged || (inBefore !== inAfter && hasRoles) || blockChanged;
     if (!affectsMe) return;
 
     if (await this.teamRepository.isAdmin(actorId)) return;
@@ -263,7 +311,10 @@ export class TeamService {
       id: team.id,
       name: team.name,
       manager: team.manager,
-      members: team.members.map((member) => member.user),
+      members: team.members.map((member) => ({
+        ...member.user,
+        blockedRoleIds: member.roleBlocks.map((b) => b.roleId),
+      })),
       roles: team.roles.map((item) => item.role),
     };
   }
