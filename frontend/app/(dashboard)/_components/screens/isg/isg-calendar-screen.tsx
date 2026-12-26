@@ -822,22 +822,41 @@ export function IsgCalendarScreen() {
     const key = (value: string | null | undefined) =>
       (value ?? "").trim().toLocaleLowerCase("tr-TR");
     const wanted = key(text);
-    const mine = (data?.firms ?? []).find(
-      (firm) =>
-        firm.isOwn &&
-        firm.status === "ACTIVE" &&
-        [firm.displayName, firm.name, firm.shortName].some(
-          (name) => key(name) === wanted,
-        ),
+    // Takvimdeki kısa ad birden çok firmaya uyabilir: unvan tutmuyorsa ve ad
+    // tek firmaya uymuyorsa yanlış firma konmasın, kullanıcı listeden seçsin
+    const pick = <T extends { name: string; displayName: string }>(
+      firms: T[],
+    ): T | "many" | undefined => {
+      const exact = firms.find((firm) => key(firm.name) === wanted);
+      if (exact) return exact;
+      const same = firms.filter((firm) => key(firm.displayName) === wanted);
+      return same.length > 1 ? "many" : same[0];
+    };
+    const askToChoose = () =>
+      showToast({
+        kind: "error",
+        title: `“${text}” adıyla birden çok firma var.`,
+        description: "Sağdaki listede arayıp doğru olanı güne sürükleyin.",
+      });
+    const mine = pick(
+      (data?.firms ?? []).filter(
+        (firm) => firm.isOwn && firm.status === "ACTIVE",
+      ),
     );
+    if (mine === "many") {
+      askToChoose();
+      return;
+    }
     if (mine) {
       await addToDay({ type: "firm", firmId: mine.id }, date);
       return;
     }
     try {
-      const found = (await searchIsgFirms(text, expertParam)).find((firm) =>
-        [firm.displayName, firm.name].some((name) => key(name) === wanted),
-      );
+      const found = pick(await searchIsgFirms(text, expertParam));
+      if (found === "many") {
+        askToChoose();
+        return;
+      }
       if (found) {
         await addToDay(
           {

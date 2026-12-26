@@ -207,7 +207,8 @@ export class IsgImportService {
     });
     const firms: LoadedFirm[] = rows.map(({ expert, ...firm }) => {
       const displayName = displayFirmName(firm);
-      const names = [...new Set([firm.name, displayName, autoShortName(firm.name)])];
+      // Takvimdeki iki kelimelik ad eşleştirmede kullanılmaz: "REMTA MAKİNA" iki firmaya uyabilir
+      const names = [...new Set([firm.name, firm.shortName?.trim() || firm.name, autoShortName(firm.name)])];
       return {
         ...firm,
         displayName,
