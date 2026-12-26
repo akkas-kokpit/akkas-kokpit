@@ -418,7 +418,7 @@ export function copyIsgPreviousMonth(input: {
   expertId?: number | null;
   month: string;
 }) {
-  return apiFetch<{ copied: number; skipped: number }>(
+  return apiFetch<{ copied: number; skipped: number; undo: IsgImportUndo }>(
     "/isg/calendar/copy-previous",
     {
       method: "POST",
@@ -526,7 +526,7 @@ export function runIsgImport(
   });
 }
 
-/** Son yüklemeyi geri alır (gidildi işaretlenen kayıtlar kalır) */
+/** Son yüklemeyi ya da ay kopyasını geri alır (gidildi işaretlenen kayıtlar kalır) */
 export function undoIsgImport(input: {
   expertId?: number | null;
   month: string;
