@@ -252,7 +252,7 @@ export function TeamEditor({
       ) : (
         <TeamForm
           // Ekip yeniden yüklenince (ör. biri pasife alındı) form da tazelenir
-          key={`${String(selected)}:${team ? `${team.manager.id}-${team.members.map((m) => m.id).join(",")}-${(team.roles ?? []).map((r) => r.id).join(",")}` : ""}:${inactiveIds.size}`}
+          key={`${String(selected)}:${team ? `${team.manager.id}-${team.members.map((m) => `${m.id}${m.receivesTeamRoles === false ? "x" : ""}`).join(",")}-${(team.roles ?? []).map((r) => r.id).join(",")}` : ""}:${inactiveIds.size}`}
           team={team}
           people={people}
           roles={roles}
@@ -301,6 +301,15 @@ function TeamForm({
     () => team?.roles?.map((r) => r.id) ?? [],
     [team],
   );
+  // Ekipte kalıp ekibin rollerini ALMAYAN üyeler
+  const initialNoRoleIds = useMemo(
+    () =>
+      team?.members
+        .filter((m) => m.receivesTeamRoles === false)
+        .map((m) => m.id)
+        .filter((id) => initialMemberIds.includes(id)) ?? [],
+    [team, initialMemberIds],
+  );
   // Admin rolü ekibe verilmez; kişiye tek tek verilir
   const teamRoleOptions = roles.filter((r) => !r.isSystem);
 
@@ -308,6 +317,7 @@ function TeamForm({
   const [managerId, setManagerId] = useState<number | null>(initialManagerId);
   const [memberIds, setMemberIds] = useState<number[]>(initialMemberIds);
   const [roleIds, setRoleIds] = useState<number[]>(initialRoleIds);
+  const [noRoleIds, setNoRoleIds] = useState<number[]>(initialNoRoleIds);
   const [pickId, setPickId] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -334,29 +344,44 @@ function TeamForm({
     name.trim() !== initialName ||
     managerId !== initialManagerId ||
     !sameSet(memberIds, initialMemberIds) ||
-    !sameSet(roleIds, initialRoleIds);
+    !sameSet(roleIds, initialRoleIds) ||
+    !sameSet(noRoleIds, initialNoRoleIds);
 
   function update(next: {
     name?: string;
     managerId?: number | null;
     memberIds?: number[];
     roleIds?: number[];
+    noRoleIds?: number[];
   }) {
     const n = next.name ?? name;
     const m = next.managerId !== undefined ? next.managerId : managerId;
     const ids = next.memberIds ?? memberIds;
     const rIds = next.roleIds ?? roleIds;
+    // Ekipten çıkan / yönetici olan kişinin "rolleri almasın" ayarı düşer
+    const nIds = (next.noRoleIds ?? noRoleIds).filter((id) => ids.includes(id));
     if (next.name !== undefined) setName(n);
     if (next.managerId !== undefined) setManagerId(m);
     if (next.memberIds) setMemberIds(ids);
     if (next.roleIds) setRoleIds(rIds);
+    setNoRoleIds(nIds);
     setError(null);
     onDirtyChange(
       n.trim() !== initialName ||
       m !== initialManagerId ||
       !sameSet(ids, initialMemberIds) ||
-      !sameSet(rIds, initialRoleIds),
+      !sameSet(rIds, initialRoleIds) ||
+      !sameSet(nIds, initialNoRoleIds),
     );
+  }
+
+  /** Üye ekipte kalsın ama ekibin rollerini almasın / yeniden alsın */
+  function toggleNoRole(id: number) {
+    update({
+      noRoleIds: noRoleIds.includes(id)
+        ? noRoleIds.filter((m) => m !== id)
+        : [...noRoleIds, id],
+    });
   }
 
   function toggleRole(id: number) {
@@ -387,6 +412,7 @@ function TeamForm({
     setManagerId(initialManagerId);
     setMemberIds(initialMemberIds);
     setRoleIds(initialRoleIds);
+    setNoRoleIds(initialNoRoleIds);
     setError(null);
     onDirtyChange(false);
   }
@@ -404,7 +430,13 @@ function TeamForm({
 
     setIsSaving(true);
     try {
-      const input = { name: trimmed, managerId, memberIds, roleIds };
+      const input = {
+        name: trimmed,
+        managerId,
+        memberIds,
+        roleIds,
+        noRoleMemberIds: noRoleIds.filter((id) => memberIds.includes(id)),
+      };
       const saved = isNew
         ? await createTeam(input)
         : await updateTeam(team.id, input);
@@ -566,8 +598,9 @@ function TeamForm({
         )}
         {roleIds.length > 0 && (
           <p className="text-xs text-subtle">
-            {members.length + (managerId ? 1 : 0)} kişi bu rolleri alıyor
+            {members.filter((p) => !noRoleIds.includes(p.id)).length + (managerId ? 1 : 0)} kişi bu rolleri alıyor
             {managerId && manager ? ` (yönetici ${fullName(manager)} dahil)` : ""}.
+            {noRoleIds.length > 0 ? ` ${noRoleIds.length} üye ekipte ama rolleri almıyor.` : ""}{" "}
             Admin rolü ekibe verilemez.
           </p>
         )}
@@ -586,6 +619,7 @@ function TeamForm({
           const others = (teamsOf.get(person.id) ?? []).filter(
             (n) => n !== initialName,
           );
+          const noRole = noRoleIds.includes(person.id);
           return (
             <li
               key={person.id}
@@ -603,6 +637,35 @@ function TeamForm({
                   {others.length > 0 ? `Ayrıca: ${others.join(", ")}` : "Sadece bu ekipte"}
                 </span>
               </span>
+              {roleIds.length > 0 &&
+                (noRole ? (
+                  <span className="inline-flex shrink-0 items-center gap-1.5">
+                    <span
+                      className="rounded-full border border-destructive/40 bg-destructive/5 px-2.5 py-0.5 text-xs font-medium text-destructive"
+                      title="Bu kişi ekipte kalır ama ekibin rollerinden hiçbir izin almaz. Rol sonradan değişse de ona geçmez."
+                    >
+                      Ekip rollerini almıyor
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => toggleNoRole(person.id)}
+                      className="text-xs font-medium text-primary underline-offset-2 hover:underline"
+                    >
+                      Geri ver
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => toggleNoRole(person.id)}
+                    title="Kişi ekipte kalsın ama ekibin rollerinden izin almasın"
+                    className="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-destructive hover:underline"
+                  >
+                    Ekip rollerini almasın
+                  </button>
+                ))}
               <Button
                 variant="outline"
                 size="icon"

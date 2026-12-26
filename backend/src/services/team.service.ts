@@ -27,6 +27,9 @@ export class TeamService {
       unique(payload.memberIds).filter((id) => id !== payload.managerId),
     );
     const roleIds = unique(payload.roleIds);
+    const noRoleMemberIds = unique(payload.noRoleMemberIds).filter((id) =>
+      memberIds.includes(id),
+    );
     await this.assertActive([payload.managerId], "manager");
     await this.assertActive(memberIds, "member");
     await this.assertRoles(roleIds);
@@ -35,6 +38,8 @@ export class TeamService {
       peopleAfter: [payload.managerId, ...memberIds],
       rolesBefore: [],
       rolesAfter: roleIds,
+      blockedBefore: false,
+      blockedAfter: noRoleMemberIds.includes(actorId),
     });
 
     try {
@@ -43,6 +48,7 @@ export class TeamService {
         managerId: payload.managerId,
         memberIds,
         roleIds,
+        noRoleMemberIds,
       });
       await this.teamRepository.ensureReportReader(payload.managerId);
       return this.serialize(team);
@@ -100,11 +106,22 @@ export class TeamService {
     const roleIds = payload.roleIds ? unique(payload.roleIds) : undefined;
     if (roleIds) await this.assertRoles(roleIds);
 
+    // Ekip rollerini almayacak üyeler: yalnız ekipte kalan üyeler (yönetici hariç)
+    const blockedNow = current.members
+      .filter((m) => !m.receivesTeamRoles)
+      .map((m) => m.user.id);
+    const noRoleMemberIds = payload.noRoleMemberIds
+      ? unique(payload.noRoleMemberIds).filter((id) => cleanMembers.includes(id))
+      : undefined;
+    const blockedAfter = noRoleMemberIds ?? blockedNow;
+
     await this.assertNotSelfGrant(actorId, {
       peopleBefore: [current.managerId, ...current.members.map((m) => m.user.id)],
       peopleAfter: [managerId, ...cleanMembers],
       rolesBefore,
       rolesAfter: roleIds ?? rolesBefore,
+      blockedBefore: blockedNow.includes(actorId),
+      blockedAfter: blockedAfter.includes(actorId),
     });
 
     try {
@@ -119,6 +136,7 @@ export class TeamService {
             ? cleanMembers
             : undefined,
         roleIds,
+        noRoleMemberIds,
       });
       await this.teamRepository.ensureReportReader(managerId);
       return this.serialize(team);
@@ -227,6 +245,9 @@ export class TeamService {
       peopleAfter: number[];
       rolesBefore: number[];
       rolesAfter: number[];
+      /** Kişi bu ekipte "ekip rollerini almasın" mı (önce / sonra) */
+      blockedBefore: boolean;
+      blockedAfter: boolean;
     },
   ): Promise<void> {
     const inBefore = change.peopleBefore.includes(actorId);
@@ -237,7 +258,9 @@ export class TeamService {
       change.rolesBefore.length !== change.rolesAfter.length ||
       change.rolesBefore.some((id) => !change.rolesAfter.includes(id));
     const hasRoles = change.rolesBefore.length > 0 || change.rolesAfter.length > 0;
-    const affectsMe = rolesChanged || (inBefore !== inAfter && hasRoles);
+    const blockChanged = change.blockedBefore !== change.blockedAfter && hasRoles;
+    const affectsMe =
+      rolesChanged || (inBefore !== inAfter && hasRoles) || blockChanged;
     if (!affectsMe) return;
 
     if (await this.teamRepository.isAdmin(actorId)) return;
@@ -263,7 +286,10 @@ export class TeamService {
       id: team.id,
       name: team.name,
       manager: team.manager,
-      members: team.members.map((member) => member.user),
+      members: team.members.map((member) => ({
+        ...member.user,
+        receivesTeamRoles: member.receivesTeamRoles,
+      })),
       roles: team.roles.map((item) => item.role),
     };
   }

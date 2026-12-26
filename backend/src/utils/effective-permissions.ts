@@ -45,8 +45,12 @@ export const PERMISSION_SOURCES = {
   extraPermissions: { select: { permission: true } },
   // Kişiye özel kapatılanlar: rolünden / ekibinden gelse bile kapalı
   deniedPermissions: { select: { permission: true } },
-  // Ekip rolleri: kişi üyesi olduğu ekiplerin rollerini alır
-  teamMemberships: { select: { team: { select: TEAM_ROLE_SOURCE } } },
+  // Ekip rolleri: kişi üyesi olduğu ekiplerin rollerini alır. "Ekip rollerini
+  // almasın" denmiş üyelikler sayılmaz (kişi ekipte kalır, rolden izin almaz).
+  teamMemberships: {
+    where: { receivesTeamRoles: true },
+    select: { team: { select: TEAM_ROLE_SOURCE } },
+  },
   // Yönettiği ekipler: hem ekip rolleri hem izin sayfalarının otomatik açılması için
   managedTeams: { select: TEAM_ROLE_SOURCE },
   // Yarı zamanlı ve danışmanlarda izin modülü kapalı: çalışma şekli
@@ -78,7 +82,10 @@ type PermissionSourceUser = {
   extraPermissions: { permission: string }[];
   /** Kişiye özel kapatılan izinler. Eski sorgularda olmayabilir. */
   deniedPermissions?: { permission: string }[];
-  /** Üyesi olduğu ekipler (rolleriyle). Eski sorgularda olmayabilir. */
+  /**
+   * Üyesi olduğu ve rollerini aldığı ekipler (rolleriyle). "Ekip rollerini
+   * almasın" denmiş üyelikler sorguda süzülür. Eski sorgularda olmayabilir.
+   */
   teamMemberships?: { team: TeamRoleSource }[];
   /** Yönettiği ekipler; roles yoksa yalnız "yönetici mi" bilgisi için kullanılır */
   managedTeams: TeamRoleSource[];
@@ -218,7 +225,12 @@ export function permissionHolderWhere(permission: string) {
   return [
     { extraPermissions: { some: { permission } }, ...notDenied },
     { roleAssignments: { some: viaRole }, ...notDenied },
-    { teamMemberships: { some: { team: { roles: { some: viaRole } } } }, ...notDenied },
+    {
+      teamMemberships: {
+        some: { receivesTeamRoles: true, team: { roles: { some: viaRole } } },
+      },
+      ...notDenied,
+    },
     { managedTeams: { some: { roles: { some: viaRole } } }, ...notDenied },
   ];
 }

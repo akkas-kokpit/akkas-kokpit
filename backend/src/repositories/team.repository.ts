@@ -9,7 +9,7 @@ const teamWithPeople = {
   // kayıtta onları kaydından da siler. Pasif yönetici görünür (yerine yenisi seçilmeli).
   members: {
     where: { user: { isActive: true } },
-    select: { user: { select: person } },
+    select: { receivesTeamRoles: true, user: { select: person } },
     orderBy: { user: { firstName: "asc" } },
   },
   roles: {
@@ -59,13 +59,17 @@ export class TeamRepository {
     managerId: number;
     memberIds: number[];
     roleIds: number[];
+    noRoleMemberIds: number[];
   }) {
     return prisma.team.create({
       data: {
         name: data.name,
         managerId: data.managerId,
         members: {
-          create: data.memberIds.map((userId) => ({ userId })),
+          create: data.memberIds.map((userId) => ({
+            userId,
+            receivesTeamRoles: !data.noRoleMemberIds.includes(userId),
+          })),
         },
         roles: {
           create: data.roleIds.map((roleId) => ({ roleId })),
@@ -87,6 +91,8 @@ export class TeamRepository {
       managerId?: number;
       memberIds?: number[];
       roleIds?: number[];
+      /** Verilirse: listedekiler ekip rollerini almaz, diğer üyeler alır */
+      noRoleMemberIds?: number[];
     },
   ) {
     return prisma.$transaction(async (tx) => {
@@ -97,6 +103,17 @@ export class TeamRepository {
         await tx.teamMember.createMany({
           data: data.memberIds.map((userId) => ({ teamId: id, userId })),
           skipDuplicates: true,
+        });
+      }
+
+      if (data.noRoleMemberIds) {
+        await tx.teamMember.updateMany({
+          where: { teamId: id, userId: { in: data.noRoleMemberIds }, receivesTeamRoles: true },
+          data: { receivesTeamRoles: false },
+        });
+        await tx.teamMember.updateMany({
+          where: { teamId: id, userId: { notIn: data.noRoleMemberIds }, receivesTeamRoles: false },
+          data: { receivesTeamRoles: true },
         });
       }
 

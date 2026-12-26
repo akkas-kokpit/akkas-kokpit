@@ -35,6 +35,11 @@ export type UserAccessItem = {
    * sürece bu rollerin izinlerine sahiptir. Buradan değiştirilmez, Ekipler'den.
    */
   teamRoles: TeamRoleSource[];
+  /**
+   * Üyesi olduğu ekipte "ekip rollerini almasın" denmiş roller: kişi ekipte
+   * ama bu rollerden izin almıyor. Yalnız gösterim için; Ekipler'den değişir.
+   */
+  blockedTeamRoles: TeamRoleSource[];
   /** Rolünden gelmeyen, sadece bu kişiye açılmış izinler */
   extraPermissions: Permission[];
   /**

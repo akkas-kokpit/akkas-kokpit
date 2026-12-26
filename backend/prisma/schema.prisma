@@ -1152,6 +1152,8 @@ model TeamMember {
   teamId    Int
   userId    Int
   createdAt DateTime @default(now())
+  /// false: kişi ekipte kalır ama ekibin rollerinden izin almaz
+  receivesTeamRoles Boolean @default(true)
 
   team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

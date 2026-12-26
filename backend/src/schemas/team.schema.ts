@@ -20,6 +20,7 @@ export const createTeamSchema = z.object({
     managerId: personId,
     memberIds: z.array(personId).max(500).optional(),
     roleIds: roleIds.optional(),
+    noRoleMemberIds: z.array(personId).max(500).optional(),
   }),
 });
 
@@ -31,13 +32,15 @@ export const updateTeamSchema = z.object({
       managerId: personId.optional(),
       memberIds: z.array(personId).max(500).optional(),
       roleIds: roleIds.optional(),
+      noRoleMemberIds: z.array(personId).max(500).optional(),
     })
     .refine(
       (data) =>
         data.name !== undefined ||
         data.managerId !== undefined ||
         data.memberIds !== undefined ||
-        data.roleIds !== undefined,
+        data.roleIds !== undefined ||
+        data.noRoleMemberIds !== undefined,
       "Değiştirilecek bir alan gönderilmelidir.",
     ),
 });

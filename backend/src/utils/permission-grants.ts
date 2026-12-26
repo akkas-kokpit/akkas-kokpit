@@ -77,6 +77,7 @@ export async function findPermissionNews(
         },
       },
       teamMemberships: {
+        where: { receivesTeamRoles: true },
         select: { createdAt: true, team: { select: TEAM_ROLES_WITH_DATES } },
       },
       managedTeams: { select: TEAM_ROLES_WITH_DATES },

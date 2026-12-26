@@ -251,14 +251,19 @@ export class RoleService {
 
   /* ---------- Yardımcılar ---------- */
 
-  /** Kişinin yönettiği ve üyesi olduğu ekiplerden gelen roller (tekrarsız) */
+  /**
+   * Kişinin yönettiği ve üyesi olduğu ekiplerden gelen roller (tekrarsız).
+   * "Ekip rollerini almasın" denmiş üyelikler sayılmaz; yönetici her zaman alır.
+   */
   private teamRolesOf(user: {
-    teamMemberships: { team: TeamWithRoleIds }[];
+    teamMemberships: { receivesTeamRoles: boolean; team: TeamWithRoleIds }[];
     managedTeams: TeamWithRoleIds[];
   }): TeamRoleSource[] {
     const teams = [
       ...user.managedTeams,
-      ...user.teamMemberships.map((item) => item.team),
+      ...user.teamMemberships
+        .filter((item) => item.receivesTeamRoles)
+        .map((item) => item.team),
     ];
     const seen = new Set<string>();
     const result: TeamRoleSource[] = [];
@@ -271,6 +276,23 @@ export class RoleService {
       }
     }
     return result;
+  }
+
+  /** Üyesi olduğu ama "ekip rollerini almasın" denmiş ekiplerin rolleri */
+  private blockedTeamRolesOf(user: {
+    teamMemberships: { receivesTeamRoles: boolean; team: TeamWithRoleIds }[];
+    managedTeams: TeamWithRoleIds[];
+  }): TeamRoleSource[] {
+    const managed = new Set(user.managedTeams.map((team) => team.id));
+    return user.teamMemberships
+      .filter((item) => !item.receivesTeamRoles && !managed.has(item.team.id))
+      .flatMap(({ team }) =>
+        team.roles.map(({ roleId }) => ({
+          roleId,
+          teamId: team.id,
+          teamName: team.name,
+        })),
+      );
   }
 
   private async findRoleOrThrow(roleId: number): Promise<RoleRow> {
@@ -352,7 +374,7 @@ export class RoleService {
     email: string;
     isActive: boolean;
     roleAssignments: { roleId: number }[];
-    teamMemberships: { team: TeamWithRoleIds }[];
+    teamMemberships: { receivesTeamRoles: boolean; team: TeamWithRoleIds }[];
     managedTeams: TeamWithRoleIds[];
     extraPermissions: { permission: string }[];
     deniedPermissions: { permission: string }[];
@@ -367,6 +389,7 @@ export class RoleService {
       isActive: user.isActive,
       roleIds: user.roleAssignments.map((item) => item.roleId),
       teamRoles: this.teamRolesOf(user),
+      blockedTeamRoles: this.blockedTeamRolesOf(user),
       extraPermissions: user.extraPermissions
         .map((item) => item.permission)
         .filter((p): p is Permission => isPermission(p)),

@@ -36,7 +36,10 @@ async function teamSnapshot(id: number) {
         name: true,
         manager: { select: { firstName: true, lastName: true } },
         members: {
-          select: { user: { select: { firstName: true, lastName: true } } },
+          select: {
+            receivesTeamRoles: true,
+            user: { select: { firstName: true, lastName: true } },
+          },
         },
         roles: { select: { role: { select: { name: true } } } },
       },
@@ -47,9 +50,17 @@ async function teamSnapshot(id: number) {
     name: team.name,
     manager: personName(team.manager),
     members: team.members.map((member) => personName(member.user)),
+    noRole: team.members
+      .filter((member) => !member.receivesTeamRoles)
+      .map((member) => personName(member.user)),
     roles: team.roles.map((item) => item.role.name),
   };
 }
+
+/** Ekipte olup ekibin rollerini almayan üyelerin adları */
+const noRoleNames = (team: {
+  members: { firstName: string; lastName: string; receivesTeamRoles: boolean }[];
+}) => team.members.filter((m) => !m.receivesTeamRoles).map(personName);
 
 export class TeamController {
   constructor(private readonly teamService: TeamService) {}
@@ -80,7 +91,7 @@ export class TeamController {
         action: AuditAction.CREATE,
         module: AuditModule.TEAM,
         entityId: team.id,
-        details: `Ekip oluşturuldu: ${team.name}, yönetici ${personName(team.manager)}${team.members.length ? `, üyeler: ${team.members.map(personName).join(", ")}` : ""}${team.roles.length ? `, roller: ${team.roles.map((role) => role.name).join(", ")}` : ""}`,
+        details: `Ekip oluşturuldu: ${team.name}, yönetici ${personName(team.manager)}${team.members.length ? `, üyeler: ${team.members.map(personName).join(", ")}` : ""}${team.roles.length ? `, roller: ${team.roles.map((role) => role.name).join(", ")}` : ""}${noRoleNames(team).length ? `, ekip rollerini almayan üyeler: ${noRoleNames(team).join(", ")}` : ""}`,
         ipAddress: req.ip,
       });
       res.status(HTTP_STATUS.CREATED).json({ team });
@@ -113,6 +124,10 @@ export class TeamController {
         auditListDiff(before?.roles ?? [], team.roles.map((role) => role.name), {
           added: "verilen roller",
           removed: "alınan roller",
+        }),
+        auditListDiff(before?.noRole ?? [], noRoleNames(team), {
+          added: "ekip rollerini almayacak üyeler",
+          removed: "ekip rollerini yeniden alacak üyeler",
         }),
       ]);
       await writeAudit({
