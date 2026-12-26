@@ -5,6 +5,7 @@ import {
   requirePasswordChanged,
   requirePermission,
 } from "../middlewares/auth.js";
+import { isgCalendarUpload } from "../middlewares/isg-calendar-upload.js";
 import { validate } from "../middlewares/validate.js";
 import { isgController } from "../modules/isg/isg.module.js";
 import {
@@ -14,6 +15,8 @@ import {
   answerIsgFirmMatchSchema,
   linkIsgFirmSchema,
   copyIsgMonthSchema,
+  importIsgCalendarSchema,
+  undoIsgImportSchema,
   moveIsgDaySchema,
   createIsgEntrySchema,
   createIsgFirmsSchema,
@@ -40,6 +43,8 @@ const firms = requirePermission("isg-firms:manage", "isg-calendar:manage", "isg:
 const calendar = requirePermission("isg-calendar:manage", "isg:view-all");
 
 isgRouter.get("/experts", firms, isgController.experts);
+// Yönetici: uzman listesinde olmayan kişiyi adıyla arama
+isgRouter.get("/people", firms, isgController.searchPeople);
 
 /* ---------- Firmalar ---------- */
 isgRouter.get("/firms", firms, isgController.listFirms);
@@ -72,6 +77,15 @@ isgRouter.post(
   validate(copyIsgMonthSchema),
   isgController.copyPreviousMonth,
 );
+// Uzmanın Excel programını takvime aktar: seçimler gelmezse yalnız önizleme döner
+isgRouter.post(
+  "/calendar/import",
+  calendar,
+  isgCalendarUpload,
+  validate(importIsgCalendarSchema),
+  isgController.importCalendar,
+);
+isgRouter.post("/calendar/import/undo", calendar, validate(undoIsgImportSchema), isgController.undoImport);
 isgRouter.put("/calendar/day-notes", calendar, validate(saveIsgDayNoteSchema), isgController.saveDayNote);
 // Yönetici: bir uzmanın gününü başka uzmana / güne taşı
 isgRouter.post("/calendar/move-day", calendar, validate(moveIsgDaySchema), isgController.moveDay);

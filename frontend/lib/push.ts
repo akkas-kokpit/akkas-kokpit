@@ -309,15 +309,23 @@ async function requestAndSubscribeInner(): Promise<string> {
   }
 }
 
-export type TestPushType = "daily-report" | "daily-entry" | "greeting" | "greeting-mirac";
+export type TestPushType = "daily-report" | "daily-entry" | "greeting";
+
+/** Bildirimi gönderilecek kutlama; günü kişiye göre değişen doğum gününde day null */
+export type PushGreeting = { id: string; day: string | null; hour: number; title: string };
+
+export async function getPushGreetings(): Promise<PushGreeting[]> {
+  return (await apiFetch<{ greetings: PushGreeting[] }>("/push/greetings")).greetings;
+}
 
 /** Deneme: kişinin bildirim açık bütün cihazlarına */
 export async function sendTestPush(
   type: TestPushType = "daily-report",
+  greetingId?: string,
 ): Promise<{ delivered: number; failed: number }> {
   return apiFetch<{ delivered: number; failed: number }>("/push/test", {
     method: "POST",
-    body: JSON.stringify({ type }),
+    body: JSON.stringify({ type, greetingId }),
   });
 }
 

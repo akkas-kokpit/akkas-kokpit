@@ -16,7 +16,6 @@ export const PERMISSIONS = [
   "my-performance:view",
   "kpi:view",
   "payroll:manage",
-  "payroll:view",
   "vehicles:manage",
   "vehicle-records:view",
   "assignments:manage",

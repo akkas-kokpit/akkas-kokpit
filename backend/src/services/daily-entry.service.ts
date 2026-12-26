@@ -10,6 +10,15 @@ import type {
   PersonalVehicle,
   UpdateDailyEntryInput,
 } from "../types/daily-entry.js";
+import {
+  detectPhotoMime,
+  ENTRY_PHOTO_MAX_COUNT,
+  entryPhotoLink,
+  entryPhotoPath,
+  removeEntryPhoto,
+  saveEntryPhoto,
+  verifyEntryPhotoToken,
+} from "../utils/entry-photo-storage.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { isValidPlate, normalizePlate } from "../utils/normalize-plate.js";
 import {
@@ -82,10 +91,10 @@ export class DailyEntryService {
     const transport =
       vehicle && (!mode || mode === "COMPANY_VEHICLE")
         ? {
-            transportMode: "COMPANY_VEHICLE" as const,
-            vehicleId: vehicle.id,
-            personalPlate: null,
-          }
+          transportMode: "COMPANY_VEHICLE" as const,
+          vehicleId: vehicle.id,
+          personalPlate: null,
+        }
         : await this.resolveOwnTransport(userId, payload);
 
     const entry = await this.dailyEntryRepository.create({
@@ -120,6 +129,100 @@ export class DailyEntryService {
     this.assertNotLocked(fromDateOnly(entry.entryDate), todayInIstanbul());
 
     await this.dailyEntryRepository.delete(entryId);
+    await Promise.all(
+      entry.photos.map((photo) => removeEntryPhoto(photo.storedName)),
+    );
+  }
+
+  /** Kaydın sahibi, gün kilitlenmeden araç fotoğrafı ekler */
+  async addPhoto(
+    userId: number,
+    entryId: number,
+    data: Buffer,
+  ): Promise<DailyEntryItem> {
+    const today = todayInIstanbul();
+    const entry = await this.findOwnedOrThrow(userId, entryId);
+    this.assertNotLocked(fromDateOnly(entry.entryDate), today);
+
+    const reject = (message: string, code: string) =>
+      new AppError(message, {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code,
+      });
+
+    if (entry.transportMode !== "COMPANY_VEHICLE") {
+      throw reject(
+        "Fotoğraf yalnız şirket aracıyla girilen kayda eklenebilir.",
+        "PHOTO_NOT_ALLOWED",
+      );
+    }
+
+    if (entry.photos.length >= ENTRY_PHOTO_MAX_COUNT) {
+      throw reject(
+        `Bir kayda en fazla ${ENTRY_PHOTO_MAX_COUNT} fotoğraf eklenebilir.`,
+        "PHOTO_LIMIT",
+      );
+    }
+
+    const mimeType = detectPhotoMime(data);
+
+    if (!mimeType) {
+      throw reject(
+        "Yalnız JPG, PNG ya da WebP fotoğraf eklenebilir.",
+        "INVALID_FILE_TYPE",
+      );
+    }
+
+    const storedName = await saveEntryPhoto(data, mimeType);
+
+    try {
+      await this.dailyEntryRepository.addPhoto({
+        entryId,
+        storedName,
+        mimeType,
+        size: data.length,
+      });
+    } catch (error) {
+      // Kayıt bu arada silindiyse dosya sahipsiz kalmasın
+      await removeEntryPhoto(storedName);
+      throw error;
+    }
+
+    return this.serialize(await this.findOwnedOrThrow(userId, entryId), today);
+  }
+
+  async removePhoto(
+    userId: number,
+    entryId: number,
+    photoId: number,
+  ): Promise<void> {
+    const entry = await this.findOwnedOrThrow(userId, entryId);
+    this.assertNotLocked(fromDateOnly(entry.entryDate), todayInIstanbul());
+
+    const photo = entry.photos.find((item) => item.id === photoId);
+    if (!photo) throw this.photoNotFound();
+
+    await this.dailyEntryRepository.deletePhoto(photo.id);
+    await removeEntryPhoto(photo.storedName);
+  }
+
+  /** Süreli bağlantıdaki fotoğraf; bağlantı yalnız kaydı görebilene verilir */
+  async getPhotoFile(token: string): Promise<{ path: string; mimeType: string }> {
+    const photoId = verifyEntryPhotoToken(token);
+    const photo = photoId
+      ? await this.dailyEntryRepository.findPhoto(photoId)
+      : null;
+
+    if (!photo) throw this.photoNotFound();
+
+    return { path: entryPhotoPath(photo.storedName), mimeType: photo.mimeType };
+  }
+
+  private photoNotFound(): AppError {
+    return new AppError("Fotoğraf bulunamadı.", {
+      statusCode: HTTP_STATUS.NOT_FOUND,
+      code: "PHOTO_NOT_FOUND",
+    });
   }
 
   /**
@@ -271,6 +374,7 @@ export class DailyEntryService {
       transportMode: entry.transportMode,
       vehicle: entry.vehicle,
       personalPlate: entry.personalPlate,
+      photos: entry.photos.map(entryPhotoLink),
     };
   }
 }

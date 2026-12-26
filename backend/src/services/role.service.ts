@@ -22,6 +22,7 @@ import type {
 } from "../types/role.js";
 
 type TeamWithRoleIds = { id: number; name: string; roles: { roleId: number }[] };
+type MembershipWithBlocks = { roleBlocks: { roleId: number }[]; team: TeamWithRoleIds };
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 
@@ -217,10 +218,21 @@ export class RoleService {
       });
     }
 
-    // Rolden zaten gelen izinleri "kişiye özel" olarak ayrıca saklamaya gerek yok
+    // Kişiye özel kapatılanlar: Admin'de olmaz (Admin her şeyi görür);
+    // ana sayfa kapatılamaz. Gönderilmediyse mevcutlara dokunulmaz.
+    const willBeAdmin = roles.some((role) => role.isSystem);
+    const denied =
+      payload.deniedPermissions === undefined
+        ? undefined
+        : willBeAdmin
+          ? []
+          : unique(payload.deniedPermissions).filter((p) => p !== "home:view");
+
+    // Rolden zaten gelen izinleri "kişiye özel" olarak ayrıca saklamaya gerek
+    // yok; kapatılan bir izin aynı anda kişiye özel açık da tutulmaz.
     const fromRoles = await this.permissionsOfRoles(roleIds);
     const extras = unique(payload.extraPermissions).filter(
-      (p) => !fromRoles.has(p),
+      (p) => !fromRoles.has(p) && !(denied ?? []).some((d) => d === p),
     );
 
     await this.roleRepository.replaceUserAccess(
@@ -228,6 +240,7 @@ export class RoleService {
       roleIds,
       extras,
       this.legacyRoleFor(roles),
+      denied,
     );
 
     const [updated, inbox] = await Promise.all([
@@ -239,19 +252,26 @@ export class RoleService {
 
   /* ---------- Yardımcılar ---------- */
 
-  /** Kişinin yönettiği ve üyesi olduğu ekiplerden gelen roller (tekrarsız) */
+  /**
+   * Kişinin yönettiği ve üyesi olduğu ekiplerden gelen roller (tekrarsız).
+   * Üyeye "geçmesin" denmiş ekip rolleri sayılmaz; yönetici her zaman alır.
+   */
   private teamRolesOf(user: {
-    teamMemberships: { team: TeamWithRoleIds }[];
+    teamMemberships: MembershipWithBlocks[];
     managedTeams: TeamWithRoleIds[];
   }): TeamRoleSource[] {
     const teams = [
-      ...user.managedTeams,
-      ...user.teamMemberships.map((item) => item.team),
+      ...user.managedTeams.map((team) => ({ team, blocked: new Set<number>() })),
+      ...user.teamMemberships.map((item) => ({
+        team: item.team,
+        blocked: new Set(item.roleBlocks.map((b) => b.roleId)),
+      })),
     ];
     const seen = new Set<string>();
     const result: TeamRoleSource[] = [];
-    for (const team of teams) {
+    for (const { team, blocked } of teams) {
       for (const { roleId } of team.roles) {
+        if (blocked.has(roleId)) continue;
         const key = `${team.id}:${roleId}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -259,6 +279,23 @@ export class RoleService {
       }
     }
     return result;
+  }
+
+  /** Üyesi olduğu ekiplerde bu kişiye "geçmesin" denmiş ekip rolleri */
+  private blockedTeamRolesOf(user: {
+    teamMemberships: MembershipWithBlocks[];
+    managedTeams: TeamWithRoleIds[];
+  }): TeamRoleSource[] {
+    const managed = new Set(user.managedTeams.map((team) => team.id));
+    return user.teamMemberships
+      .filter((item) => !managed.has(item.team.id))
+      .flatMap(({ team, roleBlocks }) =>
+        roleBlocks.map(({ roleId }) => ({
+          roleId,
+          teamId: team.id,
+          teamName: team.name,
+        })),
+      );
   }
 
   private async findRoleOrThrow(roleId: number): Promise<RoleRow> {
@@ -340,9 +377,10 @@ export class RoleService {
     email: string;
     isActive: boolean;
     roleAssignments: { roleId: number }[];
-    teamMemberships: { team: TeamWithRoleIds }[];
+    teamMemberships: MembershipWithBlocks[];
     managedTeams: TeamWithRoleIds[];
     extraPermissions: { permission: string }[];
+    deniedPermissions: { permission: string }[];
     profile?: { workType: string | null } | null;
   }, inbox: InboxAccessSources): UserAccessItem {
     const workType = user.profile?.workType;
@@ -354,7 +392,11 @@ export class RoleService {
       isActive: user.isActive,
       roleIds: user.roleAssignments.map((item) => item.roleId),
       teamRoles: this.teamRolesOf(user),
+      blockedTeamRoles: this.blockedTeamRolesOf(user),
       extraPermissions: user.extraPermissions
+        .map((item) => item.permission)
+        .filter((p): p is Permission => isPermission(p)),
+      deniedPermissions: user.deniedPermissions
         .map((item) => item.permission)
         .filter((p): p is Permission => isPermission(p)),
       inboxAccess: this.inboxAccessOf(user.id, inbox),

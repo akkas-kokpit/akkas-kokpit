@@ -11,7 +11,19 @@ import {
   updateEntry,
   type DailyEntry,
 } from "@/lib/daily-entries";
+import {
+  deleteEntryPhoto,
+  ENTRY_PHOTO_MAX_COUNT,
+  shrinkPhoto,
+  uploadEntryPhoto,
+} from "@/lib/entry-photos";
 import { cn } from "@/lib/utils";
+
+import {
+  EntryPhotoAttachment,
+  EntryPhotoStrip,
+  PhotoPickerButtons,
+} from "../../entry-photos";
 
 /** İstanbul saatine göre bugünün tarihi (YYYY-AA-GG). */
 function todayInIstanbul(): string {
@@ -85,7 +97,7 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
   // Sunucu kilitlemese bile geçmiş günün kaydı asla değiştirilemez.
   const readOnly = isLocked || isPastEntry(entry);
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>, nextMode: Mode = "view") {
     // Düzenleme gece yarısından önce açılıp sonra kaydedilirse diye son kontrol.
     if (isPastEntry(entry)) {
       setMode("view");
@@ -98,13 +110,37 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
 
     try {
       await action();
-      setMode("view");
+      setMode(nextMode);
       await onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "İşlem tamamlanamadı.");
     } finally {
       setIsBusy(false);
     }
+  }
+
+  async function addPhotos(files: File[]) {
+    const room = ENTRY_PHOTO_MAX_COUNT - entry.photos.length;
+    let message =
+      files.length > room
+        ? `Bir kayda en fazla ${ENTRY_PHOTO_MAX_COUNT} fotoğraf eklenebilir.`
+        : null;
+
+    setIsBusy(true);
+    setError(null);
+
+    try {
+      for (const file of files.slice(0, room)) {
+        await uploadEntryPhoto(entry.id, await shrinkPhoto(file));
+      }
+    } catch (err) {
+      message = err instanceof Error ? err.message : "Fotoğraf yüklenemedi.";
+    }
+
+    // Biri yüklenemese de yüklenenler görünsün
+    await onChanged();
+    setError(message);
+    setIsBusy(false);
   }
 
   function startEdit() {
@@ -159,6 +195,7 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
             <span className="font-mono text-xs text-subtle">
               {entryTransportText(entry)}
             </span>
+            {mode !== "edit" && <EntryPhotoAttachment photos={entry.photos} />}
           </div>
 
           {!readOnly && mode === "view" && (
@@ -199,6 +236,19 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
               onKeyDown={handleEditKeyDown}
               className="w-full resize-y rounded-lg border border-input bg-background px-3.5 py-2.5 text-[15px] leading-relaxed outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
             />
+            {entry.transportMode === "COMPANY_VEHICLE" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <PhotoPickerButtons
+                  disabled={
+                    isBusy || entry.photos.length >= ENTRY_PHOTO_MAX_COUNT
+                  }
+                  onPick={(files) => void addPhotos(files)}
+                />
+                <span className="text-xs text-subtle">
+                  {entry.photos.length}/{ENTRY_PHOTO_MAX_COUNT} fotoğraf
+                </span>
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <Button
                 variant="outline"
@@ -223,6 +273,17 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
           <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/90">
             {entry.description}
           </p>
+        )}
+
+        {/* Küçük resimler yalnız düzenlerken: hangisinin kaldırılacağı görünsün */}
+        {mode === "edit" && !readOnly && (
+          <EntryPhotoStrip
+            photos={entry.photos}
+            disabled={isBusy}
+            onRemove={(photo) =>
+              void run(() => deleteEntryPhoto(entry.id, photo.id), "edit")
+            }
+          />
         )}
 
         {mode === "confirm-delete" && !readOnly && (

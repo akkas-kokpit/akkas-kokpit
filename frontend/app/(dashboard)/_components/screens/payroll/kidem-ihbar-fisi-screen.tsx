@@ -325,7 +325,7 @@ export function KidemIhbarFisiScreen() {
       <PayrollHeader
         back={{ href: "/bordrolama/kidem-ihbar", label: "Kıdem, İhbar Tazminatı Fişleri" }}
         title="Kıdem-İhbar Hesapla"
-        description={readOnly ? "İnceleme: fiş değiştirilemez." : "Sicil no seçince bilgiler kartlardan gelir; değerler değiştirilebilir. Hesap Bordro Hesaplama ile aynı."}
+        description={readOnly ? "İnceleme: fiş değiştirilemez." : "Sicil no seçince bilgiler kartlardan gelir; değerler değiştirilebilir."}
       />
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-2">
         <Field label="Firma">

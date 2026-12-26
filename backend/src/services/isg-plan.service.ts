@@ -59,12 +59,12 @@ const CHECK_TABLES: {
   head: string;
   headText?: string;
 }[] = [
-  { category: "MUKERRER", title: "MÜKERRER YAZILANLAR", short: "Mükerrer", fill: "FFFEF9C3", head: "FFFACC15", headText: "FF422006" },
-  { category: "OP_OLAN_BURADA_OLMAYAN", title: "OP. OLAN BURADA OLMAYAN FİRMALAR", short: "Burada olmayan", fill: "FFE2E8F0", head: "FF64748B" },
-  { category: "OP_BULUNAMAYAN", title: "OP. BULUNAMAYAN FİRMALAR", short: "Op. bulunamayan", fill: "FFFFEDD5", head: "FFF97316" },
-  { category: "OP_FARKLI_UZMANDA", title: "OP. FARKLI UZMANDA OLAN FİRMALAR", short: "Farklı uzmanda", fill: "FFE0F2FE", head: "FF0284C7" },
-  { category: "GIDEN_VE_ATALI", title: "GİDEN VE ATALI UZMAN", short: "Giden ve atalı", fill: "FFEDE9FE", head: "FF7C3AED" },
-  { category: "IPTAL", title: "İPTAL FİRMALAR", short: "İptal", fill: "FFFECACA", head: "FFDC2626" },
+  { category: "MUKERRER", title: "MÜKERRER YAZILANLAR", short: "Mükerrer", fill: "FFFFEE4A", head: "FFFFEE4A", headText: "FF0F172A" },
+  { category: "OP_OLAN_BURADA_OLMAYAN", title: "OP. OLAN BURADA OLMAYAN FİRMALAR", short: "Burada olmayan", fill: "FF94A3B8", head: "FF94A3B8", headText: "FF0F172A" },
+  { category: "OP_BULUNAMAYAN", title: "OP. BULUNAMAYAN FİRMALAR", short: "Op. bulunamayan", fill: "FFFB923C", head: "FFFB923C", headText: "FF0F172A" },
+  { category: "OP_FARKLI_UZMANDA", title: "OP. FARKLI UZMANDA OLAN FİRMALAR", short: "Farklı uzmanda", fill: "FF38BDF8", head: "FF38BDF8", headText: "FF0F172A" },
+  { category: "GIDEN_VE_ATALI", title: "GİDEN VE ATALI UZMAN", short: "Giden ve atalı", fill: "FFA78BFA", head: "FFA78BFA", headText: "FF0F172A" },
+  { category: "IPTAL", title: "İPTAL FİRMALAR", short: "İptal", fill: "FFF87171", head: "FFF87171", headText: "FF0F172A" },
 ];
 
 export function monthLabel(month: string): string {
@@ -233,16 +233,18 @@ export class IsgPlanService {
   }
 
   /**
-   * Plan Takibi: bir ayda her uzmanın durumu. Uzman listesi İSG Firmalar /
-   * Takvim izni olan aktif kişiler ve firması olan herkestir.
+   * Plan Takibi: bir ayda her uzmanın durumu. Uzman listesi unvanı iş güvenliği
+   * uzmanı olanlar, İSG izni olan aktif kişiler ve firması olan herkestir.
    */
   async overview(actor: IsgActor, month: string) {
     if (!this.isg.canViewAll(actor)) throw forbidden();
     const { start, end } = monthRange(month);
+    const titled = new Set(await this.isg.titledExpertIds());
 
     const users = await prisma.user.findMany({
       where: {
         OR: [
+          { id: { in: [...titled] } },
           { isActive: true, OR: [...permissionHolderWhere(CALENDAR_PAGE), ...permissionHolderWhere(FIRMS_PAGE)] },
           { isgFirms: { some: { status: "ACTIVE" } } },
           { isgEntries: { some: { date: { gte: start, lt: end } } } },
@@ -304,7 +306,7 @@ export class IsgPlanService {
     });
 
     const visible = rows.filter(
-      (row) => !managerIds.has(row.expert.id) || row.activeFirms > 0 || row.plannedVisits > 0 || row.plan,
+      (row) => titled.has(row.expert.id) || !managerIds.has(row.expert.id) || row.activeFirms > 0 || row.plannedVisits > 0 || row.plan,
     );
 
     // Gönderilmemişler üstte, sonra ada göre
@@ -482,13 +484,19 @@ export class IsgPlanService {
       byDate.set(day, [...(byDate.get(day) ?? []), entry]);
     }
 
-    // Ayın günleri (Pazar hariç), altışar
-    const days: Date[] = [];
-    for (const date = new Date(start); date < end; date.setUTCDate(date.getUTCDate() + 1)) {
-      if (date.getUTCDay() !== 0) days.push(new Date(date));
-    }
+    // Haftalar: pazartesiden cumartesiye, her sütun aynı haftagünü (ekrandaki gibi)
     const blocks: Date[][] = [];
-    for (let index = 0; index < days.length; index += COLS) blocks.push(days.slice(index, index + COLS));
+    const monday = new Date(start);
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    for (; monday < end; monday.setUTCDate(monday.getUTCDate() + 7)) {
+      const week = Array.from({ length: COLS }, (_, index) => {
+        const date = new Date(monday);
+        date.setUTCDate(monday.getUTCDate() + index);
+        return date;
+      });
+      // Ayın 1'i Pazar ise ilk hafta tamamen geçen aydadır
+      if (week.some((date) => date >= start && date < end)) blocks.push(week);
+    }
 
     let row = 3;
     for (const block of blocks) {
@@ -506,8 +514,18 @@ export class IsgPlanService {
         const cells = [dateRow, companionRow, regionRow].map((item) => item.getCell(col));
         for (let index = 0; index < lines; index += 1) cells.push(sheet.getRow(row + 3 + index).getCell(col));
         for (const cell of cells) cell.border = box;
-        if (!date) {
+        if (date < start || date >= end) {
+          // Önceki / sonraki aya ait gün: yalnız tarihi soluk yazılır
           for (const cell of cells) cell.fill = solid("FFF8FAFC");
+          cells[0].value = date.toLocaleDateString("tr-TR", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+            weekday: "long",
+            timeZone: "UTC",
+          });
+          cells[0].font = { size: 10, color: { argb: "FF94A3B8" } };
+          cells[0].alignment = center;
           continue;
         }
         const day = fromDateOnly(date);

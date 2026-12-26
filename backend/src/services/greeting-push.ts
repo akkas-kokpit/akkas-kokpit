@@ -11,10 +11,14 @@
  *
  * Yeni bir gün için listeye bir satır eklemek yeterlidir.
  *
+ * Doğum günü: kişi kartında doğum tarihi olan herkese kendi gününde, yılda bir
+ * kez gider. Yaş ve doğum yılı hiçbir yerde yazmaz.
+ *
  * Ayar: GREETING_PUSH=on / off. Canlıda varsayılan açık (compose.prod.yml);
  * tanımlı olmayan ortamda (dev, yerel) kapalıdır, oradan kimseye bildirim gitmez.
  */
 import { prisma } from "../config/env.js";
+import { isBirthdayOn } from "../utils/birthday.js";
 import { pushConfigured, sendPushToUser } from "./push.service.js";
 
 type GreetingPush = {
@@ -36,20 +40,73 @@ const NEW_YEAR_2027: GreetingPush = {
     body: () => "2027'nin sağlık, huzur ve bereket getirmesini dileriz. Akkaş Group",
 };
 
-const MIRAC_2027: GreetingPush = {
-    id: "mirac-2027-01",
-    day: "2027-01-04",
-    hour: 10,
-    title: () => "Miraç Kandiliniz mübarek olsun",
-    body: (fullName) =>
-        `${fullName ? `Sayın ${fullName}, bu` : "Bu"} mübarek gecenin size ve sevdiklerinize sağlık, huzur ve bereket getirmesini dileriz. Akkaş Group`,
-};
+/** Akşamı mübarek gece olan günler; hepsi aynı metinle, sabah 10:00'da */
+function holyNight(id: string, day: string, title: string): GreetingPush {
+    return {
+        id,
+        day,
+        hour: 10,
+        title: () => title,
+        body: (fullName) =>
+            `${fullName ? `Sayın ${fullName}, bu` : "Bu"} mübarek gecenin size ve sevdiklerinize sağlık, huzur ve bereket getirmesini dileriz. Akkaş Group`,
+    };
+}
 
-const GREETING_PUSHES: GreetingPush[] = [NEW_YEAR_2027, MIRAC_2027];
+/** Bayramın birinci günü */
+function bayram(id: string, day: string, title: string): GreetingPush {
+    return {
+        id,
+        day,
+        hour: 10,
+        title: () => title,
+        body: (fullName) =>
+            `${fullName ? `Sayın ${fullName}, size` : "Size"} ve sevdiklerinize sağlık, huzur ve bereket dolu bir bayram dileriz. Akkaş Group`,
+    };
+}
 
-/** Bildirim durumu sayfasındaki deneme düğmeleri */
-const TESTS = { greeting: NEW_YEAR_2027, "greeting-mirac": MIRAC_2027 };
-export type GreetingTest = keyof typeof TESTS;
+/** Dini günler: Diyanet 2027 takvimi. Ekrandaki karşılıkları: frontend/lib/season.ts */
+const GREETING_PUSHES: GreetingPush[] = [
+    NEW_YEAR_2027,
+    holyNight("mirac-2027-01", "2027-01-04", "Miraç Kandiliniz mübarek olsun"),
+    holyNight("berat-2027", "2027-01-22", "Berat Kandiliniz mübarek olsun"),
+    {
+        id: "ramazan-2027",
+        day: "2027-02-08",
+        hour: 10,
+        title: () => "Hayırlı Ramazanlar",
+        body: (fullName) =>
+            `${fullName ? `Sayın ${fullName}, Ramazan` : "Ramazan"} ayının size ve sevdiklerinize sağlık, huzur ve bereket getirmesini dileriz. Akkaş Group`,
+    },
+    holyNight("kadir-2027", "2027-03-05", "Kadir Geceniz mübarek olsun"),
+    bayram("ramazan-bayrami-2027", "2027-03-09", "Ramazan Bayramınız mübarek olsun"),
+    bayram("kurban-bayrami-2027", "2027-05-16", "Kurban Bayramınız mübarek olsun"),
+    holyNight("mevlid-2027", "2027-08-13", "Mevlid Kandiliniz mübarek olsun"),
+    holyNight("regaip-2027", "2027-12-02", "Regaip Kandiliniz mübarek olsun"),
+    holyNight("mirac-2027-12", "2027-12-24", "Miraç Kandiliniz mübarek olsun"),
+];
+
+const BIRTHDAY_ID = "dogum-gunu";
+const BIRTHDAY_HOUR = 10;
+
+/** Doğum günü kutlaması; kayıt adı yılı taşır ki gelecek yıl yeniden gitsin */
+function birthdayGreeting(day: string): GreetingPush {
+    return {
+        id: `${BIRTHDAY_ID}-${day.slice(0, 4)}`,
+        day,
+        hour: BIRTHDAY_HOUR,
+        title: (fullName) => `İyi ki doğdunuz${fullName ? `, Sayın ${fullName}` : ""}`,
+        body: () =>
+            "Yeni yaşınızın size sağlık, huzur ve mutluluk getirmesini dileriz. Akkaş Group",
+    };
+}
+
+/** Bildirim durumu sayfasındaki deneme listesi; günü kişiye göre değişende day null */
+export function listGreetings(): { id: string; day: string | null; hour: number; title: string }[] {
+    return [
+        { id: BIRTHDAY_ID, day: null, hour: BIRTHDAY_HOUR, title: "İyi ki doğdunuz" },
+        ...GREETING_PUSHES.map(({ id, day, hour, title }) => ({ id, day, hour, title: title("") })),
+    ];
+}
 
 const CHECK_EVERY_MS = 60 * 1000;
 /** Belirlenen saatten sonra en fazla bu kadar saat gönderilir (sunucu kapalıysa) */
@@ -84,15 +141,20 @@ function payloadOf(greeting: GreetingPush, person: Omit<Person, "id">) {
     };
 }
 
-/** Deneme: yalnız isteği yapan kişiye gerçek kutlamanın aynısı; kayıt tutulmaz */
-export async function sendGreetingTest(userId: number, test: GreetingTest) {
+/** Deneme: yalnız isteği yapan kişiye gerçek kutlamanın aynısı; kayıt tutulmaz. Kutlama yoksa null. */
+export async function sendGreetingTest(userId: number, greetingId: string) {
+    const greeting =
+        greetingId === BIRTHDAY_ID
+            ? birthdayGreeting(istanbulDay(new Date()))
+            : GREETING_PUSHES.find((item) => item.id === greetingId);
+    if (!greeting) return null;
     const person = await prisma.user.findUniqueOrThrow({
         where: { id: userId },
         select: { firstName: true, lastName: true },
     });
     return sendPushToUser(userId, {
-        ...payloadOf(TESTS[test], person),
-        tag: `push-test-${test}`,
+        ...payloadOf(greeting, person),
+        tag: `push-test-${greeting.id}`,
     });
 }
 
@@ -127,19 +189,34 @@ export async function sendDueGreetings(now = new Date()): Promise<{
     const counts = { sent: 0, failed: 0, skipped: 0 };
     const hour = istanbulHour(now);
     const today = istanbulDay(now);
-    for (const greeting of GREETING_PUSHES) {
+    const birthday = birthdayGreeting(today);
+    for (const greeting of [birthday, ...GREETING_PUSHES]) {
         if (greeting.day !== today) continue;
         if (hour < greeting.hour || hour >= greeting.hour + WINDOW_HOURS) continue;
 
-        const people = await prisma.user.findMany({
+        const candidates = await prisma.user.findMany({
             where: {
                 isActive: true,
                 pushSubscriptions: { some: {} },
                 greetingPushes: { none: { greetingId: greeting.id } },
+                ...(greeting === birthday
+                    ? { profile: { is: { birthDate: { not: null } } } }
+                    : {}),
             },
-            select: { id: true, firstName: true, lastName: true },
+            select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                profile: { select: { birthDate: true } },
+            },
             orderBy: { id: "asc" },
         });
+        const people =
+            greeting === birthday
+                ? candidates.filter((person) =>
+                      isBirthdayOn(person.profile?.birthDate, today),
+                  )
+                : candidates;
 
         for (let i = 0; i < people.length; i += CONCURRENCY) {
             const results = await Promise.allSettled(

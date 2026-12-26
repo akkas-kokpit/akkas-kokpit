@@ -17,6 +17,8 @@ export type IsgExpert = {
   name: string;
   isActive?: boolean;
   activeFirmCount: number;
+  /** false: yalnız izni olan kişi (yönetici, yazılım) */
+  isExpert?: boolean;
 };
 
 export type IsgFirm = {
@@ -117,6 +119,8 @@ export type IsgCalendar = {
   /** Gün başlığı: bölge (text) ve kiminle (Bireysel / hekim adı) */
   dayNotes: IsgDayNote[];
   checkNotes: IsgCheckNote[];
+  /** Kokpit'teki hekimler ("Dr. Ali KÖSE"): öneri listesi */
+  physicians: string[];
   firms: IsgCalendarFirm[];
 };
 
@@ -158,20 +162,30 @@ const withExpert = (
 
 /* ---------- Uzmanlar ---------- */
 
-export function fetchIsgExperts() {
+/** includeId: adla aranıp seçilen, henüz kaydı olmayan kişi de listede gelsin */
+export function fetchIsgExperts(includeId?: number | null) {
   return apiFetch<{ experts: IsgExpert[]; canViewAll: boolean; me: number }>(
-    "/isg/experts",
+    `/isg/experts${includeId ? `?dahil=${includeId}` : ""}`,
   );
+}
+
+export type IsgPerson = { id: number; name: string; title: string | null };
+
+/** Yönetici: uzman listesinde olmayan kişiyi adıyla arar */
+export async function searchIsgPeople(query: string) {
+  const result = await apiFetch<{ people: IsgPerson[] }>(
+    `/isg/people?${new URLSearchParams({ ara: query })}`,
+  );
+  return result.people;
 }
 
 /* ---------- Firmalar ---------- */
 
 export async function fetchIsgFirms(filter: IsgFirmFilter = "all") {
   const query = filter === "all" ? "" : `?filtre=${filter}`;
-  const result = await apiFetch<{ firms: IsgFirmWithStats[] }>(
+  return apiFetch<{ firms: IsgFirmWithStats[]; physicians: string[] }>(
     `/isg/firms${query}`,
   );
-  return result.firms;
 }
 
 /** Atanmamış firmayı kendi listesine al (yönetici expertId ile başka uzmana) */
@@ -411,6 +425,114 @@ export function copyIsgPreviousMonth(input: {
       body: JSON.stringify({ ...input, expertId: input.expertId ?? undefined }),
     },
   );
+}
+
+/* ---------- Excel'den yükle ---------- */
+
+/** Excel'deki bir firma adı için karar */
+export type IsgImportChoice =
+  | { key: string; action: "firm"; firmId: number }
+  | { key: string; action: "new"; name?: string }
+  /** Dosyadaki başka bir adın farklı yazımı */
+  | { key: string; action: "same"; as: string }
+  | { key: string; action: "skip" };
+
+export type IsgImportFirmOption = {
+  id: number;
+  displayName: string;
+  name: string;
+  expertName: string | null;
+  own: boolean;
+};
+
+export type IsgImportName = {
+  key: string;
+  /** Excel'de yazan ad */
+  name: string;
+  dates: string[];
+  /** MATCHED: kesin · CHECK: öneri seçili, bakılmalı · CHOOSE: seçim gerekiyor · NEW: listede yok */
+  state: "MATCHED" | "CHECK" | "CHOOSE" | "NEW";
+  /** Excel'deki renkli işaretler (hangi kontrol tablosunun rengi) */
+  marks: IsgCheckCategory[];
+  reason: string | null;
+  choice: IsgImportChoice | null;
+  options: IsgImportFirmOption[];
+  sameAs: { key: string; name: string }[];
+  canCreate: boolean;
+};
+
+export type IsgImportPreview = {
+  title: string;
+  month: string;
+  expertName: string;
+  /** Dosyanın başlığında seçili uzmanın adı geçmiyor */
+  otherExpert: boolean;
+  visits: number;
+  dayWorks: number;
+  checks: number;
+  /** Bu ay takvimde şimdiden olan kayıt sayısı */
+  existing: number;
+  names: IsgImportName[];
+  warnings: string[];
+};
+
+export type IsgImportUndo = {
+  entryIds: number[];
+  checkNoteIds: number[];
+  createdFirmIds: number[];
+  claimedFirmIds: number[];
+  noteDates: string[];
+};
+
+export type IsgImportResult = {
+  visits: number;
+  dayWorks: number;
+  existing: number;
+  skipped: number;
+  createdFirms: number;
+  checks: number;
+  undo: IsgImportUndo;
+};
+
+type IsgImportInput = { expertId?: number | null; month: string; file: File };
+
+function importForm({ expertId, month, file }: IsgImportInput) {
+  const body = new FormData();
+  body.append("month", month);
+  if (expertId) body.append("expertId", String(expertId));
+  body.append("file", file);
+  return body;
+}
+
+/** Hiçbir şey yazılmaz; hangi firmanın neyle eşleştiği döner */
+export function previewIsgImport(input: IsgImportInput) {
+  return apiFetch<IsgImportPreview>("/isg/calendar/import", {
+    method: "POST",
+    body: importForm(input),
+  });
+}
+
+export function runIsgImport(
+  input: IsgImportInput & { choices: IsgImportChoice[] },
+) {
+  const body = importForm(input);
+  body.append("choices", JSON.stringify(input.choices));
+  return apiFetch<IsgImportResult>("/isg/calendar/import", {
+    method: "POST",
+    body,
+  });
+}
+
+/** Son yüklemeyi geri alır (gidildi işaretlenen kayıtlar kalır) */
+export function undoIsgImport(input: {
+  expertId?: number | null;
+  month: string;
+  undo: IsgImportUndo;
+}) {
+  return apiFetch<{ deleted: number }>("/isg/calendar/import/undo", {
+    method: "POST",
+    body: JSON.stringify({ ...input, expertId: input.expertId ?? undefined }),
+  });
 }
 
 /** Yönetici: bir uzmanın gününü başka uzmana / güne taşır (kaynaktan silinir) */

@@ -1,7 +1,10 @@
 import { prisma } from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
+import { isBirthdayOn } from "../utils/birthday.js";
+import { birthdayWishesEnabled } from "./birthday-wish.service.js";
 import { decrypt } from "../utils/crypto.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { todayInIstanbul } from "../utils/istanbul-date.js";
 import { isValidPlate, normalizePlate } from "../utils/normalize-plate.js";
 import { assertPhoneAvailable } from "../utils/phone-owner.js";
 import { photoUrlFor } from "../utils/profile-photo-storage.js";
@@ -54,6 +57,8 @@ export type MyProfile = {
     // Kişisel
     gender: string | null;
     birthDate: string | null;
+    /** Doğum günü çalışanlardan gizli mi; bu özellik kapalıysa ya da tarih yoksa null */
+    birthdayHidden: boolean | null;
     maritalStatus: string | null;
     // Şirket
     jobTitle: string | null;
@@ -85,6 +90,7 @@ export type UpdateMyProfileInput = Partial<{
     personalPhone: string | null;
     personalVehiclePlate: unknown;
     personalVehicleModel: unknown;
+    birthdayHidden: unknown;
 }>;
 
 export type EmergencyContactInput = {
@@ -156,6 +162,15 @@ function normalizePhone(
 }
 
 export class MyProfileService {
+    /** Bugün (İstanbul) kişinin doğum günü mü; kartta tarih yoksa false */
+    async isBirthdayToday(userId: number): Promise<boolean> {
+        const profile = await prisma.personnelProfile.findUnique({
+            where: { userId },
+            select: { birthDate: true },
+        });
+        return isBirthdayOn(profile?.birthDate, todayInIstanbul());
+    }
+
     async get(userId: number): Promise<MyProfile> {
         const user = await prisma.user.findUnique({
             where: { id: userId },
@@ -174,6 +189,7 @@ export class MyProfileService {
                     select: {
                         gender: true,
                         birthDate: true,
+                        birthdayHidden: true,
                         maritalStatus: true,
                         workType: true,
                         officialStartDate: true,
@@ -241,6 +257,8 @@ export class MyProfileService {
             teams: [...teams].sort((a, b) => a.localeCompare(b, "tr-TR")),
             gender: profile?.gender ?? null,
             birthDate: dateOnly(profile?.birthDate),
+            birthdayHidden:
+                birthdayWishesEnabled() && profile?.birthDate ? profile.birthdayHidden : null,
             maritalStatus: profile?.maritalStatus ?? null,
             jobTitle: profile?.jobTitle?.nameTr ?? null,
             company: profile?.company?.name ?? null,
@@ -280,6 +298,7 @@ export class MyProfileService {
             personalPhone?: string | null;
             personalVehiclePlate?: string | null;
             personalVehicleModel?: string | null;
+            birthdayHidden?: boolean;
         } = {};
         const has = (key: keyof UpdateMyProfileInput) =>
             Object.prototype.hasOwnProperty.call(input, key);
@@ -331,6 +350,11 @@ export class MyProfileService {
             data.personalVehicleModel = optionalText(
                 input.personalVehicleModel, "personalVehicleModel", "Model", 60, errors,
             );
+        }
+
+        if (has("birthdayHidden")) {
+            if (typeof input.birthdayHidden === "boolean") data.birthdayHidden = input.birthdayHidden;
+            else errors.push({ field: "birthdayHidden", message: "Doğum günü tercihi geçersiz." });
         }
 
         if (errors.length > 0) throw validationError(errors);

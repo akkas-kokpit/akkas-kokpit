@@ -150,6 +150,17 @@ export class AuthController {
     }
   };
 
+  /** GET /auth/me/birthday: bugün kişinin doğum günü mü (tarihin kendisi gönderilmez) */
+  getMyBirthday = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const today = await myProfileService.isBirthdayToday(this.requireUserId(req));
+      res.setHeader("Cache-Control", "no-store");
+      res.status(HTTP_STATUS.OK).json({ today });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   /** GET /auth/me/disclosure: aydınlatma metni ve kişinin güncel sürümü okuyup okumadığı */
   getMyDisclosure = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {

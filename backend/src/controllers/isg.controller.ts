@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 
+import type { IsgImportService } from "../services/isg-import.service.js";
 import type { IsgPlanService } from "../services/isg-plan.service.js";
 import type { IsgActor, IsgService } from "../services/isg.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -34,23 +35,32 @@ export class IsgController {
   constructor(
     private readonly service: IsgService,
     private readonly plans: IsgPlanService,
+    private readonly importer: IsgImportService,
   ) {}
 
   experts = handle(async (req, res) => {
     const actor = actorOf(req);
     res.status(HTTP_STATUS.OK).json({
-      experts: await this.service.experts(actor),
+      experts: await this.service.experts(actor, positiveInt(req.query.dahil)),
       canViewAll: this.service.canViewAll(actor),
       me: actor.id,
     });
+  });
+
+  searchPeople = handle(async (req, res) => {
+    const people = await this.service.searchPeople(actorOf(req), String(req.query.ara ?? "").slice(0, 80));
+    res.status(HTTP_STATUS.OK).json({ people });
   });
 
   /** ?filtre=mine | unassigned | <uzman no>; yoksa bütün firmalar */
   listFirms = handle(async (req, res) => {
     const raw = String(req.query.filtre ?? "");
     const filter = raw === "mine" || raw === "unassigned" ? raw : positiveInt(raw);
-    const firms = await this.service.listFirms(actorOf(req), filter);
-    res.status(HTTP_STATUS.OK).json({ firms });
+    const [firms, physicians] = await Promise.all([
+      this.service.listFirms(actorOf(req), filter),
+      this.service.physicianNames(),
+    ]);
+    res.status(HTTP_STATUS.OK).json({ firms, physicians });
   });
 
   claimFirm = handle(async (req, res) => {
@@ -156,6 +166,24 @@ export class IsgController {
   copyPreviousMonth = handle(async (req, res) => {
     const result = await this.service.copyPreviousMonth(actorOf(req), req.body);
     res.status(HTTP_STATUS.OK).json(result);
+  });
+
+  importCalendar = handle(async (req, res) => {
+    const input = {
+      expertId: positiveInt(req.body.expertId),
+      month: String(req.body.month),
+      buffer: req.file!.buffer,
+    };
+    if (!req.body.choices) {
+      res.status(HTTP_STATUS.OK).json(await this.importer.preview(actorOf(req), input));
+      return;
+    }
+    const result = await this.importer.run(actorOf(req), { ...input, choices: req.body.choices });
+    res.status(HTTP_STATUS.CREATED).json(result);
+  });
+
+  undoImport = handle(async (req, res) => {
+    res.status(HTTP_STATUS.OK).json(await this.importer.undo(actorOf(req), req.body));
   });
 
   addCheckNote = handle(async (req, res) => {

@@ -1,4 +1,4 @@
-import type { TransportModeValue } from "./daily-entry.js";
+import type { EntryPhotoItem, TransportModeValue } from "./daily-entry.js";
 import type { PersonSummary, VehicleSummary } from "./vehicle.js";
 
 export type OverviewPerson = PersonSummary & { phone: string | null };
@@ -12,6 +12,7 @@ export type OverviewEntry = {
   transportMode: TransportModeValue;
   vehicle: VehicleSummary | null;
   personalPlate: string | null;
+  photos: EntryPhotoItem[];
 };
 
 /** Şirket aracı yerine kişinin sahaya nasıl çıktığı */

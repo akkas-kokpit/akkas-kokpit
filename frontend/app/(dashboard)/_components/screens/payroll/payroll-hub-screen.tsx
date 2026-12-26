@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2, Factory, FileDown, FileSpreadsheet, HandCoins, Lock, LockOpen, ReceiptText, RefreshCw, Wallet } from "lucide-react";
 
-import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { Button } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
 import {
@@ -21,7 +20,6 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
-import { hasPermission } from "../../../_lib/permissions";
 import { bordroGaps, WorkplacePanel } from "./workplace-panel";
 import { Input } from "@/components/ui/input";
 import { PayrollTileIcon, type PayrollTileKind } from "./payroll-tile-icon";
@@ -59,7 +57,6 @@ function TileLink({ tile }: { tile: Tile }) {
 /** Bordrolama ana sayfası: seçili dönemin durumu ve adımlar */
 export function PayrollHubScreen() {
   const { year, month, setPeriod } = usePayrollPeriod();
-  const canCalculate = hasPermission(useLiveSessionUser(), "payroll:view");
   const [summary, setSummary] = useState<PeriodSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "info"; text: string } | null>(null);
@@ -188,10 +185,6 @@ export function PayrollHubScreen() {
       status: c ? `${c.wageCards} ücret kartı` : undefined,
     },
     { title: "Personel Parametreleri", kind: "parametre", href: "/bordrolama/parametreler", status: "Yasal rakam ve oranlar" },
-    // Ayrı izin: yetkisi olmayan kartı görmez
-    ...(canCalculate
-      ? [{ title: "Bordro Hesaplama", kind: "hesap" as const, href: "/bordro-hesaplama", status: "Tek kişilik deneme hesabı" }]
-      : []),
   ];
 
   return (
