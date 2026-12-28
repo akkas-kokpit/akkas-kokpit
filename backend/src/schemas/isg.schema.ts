@@ -154,7 +154,7 @@ export const moveIsgDaySchema = z.object({
 export const copyIsgMonthSchema = z.object({
   body: z.object({
     expertId: id("Uzman seçimi geçersiz.").optional(),
-    /** Planın yazılacağı (boş) ay */
+    /** Planın yazılacağı ay */
     month,
     /** Kopyalanan ay; yoksa bir önceki ay */
     from: month.optional(),

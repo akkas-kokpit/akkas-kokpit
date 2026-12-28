@@ -1691,30 +1691,23 @@ export class IsgService {
   }
 
   /**
-   * Seçilen ayın (seçilmezse geçen ayın) planını bu aya kopyalar. Her kayıt aynı
-   * haftanın aynı gününe gelir: 2. salı → bu ayın 2. salısı. 5. hafta olmayan günler
-   * ve hizmeti bitmiş firmalar atlanır. Bölge notları da kopyalanır.
-   * Bu ayda kayıt varsa kopyalanmaz (üst üste binmesin).
+   * Bir ayın planını başka bir aya kopyalar; kaynak ay değişmez. Her kayıt aynı
+   * haftanın aynı gününe gelir: 2. salı → hedef ayın 2. salısı. 5. hafta olmayan
+   * günler ve hizmeti bitmiş firmalar atlanır. Bölge notları da kopyalanır. Hedef
+   * ayda kayıt varsa onlar kalır, o günde zaten olanlar yeniden eklenmez.
    */
   async copyMonth(actor: IsgActor, input: { expertId?: number; month: string; from?: string }) {
     const expertId = await this.resolveExpert(actor, input.expertId);
     const target = monthRange(input.month);
     const from = input.from ?? shiftMonth(input.month, -1);
-    if (from === input.month) throw invalid("Kopyalanacak ay, açık olan aydan farklı olmalı.");
+    if (from === input.month) throw invalid("Kopyalanan ay ile kopyalanacağı ay farklı olmalı.");
     const source = monthRange(from);
 
-    const already = await prisma.isgCalendarEntry.count({
-      where: { expertId, date: { gte: target.start, lt: target.end } },
-    });
-    if (already > 0) {
-      throw invalid(
-        "Bu ayda zaten kayıt var. Kopyalamak için ay boş olmalı.",
-        undefined,
-        "ISG_MONTH_NOT_EMPTY",
-      );
-    }
-
-    const [entries, notes] = await Promise.all([
+    const [current, entries, notes] = await Promise.all([
+      prisma.isgCalendarEntry.findMany({
+        where: { expertId, date: { gte: target.start, lt: target.end } },
+        select: { date: true, kind: true, firmId: true, note: true, sortOrder: true },
+      }),
       prisma.isgCalendarEntry.findMany({
         where: {
           ...this.copyableWhere(expertId),
@@ -1739,9 +1732,34 @@ export class IsgService {
       return result < target.end ? result : null;
     };
 
+    // Aynı günde aynı firma / aynı gün işi iki kez olmasın
+    const keyOf = (date: Date, entry: { kind: string; firmId: number | null; note: string | null }) =>
+      `${fromDateOnly(date)}|${entry.kind}|${entry.firmId ?? (entry.kind === "OTHER" ? (entry.note ?? "") : "")}`;
+    const taken = new Set(current.map((entry) => keyOf(entry.date, entry)));
+    const lastOrder = new Map<string, number>();
+    for (const entry of current) {
+      const day = fromDateOnly(entry.date);
+      lastOrder.set(day, Math.max(lastOrder.get(day) ?? -1, entry.sortOrder));
+    }
+    let noDay = 0;
+    let existing = 0;
+
     const entryData = entries.flatMap((entry) => {
       const date = mapDate(entry.date);
-      if (!date) return [];
+      if (!date) {
+        noDay += 1;
+        return [];
+      }
+      const key = keyOf(date, entry);
+      if (taken.has(key)) {
+        existing += 1;
+        return [];
+      }
+      taken.add(key);
+      // Kopyalar günde olanların altına gelir
+      const day = fromDateOnly(date);
+      const sortOrder = (lastOrder.get(day) ?? -1) + 1;
+      lastOrder.set(day, sortOrder);
       return [
         {
           expertId,
@@ -1751,7 +1769,7 @@ export class IsgService {
           withPhysician: entry.withPhysician,
           physicianName: entry.physicianName,
           note: entry.kind === "VISIT" ? null : entry.note,
-          sortOrder: entry.sortOrder,
+          sortOrder,
           createdById: actor.id,
         },
       ];
@@ -1770,7 +1788,10 @@ export class IsgService {
     await IsgPlanService.touch(expertId, [target.start]);
     return {
       copied: entryData.length,
-      skipped: entries.length - entryData.length,
+      /** Hedef ayda karşılığı olmayan (5. hafta) günler */
+      skipped: noDay,
+      /** Hedef ayda o günde zaten olanlar */
+      existing,
       /** Geri almak için; Excel yüklemenin geri alma ucuyla aynı biçimde */
       undo: {
         entryIds: created.map((entry) => entry.id),

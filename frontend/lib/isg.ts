@@ -472,13 +472,17 @@ export function copyIsgMonth(input: {
   month: string;
   from: string;
 }) {
-  return apiFetch<{ copied: number; skipped: number; undo: IsgImportUndo }>(
-    "/isg/calendar/copy-previous",
-    {
-      method: "POST",
-      body: JSON.stringify({ ...input, expertId: input.expertId ?? undefined }),
-    },
-  );
+  return apiFetch<{
+    copied: number;
+    /** Hedef ayda karşılığı olmayan günler (5. hafta) */
+    skipped: number;
+    /** Hedef ayda o günde zaten olanlar */
+    existing: number;
+    undo: IsgImportUndo;
+  }>("/isg/calendar/copy-previous", {
+    method: "POST",
+    body: JSON.stringify({ ...input, expertId: input.expertId ?? undefined }),
+  });
 }
 
 /* ---------- Excel'den yükle ---------- */
