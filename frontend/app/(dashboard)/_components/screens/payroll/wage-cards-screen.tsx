@@ -8,7 +8,7 @@ import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  fetchWageCards,
+  fetchWageCardsWithKanun,
   formatAmount,
   MONTH_NAMES,
   PAYMENT_METHOD_LABELS,
@@ -16,6 +16,7 @@ import {
   type PaymentMethod,
   personName,
   saveWageCard,
+  type SgkOption,
   type WageCardRow,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ const DISCOUNT_LABELS = { NONE: "Yok", STANDARD: "2 puan", MANUFACTURING: "5 pua
 export function WageCardsScreen() {
   const router = useRouter();
   const [rows, setRows] = useState<WageCardRow[] | null>(null);
+  const [kanunlar, setKanunlar] = useState<SgkOption[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -37,7 +39,9 @@ export function WageCardsScreen() {
 
   const load = useCallback(async () => {
     try {
-      setRows(await fetchWageCards());
+      const data = await fetchWageCardsWithKanun();
+      setRows(data.cards);
+      setKanunlar(data.kanunlar);
       setError(null);
     } catch (err) {
       setError(errorText(err, "Ücret kartları alınamadı."));
@@ -108,15 +112,16 @@ export function WageCardsScreen() {
               <HeadCell>BES</HeadCell>
               <HeadCell>Engellilik</HeadCell>
               <HeadCell>Hazine ind.</HeadCell>
+              <HeadCell>Kanun</HeadCell>
               <HeadCell>Devreden matrah</HeadCell>
               <HeadCell />
             </tr>
           </thead>
           <tbody>
             {rows === null ? (
-              <tr><td colSpan={10} className="py-8 text-center text-muted-foreground">Yükleniyor…</td></tr>
+              <tr><td colSpan={11} className="py-8 text-center text-muted-foreground">Yükleniyor…</td></tr>
             ) : visible.length === 0 ? (
-              <tr><td colSpan={10} className="py-8 text-center text-muted-foreground">Kayıt yok.</td></tr>
+              <tr><td colSpan={11} className="py-8 text-center text-muted-foreground">Kayıt yok.</td></tr>
             ) : (
               visible.map((row) => (
                 <tr
@@ -142,6 +147,13 @@ export function WageCardsScreen() {
                   <Cell>{row.card?.disabilityDegree ? `${row.card.disabilityDegree}. derece` : "—"}</Cell>
                   <Cell>{row.card ? DISCOUNT_LABELS[row.card.treasuryDiscount] : "—"}</Cell>
                   <Cell className="tabular-nums">
+                    {row.kanunNo ?? (row.card ? (
+                      <span className="text-muted-foreground" title="Seçilmedi: hazine indirimine göre">
+                        {defaultKanun(row.card.treasuryDiscount)}
+                      </span>
+                    ) : "—")}
+                  </Cell>
+                  <Cell className="tabular-nums">
                     {row.card && Number(row.card.openingTaxBase) > 0
                       ? `${formatAmount(row.card.openingTaxBase)} (${MONTH_NAMES[(row.card.openingMonth ?? 1) - 1]} ${row.card.openingYear})`
                       : "—"}
@@ -161,6 +173,7 @@ export function WageCardsScreen() {
       {editing && (
         <WageCardPanel
           row={editing}
+          kanunlar={kanunlar}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -179,7 +192,20 @@ export function WageCardsScreen() {
   );
 }
 
-function WageCardPanel({ row, onClose, onSaved }: { row: WageCardRow; onClose: () => void; onSaved: () => void }) {
+/** Kanun seçilmemişse E-Bildirge'nin kullandığı: hazine indirimi varsa 05510, yoksa 00000 */
+const defaultKanun = (discount: "NONE" | "STANDARD" | "MANUFACTURING") => (discount === "NONE" ? "00000" : "05510");
+
+function WageCardPanel({
+  row,
+  kanunlar,
+  onClose,
+  onSaved,
+}: {
+  row: WageCardRow;
+  kanunlar: SgkOption[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const card = row.card;
   const [method, setMethod] = useState<PaymentMethod>(card?.paymentMethod ?? "GROSS");
   const [gross, setGross] = useState(
@@ -188,6 +214,7 @@ function WageCardPanel({ row, onClose, onSaved }: { row: WageCardRow; onClose: (
   const [bes, setBes] = useState(card?.besEnrolled ?? false);
   const [disability, setDisability] = useState(card?.disabilityDegree ?? 0);
   const [discount, setDiscount] = useState(card?.treasuryDiscount ?? "STANDARD");
+  const [kanun, setKanun] = useState(row.kanunNo ?? "");
   const [opening, setOpening] = useState(card && Number(card.openingTaxBase) > 0 ? formatAmount(card.openingTaxBase) : "");
   const [openingYear, setOpeningYear] = useState(card?.openingYear ?? new Date().getFullYear());
   const [openingMonth, setOpeningMonth] = useState(card?.openingMonth ?? Math.max(1, new Date().getMonth()));
@@ -220,6 +247,7 @@ function WageCardPanel({ row, onClose, onSaved }: { row: WageCardRow; onClose: (
         openingMonth: hasOpening ? openingMonth : null,
         note: note.trim() || null,
         isActive: active,
+        kanunNo: kanun || null,
       });
       onSaved();
     } catch (err) {
@@ -274,6 +302,18 @@ function WageCardPanel({ row, onClose, onSaved }: { row: WageCardRow; onClose: (
             </select>
           </FormField>
         </div>
+
+        <FormField
+          label="SGK kanun no"
+          hint={`E-Bildirge'de kişinin belgesi bu kanunla hazırlanır (E-Bildirge → Personel SGK Bilgileri ile aynı alan). Boş: hazine indirimine göre ${defaultKanun(discount)}. Teşvik tutarı bordroda hesaplanmaz.`}
+        >
+          <select className={selectClass} value={kanun} onChange={(e) => setKanun(e.target.value)}>
+            <option value="">Otomatik ({defaultKanun(discount)})</option>
+            {kanunlar.map((option) => (
+              <option key={option.code} value={option.code}>{option.name}</option>
+            ))}
+          </select>
+        </FormField>
 
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={bes} onChange={(e) => setBes(e.target.checked)} className="size-4 accent-teal-600" />

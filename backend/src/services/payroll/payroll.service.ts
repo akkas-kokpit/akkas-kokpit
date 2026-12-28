@@ -316,12 +316,14 @@ function cardWage(card: { paymentMethod: Method; monthlyGross: Decimalish; month
 export async function listWageCards() {
   const users = await prisma.user.findMany({
     where: { OR: [{ isActive: true }, { payrollWageCard: { isNot: null } }] },
-    select: { ...personSelect, payrollWageCard: true },
+    select: { ...personSelect, payrollWageCard: true, payrollSgkPerson: { select: { kanunNo: true } } },
   });
   return users
     .map((user) => ({
       person: person(user),
       card: user.payrollWageCard ? serializeCard(user.payrollWageCard) : null,
+      /** SGK kanun no (E-Bildirge "Personel SGK Bilgileri" ile aynı alan); boşsa hazine indiriminden */
+      kanunNo: user.payrollSgkPerson?.kanunNo ?? null,
     }))
     .sort((a, b) => byName(a.person, b.person));
 }
@@ -338,16 +340,33 @@ export type WageCardInput = {
   openingMonth: number | null;
   note: string | null;
   isActive: boolean;
+  /**
+   * SGK kanun no (05510, 06111, 17103…). E-Bildirge'deki "Personel SGK Bilgileri" ile
+   * aynı kayıt (PayrollSgkPerson). null: boş (hazine indiriminden 05510 / 00000);
+   * gönderilmezse dokunulmaz.
+   */
+  kanunNo?: string | null;
 };
 
 export async function saveWageCard(userId: number, input: WageCardInput, actorId: number) {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
   if (!user) notFound("Personel bulunamadı.", "EMPLOYEE_NOT_FOUND");
-  const data = { ...input, updatedById: actorId };
-  const card = await prisma.payrollWageCard.upsert({
-    where: { userId },
-    create: { userId, ...data },
-    update: data,
+  const { kanunNo, ...cardInput } = input;
+  const data = { ...cardInput, updatedById: actorId };
+  const card = await prisma.$transaction(async (tx) => {
+    const saved = await tx.payrollWageCard.upsert({
+      where: { userId },
+      create: { userId, ...data },
+      update: data,
+    });
+    if (kanunNo !== undefined) {
+      await tx.payrollSgkPerson.upsert({
+        where: { userId },
+        create: { userId, kanunNo, updatedById: actorId },
+        update: { kanunNo, updatedById: actorId },
+      });
+    }
+    return saved;
   });
   return serializeCard(card);
 }
