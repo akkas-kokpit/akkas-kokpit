@@ -728,8 +728,11 @@ export class DailyReportRepository {
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
+        number: true,
         createdAt: true,
         customerName: true,
+        contactName: true,
+        contactPhone: true,
         price: true,
         totalPrice: true,
         priceUnit: true,
