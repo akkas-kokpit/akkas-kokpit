@@ -50,7 +50,6 @@ import { ApiError } from "@/lib/api";
 import {
   addIsgCheckNote,
   copyIsgMonth,
-  fetchIsgPlannedMonths,
   deleteIsgCheckNote,
   updateIsgCheckNote,
   downloadIsgExcel,
@@ -429,175 +428,8 @@ type DayClip = {
 };
 const CLIP_KEY = "isg-kopyalanan-gun";
 
-/**
- * İstenen ayın planını istenen aya kopyalar. Kaynak ay değişmez; hedef ay doluysa
- * oradakiler kalır, yalnız eksikler eklenir.
- */
-function CopyMonthMenu({
-  expertId,
-  month,
-  monthEmpty,
-  busy,
-  onCopy,
-}: {
-  expertId: number | null;
-  /** Açık olan ay */
-  month: string;
-  monthEmpty: boolean;
-  busy: boolean;
-  onCopy: (from: string, to: string) => Promise<boolean>;
-}) {
-  const [open, setOpen] = useState(false);
-  const [months, setMonths] = useState<
-    { month: string; count: number }[] | null
-  >(null);
-  const [failed, setFailed] = useState(false);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  const show = async () => {
-    setOpen(true);
-    setFailed(false);
-    setMonths(null);
-    try {
-      const all = await fetchIsgPlannedMonths(expertId);
-      setMonths(all);
-      // Dolu aydaysak o ay sonrakine; boş aydaysak önceki plan bu aya
-      const source = monthEmpty
-        ? (all.find((item) => item.month < month) ?? all[0])?.month
-        : month;
-      setFrom(all.some((item) => item.month === source) ? source! : "");
-      setTo(monthEmpty ? month : shiftMonth(month, 1));
-    } catch {
-      setFailed(true);
-    }
-  };
-
-  // Hedef: açık ayın 6 ay öncesinden 18 ay sonrasına
-  const targets = Array.from({ length: 25 }, (_, index) =>
-    shiftMonth(month, index - 6),
-  );
-  const countOf = (value: string) =>
-    months?.find((item) => item.month === value)?.count ?? 0;
-  const label = (value: string) =>
-    `${monthTitle(value)}${countOf(value) ? ` · ${countOf(value)} kayıt` : ""}`;
-  const same = from !== "" && from === to;
-
-  return (
-    <div ref={rootRef} className="relative">
-      <Button
-        variant="outline"
-        disabled={busy}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => (open ? setOpen(false) : void show())}
-        title="Bir ayın planını istediğiniz aya kopyalayın"
-      >
-        {busy ? (
-          <LoaderCircle className="animate-spin" aria-hidden />
-        ) : (
-          <Copy aria-hidden />
-        )}
-        Ay kopyala
-      </Button>
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Ay kopyala"
-          className="absolute top-full right-0 z-40 mt-1 flex w-72 flex-col gap-3 rounded-lg border border-border bg-card p-3 text-sm shadow-lg"
-        >
-          {failed ? (
-            <p role="alert" className="text-destructive">
-              Aylar alınamadı, tekrar deneyin.
-            </p>
-          ) : !months ? (
-            <p className="text-muted-foreground">Yükleniyor…</p>
-          ) : months.length === 0 ? (
-            <p className="text-muted-foreground">Kopyalanacak plan yok.</p>
-          ) : (
-            <>
-              <label className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">
-                  Kopyalanacak ay
-                </span>
-                <select
-                  value={from}
-                  onChange={(event) => setFrom(event.target.value)}
-                  className={ISG_SELECT_CLASS}
-                >
-                  {!from && <option value="">Ay seçin…</option>}
-                  {months.map((item) => (
-                    <option key={item.month} value={item.month}>
-                      {label(item.month)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">Hangi aya</span>
-                <select
-                  value={to}
-                  onChange={(event) => setTo(event.target.value)}
-                  className={ISG_SELECT_CLASS}
-                >
-                  {targets.map((value) => (
-                    <option key={value} value={value}>
-                      {label(value)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p
-                className={cn(
-                  "text-xs",
-                  same ? "text-destructive" : "text-muted-foreground",
-                )}
-              >
-                {same
-                  ? "İki ay farklı olmalı."
-                  : `${from ? `${monthTitle(from)} planı yerinde kalır.` : ""}${
-                      countOf(to)
-                        ? ` ${monthTitle(to)} ayındaki kayıtlar silinmez, yalnız eksikler eklenir.`
-                        : ""
-                    }`}
-              </p>
-              <Button
-                disabled={!from || same || busy}
-                onClick={() =>
-                  void onCopy(from, to).then((done) => done && setOpen(false))
-                }
-              >
-                {busy ? (
-                  <LoaderCircle className="animate-spin" aria-hidden />
-                ) : (
-                  <Copy aria-hidden />
-                )}
-                Kopyala
-              </Button>
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
+/** Kopyalanan ay: başka aya geçince "Yapıştır" ile oraya eklenir */
+type MonthClip = { expertId: number; month: string; count: number };
 
 /** Aya topluca eklenen son kayıtlar: başka aydan kopya ya da Excel yüklemesi */
 type BulkUndo = {
@@ -664,6 +496,7 @@ export function IsgCalendarScreen() {
   const [dayMode, setDayMode] = useState<"full" | "header">("full");
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
+  const [monthClip, setMonthClip] = useState<MonthClip | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -763,6 +596,15 @@ export function IsgCalendarScreen() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  // Esc: kopyalanan ayı bırak
+  useEffect(() => {
+    if (!monthClip) return;
+    const onKey = (event: KeyboardEvent) =>
+      event.key === "Escape" && setMonthClip(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [monthClip]);
 
   // Esc: dokunarak ekleme seçimini bırak
   useEffect(() => {
@@ -1592,7 +1434,9 @@ export function IsgCalendarScreen() {
     });
   };
 
-  const copyMonth = async (from: string, to: string): Promise<boolean> => {
+  /** Kopyalanan ayı açık olan aya ekler; o ayda olanlar kalır */
+  const pasteMonth = async (from: string) => {
+    const to = month;
     setCopying(true);
     try {
       const result = await copyIsgMonth({
@@ -1623,13 +1467,10 @@ export function IsgCalendarScreen() {
           description,
         );
       else showToast({ kind: "success", title, description });
-      // Sonuç görünsün: kopyalanan aya geçilir
-      if (to === month) load();
-      else setMonth(to);
-      return true;
+      setMonthClip(null);
+      load();
     } catch (err) {
       showToast({ kind: "error", title: errorMessage(err) });
-      return false;
     } finally {
       setCopying(false);
     }
@@ -1719,6 +1560,10 @@ export function IsgCalendarScreen() {
   });
 
   const monthEmpty = !loading && entries.length === 0;
+  // Kopyalanan ay yalnız kendi uzmanında geçerli; aynı aya yapıştırılmaz
+  const activeClip = monthClip?.expertId === expert.expertId ? monthClip : null;
+  const pasteFrom =
+    activeClip && activeClip.month !== month ? activeClip : null;
   const selectedLabel =
     selected?.type === "firm"
       ? (firmById.get(selected.firmId)?.displayName ?? selected.name)
@@ -1889,14 +1734,40 @@ export function IsgCalendarScreen() {
                 </Button>
               )}
             </div>
-            <CopyMonthMenu
-              key={`${expert.expertId}:${month}`}
-              expertId={expertParam}
-              month={month}
-              monthEmpty={monthEmpty}
-              busy={copying}
-              onCopy={copyMonth}
-            />
+            {pasteFrom ? (
+              <Button
+                disabled={copying || loading}
+                onClick={() => void pasteMonth(pasteFrom.month)}
+                title={`${monthTitle(pasteFrom.month)} planını bu aya yapıştır`}
+              >
+                {copying ? (
+                  <LoaderCircle className="animate-spin" aria-hidden />
+                ) : (
+                  <ClipboardPaste aria-hidden />
+                )}
+                Yapıştır
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                disabled={loading || monthEmpty || !expert.expertId}
+                onClick={() =>
+                  setMonthClip({
+                    expertId: expert.expertId!,
+                    month,
+                    count: entries.length,
+                  })
+                }
+                title={
+                  monthEmpty
+                    ? "Bu ay boş; kopyalamak için dolu bir ay açın"
+                    : "Açık olan ayı kopyala"
+                }
+              >
+                <Copy aria-hidden />
+                Ay kopyala
+              </Button>
+            )}
             {/* Son işlem kopyalamaysa soldaki geri al düğmesi yeter */}
             {bulkLeft > 0 && !history.lastDone?.bulk && (
               <Button
@@ -2014,6 +1885,40 @@ export function IsgCalendarScreen() {
               onAddNote={addCheckNote}
               onDeleteNote={deleteCheckNote}
             />
+          </div>
+        )}
+
+        {activeClip && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-500/40 bg-teal-50 px-3 py-2 text-sm dark:bg-teal-950"
+          >
+            <Copy className="size-4 shrink-0 text-teal-700" aria-hidden />
+            <span className="min-w-0 flex-1">
+              <b>{monthTitle(activeClip.month)} kopyalandı</b> (
+              {activeClip.count} kayıt).{" "}
+              {pasteFrom ? (
+                <>
+                  {monthTitle(month)} ayına eklemek için yukarıdaki{" "}
+                  <b>Yapıştır</b>
+                  &apos;a basın.
+                  {entries.length > 0 &&
+                    " Bu ayda olanlar silinmez, yalnız eksikler eklenir."}
+                </>
+              ) : (
+                <>Oklarla istediğiniz aya geçin, orada Yapıştır&apos;a basın.</>
+              )}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0 border-teal-600 bg-white text-teal-800 hover:bg-teal-100"
+              onClick={() => setMonthClip(null)}
+              title="Vazgeç (Esc)"
+            >
+              <X aria-hidden />
+              Vazgeç
+            </Button>
           </div>
         )}
 
@@ -3636,7 +3541,8 @@ function EntryChip({
               "h-[17px] items-center justify-center rounded-none border-0 border-b border-b-slate-300 px-1 text-center text-[12px] leading-4 whitespace-nowrap text-slate-900 dark:border-b-slate-600 dark:text-slate-100",
               "pointer-coarse:h-11 pointer-coarse:text-[17px] pointer-coarse:leading-6",
               !isVisit &&
-                "bg-slate-200 font-semibold tracking-wide text-slate-800 uppercase dark:bg-slate-700 dark:text-slate-100",
+                // Gri "burada olmayan"ın rengi; gün işleri onunla karışmasın
+                "bg-cyan-100 font-semibold tracking-wide text-cyan-900 uppercase dark:bg-cyan-950 dark:text-cyan-100",
               isVisit &&
                 entry.status === "PLANNED" &&
                 (flag ? FLAG_INFO[flag].fill : "hover:bg-slate-50"),
@@ -3651,7 +3557,7 @@ function EntryChip({
           : cn(
               "rounded-md border px-1.5 py-1 text-[13px] leading-snug",
               !isVisit &&
-                "border-slate-300 bg-slate-100 font-semibold text-slate-800 uppercase dark:bg-slate-800 dark:text-slate-100",
+                "border-cyan-300 bg-cyan-50 font-semibold text-cyan-900 uppercase dark:bg-cyan-950 dark:text-cyan-100",
               isVisit &&
                 entry.status === "PLANNED" &&
                 (flag && highlight
@@ -4937,7 +4843,7 @@ function Legend() {
     },
     {
       label: "Ofis, eğitim…",
-      className: "border-dashed border-border bg-muted/60",
+      className: "border-cyan-300 bg-cyan-100 dark:bg-cyan-950",
     },
   ];
   return (

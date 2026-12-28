@@ -179,11 +179,6 @@ export class IsgController {
     res.status(HTTP_STATUS.OK).json(result);
   });
 
-  plannedMonths = handle(async (req, res) => {
-    const months = await this.service.plannedMonths(actorOf(req), positiveInt(req.query.expertId));
-    res.status(HTTP_STATUS.OK).json({ months });
-  });
-
   importCalendar = handle(async (req, res) => {
     const input = {
       expertId: positiveInt(req.body.expertId),
