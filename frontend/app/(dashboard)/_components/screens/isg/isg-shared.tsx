@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import { Search } from "lucide-react";
+import { Check, ChevronDown, Search } from "lucide-react";
 
 import { SidePanel } from "@/components/side-panel";
 import { Input } from "@/components/ui/input";
@@ -40,6 +40,7 @@ export function useIsgExpert() {
   const params = useSearchParams();
   const [experts, setExperts] = useState<IsgExpert[]>([]);
   const [canViewAll, setCanViewAll] = useState(false);
+  const [canAssign, setCanAssign] = useState(false);
   const [me, setMe] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -56,6 +57,7 @@ export function useIsgExpert() {
         if (cancelled) return;
         setExperts(result.experts);
         setCanViewAll(result.canViewAll);
+        setCanAssign(result.canAssign);
         setMe(result.me);
       })
       .catch(() => undefined)
@@ -105,6 +107,8 @@ export function useIsgExpert() {
   return {
     experts,
     canViewAll,
+    /** Firmayı uzmana atayabilir (ayrı izin) */
+    canAssign,
     me,
     loaded,
     expertId,
@@ -117,7 +121,22 @@ export function useIsgExpert() {
   };
 }
 
-/** Yönetici için uzman seçimi; uzmanın kendisine görünmez */
+/** Aramada "Uz." yazılmasın, "cicek" yazınca "ÇİÇEK" bulunsun */
+function searchKey(value: string): string {
+  return value
+    .toLocaleLowerCase("tr-TR")
+    .replace(/ı/g, "i")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[.\s]+/g, " ")
+    .trim();
+}
+
+/**
+ * Yönetici için uzman seçimi; uzmanın kendisine görünmez. Uzman sayısı çok
+ * olduğu için arama kutulu, sabit yükseklikte bir liste açılır; takvimi
+ * doldurulanlar (firması olanlar) üstte durur.
+ */
 export function ExpertPicker({
   experts,
   expertId,
@@ -134,49 +153,210 @@ export function ExpertPicker({
   onAdd: (person: IsgPerson) => void;
   className?: string;
 }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
   const [searching, setSearching] = useState(false);
-  const hasMe = experts.some((expert) => expert.id === me);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  // Arama yazısı bir sonraki açılışa kalmasın
+  const hide = useCallback(() => {
+    setOpen(false);
+    setQuery("");
+  }, []);
+
+  const people: IsgExpert[] =
+    me && !experts.some((expert) => expert.id === me)
+      ? [
+          { id: me, name: "Kendim", activeFirmCount: 0, isExpert: false },
+          ...experts,
+        ]
+      : experts;
+  const words = searchKey(query).split(" ").filter(Boolean);
+  const found = people.filter((expert) => {
+    const name = ` ${searchKey(expert.name)}`;
+    return words.every((word) => name.includes(` ${word}`));
+  });
   const groups = [
     {
-      label: "İSG uzmanları",
-      rows: experts.filter((expert) => expert.isExpert !== false),
+      label: "Firması olanlar",
+      rows: found.filter((expert) => expert.activeFirmCount > 0),
+    },
+    {
+      label: "Diğer uzmanlar",
+      rows: found.filter(
+        (expert) => !expert.activeFirmCount && expert.isExpert !== false,
+      ),
     },
     {
       label: "Diğer yetkililer",
-      rows: experts.filter((expert) => expert.isExpert === false),
+      rows: found.filter(
+        (expert) => !expert.activeFirmCount && expert.isExpert === false,
+      ),
     },
   ].filter((group) => group.rows.length > 0);
+  const rows = groups.flatMap((group) => group.rows);
+  const current = people.find((expert) => expert.id === expertId);
+  const label = (expert: IsgExpert) =>
+    `${expert.name}${expert.id === me && expert.name !== "Kendim" ? " (ben)" : ""}`;
+
+  // Dışarı tıklanınca kapanır
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) hide();
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open, hide]);
+
+  const show = () => {
+    setActive(0);
+    setOpen(true);
+  };
+  const pick = (id: number) => {
+    hide();
+    buttonRef.current?.focus();
+    if (id !== expertId) onChange(id);
+  };
+  const move = (next: number) => {
+    const index = Math.min(Math.max(next, 0), rows.length - 1);
+    setActive(index);
+    document
+      .getElementById(`${listId}-${rows[index]?.id}`)
+      ?.scrollIntoView({ block: "nearest" });
+  };
 
   return (
-    <>
-      <label className={cn("flex items-center gap-2", className)}>
-        <span className="sr-only">Uzman seç</span>
-        <select
-          value={expertId ?? ""}
-          onChange={(event) => {
-            if (event.target.value === "ara") setSearching(true);
-            else onChange(Number(event.target.value));
-          }}
-          className={cn(ISG_SELECT_CLASS, "h-8 w-auto max-w-56")}
-        >
-          {!hasMe && me && <option value={me}>Kendim</option>}
-          {groups.map((group) => (
-            <optgroup key={group.label} label={group.label}>
-              {group.rows.map((expert) => (
-                <option key={expert.id} value={expert.id}>
-                  {expert.name}
-                  {expert.id === me ? " (ben)" : ""}
-                  {expert.activeFirmCount
-                    ? ` · ${expert.activeFirmCount} firma`
-                    : ""}
-                  {expert.isActive === false ? " · ayrıldı" : ""}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-          <option value="ara">Listede yok, kişi ara…</option>
-        </select>
-      </label>
+    <div ref={rootRef} className={cn("relative", className)}>
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={() => (open ? hide() : show())}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Uzman seç: ${current ? label(current) : "seçilmedi"}`}
+        className={cn(
+          ISG_SELECT_CLASS,
+          "flex h-8 w-56 items-center justify-between gap-2 text-left",
+        )}
+      >
+        <span className="truncate">
+          {current ? label(current) : "Uzman seçin"}
+          {!!current?.activeFirmCount && (
+            <span className="text-muted-foreground">
+              {" "}
+              · {current.activeFirmCount} firma
+            </span>
+          )}
+        </span>
+        <ChevronDown className="size-4 shrink-0" aria-hidden />
+      </button>
+
+      {open && (
+        <div className="absolute top-full left-0 z-40 mt-1 w-80 overflow-hidden rounded-lg border border-border bg-card shadow-lg">
+          <div className="relative border-b border-border p-2">
+            <Search
+              className="absolute top-4.5 left-4.5 size-4 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              autoFocus
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setActive(0);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown") move(active + 1);
+                else if (event.key === "ArrowUp") move(active - 1);
+                else if (event.key === "Enter" && rows[active])
+                  pick(rows[active].id);
+                else if (event.key === "Escape") {
+                  hide();
+                  buttonRef.current?.focus();
+                } else return;
+                event.preventDefault();
+              }}
+              role="combobox"
+              aria-expanded
+              aria-controls={listId}
+              aria-activedescendant={
+                rows[active] ? `${listId}-${rows[active].id}` : undefined
+              }
+              aria-label="Uzman ara"
+              placeholder="Uzman ara"
+              className="h-9 pl-8"
+            />
+          </div>
+          <div
+            id={listId}
+            role="listbox"
+            aria-label="Uzmanlar"
+            className="max-h-80 overflow-y-auto py-1"
+          >
+            {groups.map((group) => (
+              <div key={group.label} role="group" aria-label={group.label}>
+                <p className="px-3 pt-2 pb-1 text-xs font-semibold text-muted-foreground">
+                  {group.label}
+                </p>
+                {group.rows.map((expert) => {
+                  const index = rows.indexOf(expert);
+                  return (
+                    <div
+                      key={expert.id}
+                      id={`${listId}-${expert.id}`}
+                      role="option"
+                      aria-selected={expert.id === expertId}
+                      onClick={() => pick(expert.id)}
+                      onPointerMove={() => setActive(index)}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm",
+                        index === active && "bg-muted",
+                        expert.id === expertId && "font-semibold",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {label(expert)}
+                        {expert.isActive === false && (
+                          <span className="text-muted-foreground">
+                            {" "}
+                            · ayrıldı
+                          </span>
+                        )}
+                      </span>
+                      {expert.activeFirmCount > 0 && (
+                        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                          {expert.activeFirmCount} firma
+                        </span>
+                      )}
+                      {expert.id === expertId && (
+                        <Check className="size-4 shrink-0" aria-hidden />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+            {!rows.length && (
+              <p className="px-3 py-3 text-sm text-muted-foreground">
+                Bu adla uzman yok.
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              hide();
+              setSearching(true);
+            }}
+            className="w-full border-t border-border px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            Listede yok, kişi ara…
+          </button>
+        </div>
+      )}
       {searching && (
         <PersonSearch
           onClose={() => setSearching(false)}
@@ -186,7 +366,7 @@ export function ExpertPicker({
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 

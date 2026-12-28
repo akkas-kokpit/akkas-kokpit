@@ -24,6 +24,11 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
+  "isg-firms:assign": {
+    label: "İSG firmalarını uzmanlara ata",
+    group: "İSG",
+    note: "Firmayı uzmana atar, başka uzmana aktarır, atamayı kaldırır. Bu yoksa kişi yalnız kendi listesine firma ekleyip çıkarabilir. Firmalar sayfasını kendiliğinden açar.",
+  },
   "isg-tracking:manage": {
     label: "İSG Takip kayıtlarını yönet",
     group: "İSG Takip",

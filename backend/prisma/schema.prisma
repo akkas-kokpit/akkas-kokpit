@@ -350,6 +350,8 @@ model User {
   isgEntries                 IsgCalendarEntry[]           @relation("IsgEntryExpert")
   isgEntriesCreated          IsgCalendarEntry[]           @relation("IsgEntryCreatedBy")
   isgDayNotes                IsgDayNote[]
+  isgListedFirms             IsgListedFirm[]
+  isgFirmsVisited            IsgFirm[]                    @relation("IsgFirmVisitor")
   isgMonthPlans              IsgMonthPlan[]
   isgCheckNotes              IsgCheckNote[]               @relation("IsgCheckNoteExpert")
   isgPlansSeen               IsgPlanSeen[]
@@ -4708,6 +4710,8 @@ model IsgFirm {
   id            Int           @id @default(autoincrement())
   /// Sorumlu İSG uzmanı; boşsa firma henüz bir uzmana atanmamış
   expertId      Int?
+  /// Firmaya fiilen giden uzman; atalı uzmandan farklı olabilir
+  visitorId     Int?
   name          String
   /// Takvimde görünen kısa ad (uzman yazar); boşsa unvandan türetilir
   shortName     String?
@@ -4737,9 +4741,12 @@ model IsgFirm {
   entries           IsgCalendarEntry[]
   matchesAsPrivate  IsgFirmMatch[]     @relation("IsgFirmMatchPrivate")
   matchesAsOfficial IsgFirmMatch[]     @relation("IsgFirmMatchOfficial")
+  visitor           User?              @relation("IsgFirmVisitor", fields: [visitorId], references: [id], onDelete: SetNull)
+  listedBy          IsgListedFirm[]
 
   @@unique([matchKey])
   @@index([expertId, status])
+  @@index([visitorId])
 }
 
 /// Eşleşme önerisi: uzmanın eklediği (özel) firma, Kokpit'ten gelen firmaya benziyor.
@@ -6511,4 +6518,20 @@ model PayrollParameterSet {
   updatedBy User?                @relation("PayrollParameterUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@index([year])
+}
+
+/// Uzmanın kendi listesine eklediği firma. Atamadan (IsgFirm.expertId) ayrıdır:
+/// başka uzmana atalı firma da eklenebilir, ataması değişmez.
+model IsgListedFirm {
+  expertId  Int
+  firmId    Int
+  /// true: uzmana atalı ama uzman kendi listesinden çıkardı (atama değişmez)
+  hidden    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  expert User    @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  firm   IsgFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+
+  @@id([expertId, firmId])
+  @@index([firmId])
 }
