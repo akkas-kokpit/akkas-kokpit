@@ -161,7 +161,7 @@ export class IsgImportService {
   private async read(buffer: Buffer, month: string) {
     let calendar: ExcelCalendar | null;
     try {
-      calendar = await readIsgCalendarExcel(buffer);
+      calendar = await readIsgCalendarExcel(buffer, month);
     } catch {
       throw invalid("Dosya açılamadı. Bozuk ya da şifreli olabilir; Excel'de açıp yeniden .xlsx olarak kaydedin.");
     }
