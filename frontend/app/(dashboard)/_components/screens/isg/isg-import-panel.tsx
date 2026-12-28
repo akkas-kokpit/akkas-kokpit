@@ -79,7 +79,7 @@ const GROUPS: {
   {
     state: "NEW",
     title: "Listede bulunamayanlar",
-    hint: "Yeni firma olarak uzmanın listesine eklenecek. Firma başka adla kayıtlıysa “Listede ara” ile seçin.",
+    hint: "Yeni firma olarak açılıp uzmanın listesine eklenecek. Firma başka adla kayıtlıysa “Listede ara” ile seçin.",
     open: true,
   },
   {
@@ -105,6 +105,8 @@ export function IsgImportPanel({
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<IsgImportPreview | null>(null);
   const [choices, setChoices] = useState<Record<string, IsgImportChoice>>({});
+  // Yükleme atama yapmaz; gidilen firmalar istenirse uzmanın listesine eklenir
+  const [list, setList] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -141,6 +143,7 @@ export function IsgImportPanel({
           month,
           file,
           choices: Object.values(choices),
+          list,
         }),
       );
     } catch (reason) {
@@ -255,6 +258,23 @@ export function IsgImportPanel({
                 {preview.existing > 0 &&
                   ` Bu ay takvimde ${preview.existing} kayıt var; onlar değişmez, yalnız eksikler eklenir.`}
               </p>
+
+              <label className="flex items-start gap-2 rounded-lg border border-border px-3 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={list}
+                  onChange={(event) => setList(event.target.checked)}
+                  className="mt-0.5 size-4 shrink-0"
+                />
+                <span>
+                  Firmaları {preview.expertName} adlı uzmanın listesine ekle
+                  <span className="block text-xs text-muted-foreground">
+                    Firmaların sorumlu uzmanı değişmez. Excel&apos;de “farklı
+                    uzmanda” işaretli firmalar listeye eklenmez, ziyaretleri
+                    takvimde görünür.
+                  </span>
+                </span>
+              </label>
 
               <ColorSummary names={preview.names} />
 
