@@ -104,7 +104,20 @@ const USED = new Set<keyof ParameterValues>([
   "besRate",
   "treasuryDiscountRate",
   "treasuryDiscountRateManufacturing",
+  // Puantaj ve ek ödeme (gün/saat) hesabı
+  "dailyWorkHours",
+  "monthDays",
+  "overtime1Factor",
+  "overtime2Factor",
+  "nightOvertimeFactor",
+  "weekendOvertimeFactor",
+  "holidayOvertimeFactor",
+  // Puantajda girilmemişse rapor gününden işverenin ödeyeceği gün
+  "employerPaidSickDays",
 ]);
+
+/** Sosyal yardımlardan hesapta kullanılanlar (Ek Ödeme → Yardım: 71 Yemek, 73 Çocuk, 74 Aile; muhtasar özel sağlık sigortası) */
+const USED_SOCIAL = new Set<keyof SocialValues>(["mealSgkDaily", "mealGvDaily", "mealDvDaily", "childSgkMonthly", "familySgkMonthly", "employerHealthInsuranceGvPercent"]);
 
 type NumKey = { [K in keyof ParameterValues]: ParameterValues[K] extends string ? K : never }[keyof ParameterValues];
 type FlagKey = { [K in keyof ParameterValues]: ParameterValues[K] extends boolean ? K : never }[keyof ParameterValues];
@@ -489,7 +502,10 @@ export function ParametreScreen() {
             {column.map(([key, text, note]) => (
               <div key={key} className="flex flex-col">
                 <div className="grid grid-cols-[1fr_9rem] items-center gap-1">
-                  <span className={label}>{text}</span>
+                  <span className={label}>
+                    {text}
+                    {USED_SOCIAL.has(key) && <Used />}
+                  </span>
                   <NumField label={text} value={form.social[key]} disabled={readOnly} onChange={(v) => set({ social: { ...form.social, [key]: v ?? "0" } })} />
                 </div>
                 {note && <span className="text-xs italic text-muted-foreground md:pr-36 md:text-right">{note}</span>}
@@ -599,7 +615,7 @@ export function ParametreScreen() {
                 className={cn("shrink-0 border-r border-border px-3 py-1.5 whitespace-nowrap", tab === index ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/50")}
               >
                 <span className="underline">{index + 1}</span> {title}
-                {(index === 0 || index === 2) && <Used />}
+                <Used />
               </button>
             ))}
           </div>

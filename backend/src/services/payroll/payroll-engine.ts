@@ -91,6 +91,13 @@ export type MonthlyPayrollInput = {
    * İşsizlik işveren payı teşvike girmez. SGDP'li ve 3308'lilerde uygulanmaz.
    */
   incentive?: string | null;
+  /**
+   * Brüte dahil olup SGK / gelir vergisi / damga vergisi matrahına girmeyen kısımlar
+   * (yemek, çocuk, aile yardımlarının Personel Parametreleri'ndeki muafiyet tutarları)
+   */
+  sgkExcluded?: Money;
+  taxExcluded?: Money;
+  stampExcluded?: Money;
 };
 
 /** Bordroda tutarı hesaplanan teşvikler */
@@ -138,9 +145,12 @@ function computeMonth(input: MonthlyPayrollInput) {
   const floor = ratio(money(p.sgkDailyFloor), days, 1);
   const ceiling = ratio(money(p.sgkDailyCeiling), days, 1);
   const trainee = input.trainee === true;
-  const sgkBase = gross <= ZERO || trainee ? ZERO : max(min(gross, ceiling), floor);
+  const sgkGross = max(ZERO, gross - (input.sgkExcluded ?? ZERO));
+  const taxGross = max(ZERO, gross - (input.taxExcluded ?? ZERO));
+  const stampGross = max(ZERO, gross - (input.stampExcluded ?? ZERO));
+  const sgkBase = sgkGross <= ZERO || trainee ? ZERO : max(min(sgkGross, ceiling), floor);
   // Çırak / stajyer: brüt asgari ücreti (gün oranında) aşmayan ücret vergiden istisna
-  const traineeExempt = trainee && gross <= ratio(money(p.minimumWageGross), days, 30);
+  const traineeExempt = trainee && taxGross <= ratio(money(p.minimumWageGross), days, 30);
 
   const sgdp = input.sgdp === true;
   const employeeSgk = round2(mul(sgkBase, money(sgdp ? p.sgdpEmployeeRate : p.employeeSgkRate)));
@@ -149,7 +159,7 @@ function computeMonth(input: MonthlyPayrollInput) {
   const disabilityDeduction =
     (input.disabilityDegree ? money(p.disabilityDeduction[input.disabilityDegree]) : ZERO) +
     (input.dependentDisabilityDegree ? money(p.disabilityDeduction[input.dependentDisabilityDegree]) : ZERO);
-  const incomeTaxBase = max(ZERO, gross - employeeSgk - employeeUnemployment - disabilityDeduction);
+  const incomeTaxBase = max(ZERO, taxGross - employeeSgk - employeeUnemployment - disabilityDeduction);
 
   // Kümülatif gelir vergisi
   const before = input.cumulativeTaxBaseBefore;
@@ -166,7 +176,7 @@ function computeMonth(input: MonthlyPayrollInput) {
   const incomeTaxPayableRaw = traineeExempt ? ZERO : max(ZERO, taxRaw - exemptionRaw);
 
   // Damga vergisi
-  const stampRaw = mul(gross, money(p.stampTaxRate));
+  const stampRaw = mul(stampGross, money(p.stampTaxRate));
   const stampExemptionRaw = ratio(money(p.minimumWageStampExemption), days, 30);
   const stampPayableRaw = traineeExempt ? ZERO : max(ZERO, stampRaw - stampExemptionRaw);
 

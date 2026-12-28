@@ -73,6 +73,19 @@ export type PayrollYearParams = {
     weekendFactor: string;
     holidayFactor: string;
   };
+  /**
+   * Personel Parametreleri → Sosyal Yardım: yardımların muafiyet tutarları ve
+   * işverenin ödeyeceği istirahat günü. Eski testlerde yoksa yardım muafiyeti uygulanmaz.
+   */
+  exemptions?: {
+    mealSgkDaily: string;
+    mealGvDaily: string;
+    mealDvDaily: string;
+    childSgkMonthly: string;
+    familySgkMonthly: string;
+    employerHealthInsuranceGvPercent: string;
+    employerPaidSickDays: number;
+  };
 };
 
 /** Eski tanımlarda boş kalan puantaj değerleri için (DİA varsayılanları) */
@@ -305,6 +318,15 @@ export function toYearParams(set: ParameterSet, month: number): PayrollYearParam
       { from: `${set.year}-07-01`, to: `${set.year}-12-31`, amount: fromUnits(toUnits(v.severanceCeilingH2), 2) },
     ],
     noticePeriods: [...set.notice].sort((a, b) => a.fromMonth - b.fromMonth),
+    exemptions: {
+      mealSgkDaily: fromUnits(toUnits(set.social.mealSgkDaily), 2),
+      mealGvDaily: fromUnits(toUnits(set.social.mealGvDaily), 2),
+      mealDvDaily: fromUnits(toUnits(set.social.mealDvDaily), 2),
+      childSgkMonthly: fromUnits(toUnits(set.social.childSgkMonthly), 2),
+      familySgkMonthly: fromUnits(toUnits(set.social.familySgkMonthly), 2),
+      employerHealthInsuranceGvPercent: fromUnits(toUnits(set.social.employerHealthInsuranceGvPercent)),
+      employerPaidSickDays: Math.max(0, Math.floor(Number(v.employerPaidSickDays) || 0)),
+    },
     timesheet: {
       monthDays: positive(v.monthDays, TIMESHEET_DEFAULTS.monthDays),
       dailyWorkHours: positive(v.dailyWorkHours, TIMESHEET_DEFAULTS.dailyWorkHours),
