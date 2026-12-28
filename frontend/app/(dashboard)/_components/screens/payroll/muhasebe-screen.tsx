@@ -42,7 +42,7 @@ async function downloadVoucher(voucher: AccountingVoucher) {
     const firm = v.company ?? "Firması girilmemiş personel";
     const severance = v.kind === "SEVERANCE";
     const sheet = workbook.addWorksheet(sheetName(`${severance ? "Kıdem" : "Fiş"} ${firm}`));
-    sheet.columns = [{ width: 14 }, { width: 38 }, { width: 46 }, { width: 16 }, { width: 16 }];
+    sheet.columns = [{ width: 14 }, { width: 34 }, { width: 18 }, { width: 46 }, { width: 16 }, { width: 16 }];
     sheet.getCell("A1").value = severance ? "MUHASEBE FİŞİ (KIDEM-İHBAR TAZMİNATI)" : "MUHASEBE FİŞİ (MAAŞ TAHAKKUKU)";
     sheet.getCell("A1").font = { bold: true, size: 13 };
     [
@@ -52,10 +52,10 @@ async function downloadVoucher(voucher: AccountingVoucher) {
       `Dönem: ${MONTH_NAMES[voucher.month - 1]} ${voucher.year} · ${v.personCount} kişi`,
     ].forEach((text, i) => {
       sheet.getRow(i + 2).getCell(1).value = text;
-      sheet.mergeCells(i + 2, 1, i + 2, 5);
+      sheet.mergeCells(i + 2, 1, i + 2, 6);
     });
     const head = 7;
-    ["Hesap Kodu", "Hesap Adı", "Açıklama", "Borç", "Alacak"].forEach((label, i) => {
+    ["Hesap Kodu", "Hesap Adı", "Masraf Merkezi", "Açıklama", "Borç", "Alacak"].forEach((label, i) => {
       const cell = sheet.getRow(head).getCell(i + 1);
       cell.value = label;
       cell.font = { bold: true };
@@ -64,28 +64,52 @@ async function downloadVoucher(voucher: AccountingVoucher) {
     });
     v.lines.forEach((line, index) => {
       const row = sheet.getRow(head + 1 + index);
-      row.values = [line.code, line.name, line.description, Number(line.debit) || null, Number(line.credit) || null];
+      row.values = [line.code, line.name, line.costCenter ?? "", line.description, Number(line.debit) || null, Number(line.credit) || null];
       row.eachCell({ includeEmpty: true }, (cell, col) => {
-        if (col <= 5) cell.border = border;
+        if (col <= 6) cell.border = border;
       });
     });
     const first = head + 1;
     const last = head + v.lines.length;
     const total = sheet.getRow(last + 1);
-    total.getCell(3).value = "TOPLAM";
-    total.getCell(4).value = { formula: `SUM(D${first}:D${last})`, result: Number(v.totalDebit) };
-    total.getCell(5).value = { formula: `SUM(E${first}:E${last})`, result: Number(v.totalCredit) };
+    total.getCell(4).value = "TOPLAM";
+    total.getCell(5).value = { formula: `SUM(E${first}:E${last})`, result: Number(v.totalDebit) };
+    total.getCell(6).value = { formula: `SUM(F${first}:F${last})`, result: Number(v.totalCredit) };
     total.font = { bold: true };
-    for (let c = 1; c <= 5; c += 1) {
+    for (let c = 1; c <= 6; c += 1) {
       total.getCell(c).border = border;
       total.getCell(c).fill = shade;
     }
     sheet.getColumn(1).numFmt = "@";
-    sheet.getColumn(4).numFmt = "#,##0.00";
     sheet.getColumn(5).numFmt = "#,##0.00";
-    const sign = sheet.getRow(last + 4);
+    sheet.getColumn(6).numFmt = "#,##0.00";
+    let after = last + 3;
+    // Masraf merkezi özeti: her merkezin işveren maliyeti
+    if (v.costCenters && v.costCenters.length > 0) {
+      const titleRow = sheet.getRow(after);
+      titleRow.getCell(1).value = "MASRAF MERKEZİ ÖZETİ";
+      titleRow.font = { bold: true };
+      const labels = ["Masraf Merkezi", "Kişi", "Brüt", "SGK işveren", "İşsizlik işveren", "İşveren maliyeti"];
+      labels.forEach((label, i) => {
+        const cell = sheet.getRow(after + 1).getCell(i + 1);
+        cell.value = label;
+        cell.font = { bold: true };
+        cell.fill = shade;
+        cell.border = border;
+      });
+      v.costCenters.forEach((c, i) => {
+        const row = sheet.getRow(after + 2 + i);
+        row.values = [c.costCenter, c.personCount, Number(c.gross), Number(c.employerSgk), Number(c.employerUnemployment), Number(c.employerCost)];
+        row.eachCell({ includeEmpty: true }, (cell, col) => {
+          if (col <= 6) cell.border = border;
+          if (col >= 3 && col <= 6) cell.numFmt = "#,##0.00";
+        });
+      });
+      after += v.costCenters.length + 3;
+    }
+    const sign = sheet.getRow(after + 1);
     sign.getCell(1).value = "Hazırlayan";
-    sign.getCell(3).value = "Kontrol eden (muhasebe)";
+    sign.getCell(4).value = "Kontrol eden (muhasebe)";
     sign.font = { bold: true };
     sheet.pageSetup = { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
@@ -94,6 +118,7 @@ async function downloadVoucher(voucher: AccountingVoucher) {
     const cols: Array<[string, keyof (typeof v.people)[number]]> = [
       ["Sicil No", "sicilNo"],
       ["Adı Soyadı", "name"],
+      ["Masraf Merkezi", "costCenter"],
       ["Brüt + vergisiz ek", "gross"],
       ["SGK/SGDP işçi", "employeeSgk"],
       ["İşsizlik işçi", "employeeUnemployment"],
@@ -107,7 +132,7 @@ async function downloadVoucher(voucher: AccountingVoucher) {
       ["İşsizlik işveren", "employerUnemployment"],
       ["Hazine indirimi", "treasury"],
     ];
-    people.columns = cols.map(([, key]) => ({ width: key === "name" ? 26 : key === "sicilNo" ? 11 : 15 }));
+    people.columns = cols.map(([, key]) => ({ width: key === "name" ? 26 : key === "sicilNo" ? 11 : key === "costCenter" ? 18 : 15 }));
     const headRow = people.getRow(1);
     cols.forEach(([label], i) => {
       const cell = headRow.getCell(i + 1);
@@ -117,12 +142,14 @@ async function downloadVoucher(voucher: AccountingVoucher) {
       cell.alignment = { wrapText: true };
     });
     v.people.forEach((p, index) => {
-      people.getRow(index + 2).values = cols.map(([, key]) => (key === "sicilNo" || key === "name" ? p[key] : Number(p[key])));
+      people.getRow(index + 2).values = cols.map(([, key]) =>
+        key === "sicilNo" || key === "name" || key === "costCenter" ? (p[key] ?? "") : Number(p[key]),
+      );
     });
     const sumRow = people.getRow(v.people.length + 2);
     sumRow.getCell(2).value = "TOPLAM";
     cols.forEach(([, key], i) => {
-      if (key === "sicilNo" || key === "name") return;
+      if (key === "sicilNo" || key === "name" || key === "costCenter") return;
       const letter = people.getColumn(i + 1).letter;
       sumRow.getCell(i + 1).value = {
         formula: `SUM(${letter}2:${letter}${v.people.length + 1})`,
@@ -131,7 +158,7 @@ async function downloadVoucher(voucher: AccountingVoucher) {
       people.getColumn(i + 1).numFmt = "#,##0.00";
     });
     sumRow.font = { bold: true };
-    people.views = [{ state: "frozen", ySplit: 1, xSplit: 2 }];
+    people.views = [{ state: "frozen", ySplit: 1, xSplit: 3 }];
   }
 
   const buffer = await workbook.xlsx.writeBuffer();
@@ -264,6 +291,7 @@ export function MuhasebeScreen() {
                 <tr className="text-xs text-muted-foreground">
                   <th className="px-3 py-2 text-left font-medium">Hesap Kodu</th>
                   <th className="px-3 py-2 text-left font-medium">Hesap Adı</th>
+                  <th className="px-3 py-2 text-left font-medium">Masraf Merkezi</th>
                   <th className="px-3 py-2 text-left font-medium">Açıklama</th>
                   <th className="px-3 py-2 text-right font-medium">Borç</th>
                   <th className="px-3 py-2 text-right font-medium">Alacak</th>
@@ -271,16 +299,17 @@ export function MuhasebeScreen() {
               </thead>
               <tbody className="tabular-nums">
                 {v.lines.map((line) => (
-                  <tr key={line.key} className="border-t border-border/60">
+                  <tr key={`${line.key}-${line.costCenter ?? ""}`} className="border-t border-border/60">
                     <td className="px-3 py-1.5 font-mono text-xs">{line.code}</td>
                     <td className="px-3 py-1.5">{line.name}</td>
+                    <td className="px-3 py-1.5 text-xs">{line.costCenter ?? ""}</td>
                     <td className="px-3 py-1.5 text-xs text-muted-foreground">{line.description}</td>
                     <td className="px-3 py-1.5 text-right">{Number(line.debit) ? formatAmount(line.debit) : ""}</td>
                     <td className="px-3 py-1.5 text-right">{Number(line.credit) ? formatAmount(line.credit) : ""}</td>
                   </tr>
                 ))}
                 <tr className="border-t border-border font-semibold">
-                  <td colSpan={3} className="px-3 py-1.5">
+                  <td colSpan={4} className="px-3 py-1.5">
                     Toplam {v.totalDebit === v.totalCredit ? "· dengeli" : "· DENGESİZ"}
                   </td>
                   <td className="px-3 py-1.5 text-right">{formatAmount(v.totalDebit)}</td>
@@ -289,6 +318,34 @@ export function MuhasebeScreen() {
               </tbody>
             </table>
           </div>
+          {v.costCenters && v.costCenters.length > 1 && (
+            <div className="overflow-auto rounded-xl border border-border">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-xs text-muted-foreground">
+                    <th className="px-3 py-2 text-left font-medium">Masraf Merkezi</th>
+                    <th className="px-3 py-2 text-right font-medium">Kişi</th>
+                    <th className="px-3 py-2 text-right font-medium">Brüt</th>
+                    <th className="px-3 py-2 text-right font-medium">SGK işveren</th>
+                    <th className="px-3 py-2 text-right font-medium">İşsizlik işveren</th>
+                    <th className="px-3 py-2 text-right font-medium">İşveren maliyeti</th>
+                  </tr>
+                </thead>
+                <tbody className="tabular-nums">
+                  {v.costCenters.map((c) => (
+                    <tr key={c.costCenter} className="border-t border-border/60">
+                      <td className="px-3 py-1.5">{c.costCenter}</td>
+                      <td className="px-3 py-1.5 text-right">{c.personCount}</td>
+                      <td className="px-3 py-1.5 text-right">{formatAmount(c.gross)}</td>
+                      <td className="px-3 py-1.5 text-right">{formatAmount(c.employerSgk)}</td>
+                      <td className="px-3 py-1.5 text-right">{formatAmount(c.employerUnemployment)}</td>
+                      <td className="px-3 py-1.5 text-right font-medium">{formatAmount(c.employerCost)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       ))}
 

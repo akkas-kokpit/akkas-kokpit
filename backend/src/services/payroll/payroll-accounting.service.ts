@@ -22,6 +22,11 @@
  * Net ücret yuvarlanmamış vergilerden bulunduğu için oluşan kuruş farkı ayrı
  * satırda yazar; fiş her zaman dengelidir (borç = alacak).
  *
+ * Masraf merkezi: gider satırları (770 ücret, SGK ve işsizlik işveren payı)
+ * kişinin o ayki puantajındaki masraf merkezine göre ayrı satır olur; borç
+ * (alacak) satırları firma toplamı olarak tek kalır. Masraf merkezi girilmemiş
+ * kişiler "masraf merkezi yok" satırında toplanır.
+ *
  * Kıdem-İhbar Fişleri aynı ayın ayrı fişine girer (firma başına). Ay: fişteki
  * muhasebeleştirme tarihi, boşsa çıkış tarihi.
  *   Borç  770 Kıdem tazminatı gideri   = kıdem brüt
@@ -124,13 +129,19 @@ export async function saveAccountingAccounts(
 const m = (value: { toFixed(digits: number): string } | null | undefined) => (value ? money(value.toFixed(2)) : ZERO);
 
 async function periodSlips(periodId: number) {
-  return prisma.payrollSlip.findMany({
-    where: { periodId },
-    include: {
-      user: { select: { firstName: true, lastName: true, profile: { select: { company: { select: { id: true, name: true } } } } } },
-    },
-    orderBy: { userId: "asc" },
-  });
+  const [slips, sheets] = await Promise.all([
+    prisma.payrollSlip.findMany({
+      where: { periodId },
+      include: {
+        user: { select: { firstName: true, lastName: true, profile: { select: { company: { select: { id: true, name: true } } } } } },
+      },
+      orderBy: { userId: "asc" },
+    }),
+    prisma.payrollTimesheet.findMany({ where: { periodId }, select: { userId: true, costCenter: true } }),
+  ]);
+  // Masraf merkezi: kişinin o ayki puantajından
+  const centerOf = new Map(sheets.map((sheet) => [sheet.userId, sheet.costCenter?.trim() || null]));
+  return slips.map((slip) => ({ ...slip, costCenter: centerOf.get(slip.userId) ?? null }));
 }
 
 type SlipRow = Awaited<ReturnType<typeof periodSlips>>[number];
@@ -188,15 +199,47 @@ function sumsOf(slips: SlipRow[]): Sums {
   }, zero);
 }
 
-type Line = { key: AccountKey; code: string; name: string; description: string; debit: string; credit: string };
+type Line = {
+  key: AccountKey;
+  code: string;
+  name: string;
+  /** Gider satırlarında masraf merkezi (puantajdan); diğer satırlarda null */
+  costCenter: string | null;
+  description: string;
+  debit: string;
+  credit: string;
+};
 
-type RawLine = { key: AccountKey; side: "D" | "C"; amount: Money; what: string };
+type RawLine = { key: AccountKey; side: "D" | "C"; amount: Money; what: string; costCenter?: string | null };
 
-function linesOf(sums: Sums, accounts: Map<AccountKey, { code: string; name: string }>, text: string): Line[] {
+/** Masraf merkezi girilmemiş kişilerin gider satırı */
+const NO_CENTER = "Masraf merkezi yok";
+
+function linesOf(slips: SlipRow[], accounts: Map<AccountKey, { code: string; name: string }>, text: string): Line[] {
+  const sums = sumsOf(slips);
+  // Gider satırları masraf merkezine göre; hiç masraf merkezi girilmemişse eskisi gibi tek satır
+  const centers = new Map<string | null, SlipRow[]>();
+  for (const slip of slips) centers.set(slip.costCenter, [...(centers.get(slip.costCenter) ?? []), slip]);
+  const split = [...centers.keys()].some((center) => center !== null);
+  const groups = split
+    ? [...centers.entries()].sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : a.localeCompare(b, "tr")))
+    : [[null, slips] as const];
+  const expense = (
+    key: AccountKey,
+    what: string,
+    pick: (s: Sums) => Money,
+  ): RawLine[] =>
+    groups.map(([center, rows]) => ({
+      key,
+      side: "D" as const,
+      amount: pick(sumsOf([...rows])),
+      what: split ? `${what} · ${center ?? NO_CENTER}` : what,
+      costCenter: split ? (center ?? NO_CENTER) : null,
+    }));
   const raw: RawLine[] = [
-    { key: "GROSS_EXPENSE", side: "D", amount: sums.gross + sums.netEarnings, what: "brüt ücretler" },
-    { key: "EMPLOYER_SGK_EXPENSE", side: "D", amount: sums.employerSgk, what: "SGK işveren payı" },
-    { key: "EMPLOYER_UNEMPLOYMENT_EXPENSE", side: "D", amount: sums.employerUnemployment, what: "işsizlik işveren payı" },
+    ...expense("GROSS_EXPENSE", "brüt ücretler", (s) => s.gross + s.netEarnings),
+    ...expense("EMPLOYER_SGK_EXPENSE", "SGK işveren payı", (s) => s.employerSgk),
+    ...expense("EMPLOYER_UNEMPLOYMENT_EXPENSE", "işsizlik işveren payı", (s) => s.employerUnemployment),
     { key: "SGK_PAYABLE", side: "C", amount: sums.employeeSgk + sums.employerSgk - sums.treasury, what: "SGK primleri" },
     { key: "UNEMPLOYMENT_PAYABLE", side: "C", amount: sums.employeeUnemployment + sums.employerUnemployment, what: "işsizlik primleri" },
     { key: "TREASURY_DISCOUNT", side: "C", amount: sums.treasury, what: "Hazine prim indirimi" },
@@ -208,6 +251,28 @@ function linesOf(sums: Sums, accounts: Map<AccountKey, { code: string; name: str
     { key: "NET_PAYABLE", side: "C", amount: sums.payable, what: "ödenecek net ücretler" },
   ];
   return balanced(raw, accounts, text);
+}
+
+function costCenterSummary(slips: SlipRow[]) {
+  const groups = new Map<string, SlipRow[]>();
+  for (const slip of slips) {
+    const key = slip.costCenter ?? NO_CENTER;
+    groups.set(key, [...(groups.get(key) ?? []), slip]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === NO_CENTER ? 1 : b === NO_CENTER ? -1 : a.localeCompare(b, "tr")))
+    .map(([center, rows]) => {
+      const s = sumsOf(rows);
+      return {
+        costCenter: center,
+        personCount: rows.length,
+        gross: toFixed2(s.gross + s.netEarnings),
+        employerSgk: toFixed2(s.employerSgk),
+        employerUnemployment: toFixed2(s.employerUnemployment),
+        treasury: toFixed2(s.treasury),
+        employerCost: toFixed2(s.gross + s.netEarnings + s.employerSgk + s.employerUnemployment - s.treasury),
+      };
+    });
 }
 
 /** Kuruş farkını yuvarlama satırına yazar, sıfır satırları atar */
@@ -227,6 +292,7 @@ function balanced(raw: RawLine[], accounts: Map<AccountKey, { code: string; name
         key: r.key,
         code: account.code,
         name: account.name,
+        costCenter: r.costCenter ?? null,
         description: `${text} ${r.what}`,
         debit: r.side === "D" ? toFixed2(r.amount) : "0.00",
         credit: r.side === "C" ? toFixed2(r.amount) : "0.00",
@@ -301,7 +367,7 @@ export async function buildAccountingVoucher(year: number, month: number, markEx
   });
 
   const payrollVouchers = companyGroups(slips).map((group) => {
-    const lines = linesOf(sumsOf(group.rows), accountOf, text);
+    const lines = linesOf(group.rows, accountOf, text);
     return {
       kind: "PAYROLL" as const,
       company: group.company,
@@ -311,9 +377,12 @@ export async function buildAccountingVoucher(year: number, month: number, markEx
       personCount: group.rows.length,
       lines,
       ...totals(lines),
+      /** Masraf merkezi özeti: kişi sayısı ve işveren maliyeti (brüt + işveren payları − hazine indirimi) */
+      costCenters: costCenterSummary(group.rows),
       people: group.rows.map((s) => ({
         sicilNo: sicilNo(s.userId),
         name: `${s.user.firstName} ${s.user.lastName}`,
+        costCenter: s.costCenter,
         gross: toFixed2(m(s.grossEarnings) + m(s.netEarnings)),
         employeeSgk: toFixed2(m(s.employeeSgk)),
         employeeUnemployment: toFixed2(m(s.employeeUnemployment)),
@@ -341,9 +410,11 @@ export async function buildAccountingVoucher(year: number, month: number, markEx
       personCount: group.rows.length,
       lines,
       ...totals(lines),
+      costCenters: [] as ReturnType<typeof costCenterSummary>,
       people: group.rows.map((r) => ({
         sicilNo: sicilNo(r.userId),
         name: `${r.user.firstName} ${r.user.lastName}`,
+        costCenter: null as string | null,
         gross: toFixed2(m(r.severanceGross) + m(r.noticeGross)),
         employeeSgk: "0.00",
         employeeUnemployment: "0.00",

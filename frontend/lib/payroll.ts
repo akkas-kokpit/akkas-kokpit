@@ -835,12 +835,32 @@ export type AccountingVoucher = {
     date: string;
     description: string;
     personCount: number;
-    lines: { key: string; code: string; name: string; description: string; debit: string; credit: string }[];
+    lines: {
+      key: string;
+      code: string;
+      name: string;
+      /** Gider satırlarında masraf merkezi (puantajdan) */
+      costCenter?: string | null;
+      description: string;
+      debit: string;
+      credit: string;
+    }[];
+    /** Masraf merkezi özeti (maaş fişinde) */
+    costCenters?: {
+      costCenter: string;
+      personCount: number;
+      gross: string;
+      employerSgk: string;
+      employerUnemployment: string;
+      treasury: string;
+      employerCost: string;
+    }[];
     totalDebit: string;
     totalCredit: string;
     people: {
       sicilNo: string;
       name: string;
+      costCenter?: string | null;
       gross: string;
       employeeSgk: string;
       employeeUnemployment: string;
