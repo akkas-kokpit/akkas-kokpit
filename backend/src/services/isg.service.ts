@@ -11,7 +11,7 @@ import type {
 import { normalizeSearch } from "../utils/customer-search.js";
 import { permissionHolderWhere } from "../utils/effective-permissions.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
-import { similarFirmNames } from "../utils/isg-firm-match.js";
+import { firmTokens, similarFirmTokens } from "../utils/isg-firm-match.js";
 import { displayFirmName } from "../utils/isg-short-name.js";
 import { IsgPlanService } from "./isg-plan.service.js";
 import { sendPushToUser } from "./push.service.js";
@@ -714,17 +714,19 @@ export class IsgService {
       select: { id: true, name: true, shortName: true },
     });
     if (privates.length === 0) return 0;
-    const officials = await prisma.isgFirm.findMany({
-      where: { customerId: { not: null }, expertId: null, status: "ACTIVE" },
-      select: { id: true, name: true },
-    });
+    // Binlerce unvan karşılaştırılıyor: kelimeleri bir kez ayrılır
+    const officials = (
+      await prisma.isgFirm.findMany({
+        where: { customerId: { not: null }, expertId: null, status: "ACTIVE" },
+        select: { id: true, name: true },
+      })
+    ).map((official) => ({ id: official.id, tokens: firmTokens(official.name) }));
 
     const rows: { privateFirmId: number; officialFirmId: number }[] = [];
     for (const firm of privates) {
-      const found = officials.filter(
-        (official) =>
-          similarFirmNames(firm.name, official.name) ||
-          (!!firm.shortName && similarFirmNames(firm.shortName, official.name)),
+      const written = [firm.name, firm.shortName ?? ""].map(firmTokens);
+      const found = officials.filter((official) =>
+        written.some((tokens) => similarFirmTokens(tokens, official.tokens)),
       );
       // Çok genel bir ad onlarca firmaya benzer; en fazla 3 öneri
       for (const official of found.slice(0, 3)) rows.push({ privateFirmId: firm.id, officialFirmId: official.id });

@@ -95,12 +95,15 @@ export function IsgImportPanel({
   expertId,
   onClose,
   onImported,
+  onFiles,
 }: {
   month: string;
   /** null: kişinin kendi takvimi */
   expertId: number | null;
   onClose: () => void;
   onImported: (result: IsgImportResult) => void;
+  /** Yönetici birden çok dosya seçince toplu yükleme açılır */
+  onFiles?: (files: File[]) => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<IsgImportPreview | null>(null);
@@ -132,7 +135,8 @@ export function IsgImportPanel({
     }
   };
 
-  const run = async () => {
+  /** quick: firma sormadan, eşleşmeyenler Excel'deki adıyla */
+  const run = async (quick = false) => {
     if (!file) return;
     setBusy(true);
     setError(null);
@@ -142,8 +146,9 @@ export function IsgImportPanel({
           expertId,
           month,
           file,
-          choices: Object.values(choices),
+          choices: quick ? [] : Object.values(choices),
           list,
+          quick,
         }),
       );
     } catch (reason) {
@@ -186,6 +191,8 @@ export function IsgImportPanel({
               Excel&apos;de hazırlanmış aylık ziyaret programını takvime
               aktarır. Önce ne olacağı gösterilir, siz onaylamadan kayıt
               yapılmaz.
+              {onFiles &&
+                " Birden çok dosya seçerseniz hepsi kendi uzmanına tek seferde yüklenir."}
             </p>
           </div>
 
@@ -201,11 +208,13 @@ export function IsgImportPanel({
               <input
                 type="file"
                 accept=".xlsx"
+                multiple={!!onFiles}
                 aria-label="Excel dosyası"
                 disabled={busy}
                 onChange={(event) => {
-                  const next = event.target.files?.[0];
-                  if (next) void open(next);
+                  const picked = [...(event.target.files ?? [])];
+                  if (picked.length > 1 && onFiles) onFiles(picked);
+                  else if (picked[0]) void open(picked[0]);
                   // Aynı dosya düzeltilip yeniden seçilebilsin
                   event.target.value = "";
                 }}
@@ -364,6 +373,16 @@ export function IsgImportPanel({
                 <Button variant="outline" onClick={onClose} disabled={busy}>
                   Vazgeç
                 </Button>
+                {preview.names.some((row) => row.state !== "MATCHED") && (
+                  <Button
+                    variant="outline"
+                    onClick={() => void run(true)}
+                    disabled={busy}
+                    title="Firma sorulmaz. Eşleşmeyenler Excel'deki adıyla uzmanın listesine yazılır, uzman sonra eşleştirir."
+                  >
+                    Eşleştirmeden aktar
+                  </Button>
+                )}
                 <Button
                   // Seçim eksikse aktarmaz, eksik firmaya götürür
                   onClick={() =>
