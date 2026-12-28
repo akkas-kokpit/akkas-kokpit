@@ -102,6 +102,9 @@ export class LegalDebtController {
     });
 
     move = this.change(AuditAction.UPDATE, "Alacak aşaması değişti", (a, id, input) => this.service.move(a, id, input));
+    transfer = this.change(AuditAction.UPDATE, "Alacak hukuki dosyaya aktarıldı", (a, id, input) =>
+        this.service.transfer(a, id, input),
+    );
     updateStep = this.change(AuditAction.UPDATE, "Alacak aşaması düzenlendi", (a, id, input) =>
         this.service.updateStep(a, id, input),
     );

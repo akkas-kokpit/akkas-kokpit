@@ -14,6 +14,7 @@ import {
     legalDebtPaymentSchema,
     moveLegalDebtSchema,
     searchLegalDebtCustomersSchema,
+    transferLegalDebtSchema,
     updateLegalDebtSchema,
     updateLegalDebtStepSchema,
     uploadLegalDebtDocumentSchema,
@@ -51,6 +52,7 @@ legalDebtRouter.get("/:id", view, validate(legalDebtIdSchema), c.get);
 legalDebtRouter.put("/:id", manage, validate(updateLegalDebtSchema), c.update);
 legalDebtRouter.delete("/:id", manage, validate(legalDebtIdSchema), c.remove);
 legalDebtRouter.post("/:id/steps", manage, validate(moveLegalDebtSchema), c.move);
+legalDebtRouter.post("/:id/transfer", manage, validate(transferLegalDebtSchema), c.transfer);
 legalDebtRouter.post("/:id/payments", manage, validate(legalDebtPaymentSchema), c.addPayment);
 legalDebtRouter.post("/:id/notes", manage, validate(legalDebtNoteSchema), c.addNote);
 /* Yetki ve parametre kontrolü dosya yüklemeden önce yapılır. */

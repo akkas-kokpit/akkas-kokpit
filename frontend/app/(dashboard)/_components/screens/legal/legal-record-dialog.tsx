@@ -30,6 +30,7 @@ export type RecordTarget =
 
 type FormProps<T> = {
   caseId: number;
+  isPrivate: boolean;
   record: T | null;
   onClose: () => void;
   onSaved: (item: LegalCaseDetail, message: string) => void;
@@ -108,7 +109,7 @@ export function RecordModal({
   );
 }
 
-function NoteForm({ caseId, record, onClose, onSaved }: FormProps<LegalNote>) {
+function NoteForm({ caseId, isPrivate, record, onClose, onSaved }: FormProps<LegalNote>) {
   const save = useSave();
   const [date, setDate] = useState(record?.date ?? todayString());
   const [text, setText] = useState(record?.text ?? "");
@@ -116,7 +117,7 @@ function NoteForm({ caseId, record, onClose, onSaved }: FormProps<LegalNote>) {
   function submit() {
     if (!date || !text.trim()) return save.setError("Tarih ve not zorunludur.");
     void save.run(async () => {
-      const item = await saveLegalRecord("notes", caseId, record?.id ?? null, { date, text: text.trim() });
+      const item = await saveLegalRecord("notes", caseId, record?.id ?? null, { date, text: text.trim() }, isPrivate);
       onSaved(item, record ? "Not güncellendi." : "Son durum eklendi.");
     });
   }
@@ -147,7 +148,7 @@ function NoteForm({ caseId, record, onClose, onSaved }: FormProps<LegalNote>) {
   );
 }
 
-function HearingForm({ caseId, record, onClose, onSaved }: FormProps<LegalHearing>) {
+function HearingForm({ caseId, isPrivate, record, onClose, onSaved }: FormProps<LegalHearing>) {
   const save = useSave();
   const [date, setDate] = useState(record?.date ?? "");
   const [time, setTime] = useState(record?.time ?? "");
@@ -157,12 +158,18 @@ function HearingForm({ caseId, record, onClose, onSaved }: FormProps<LegalHearin
   function submit() {
     if (!date) return save.setError("Duruşma tarihi zorunludur.");
     void save.run(async () => {
-      const item = await saveLegalRecord("hearings", caseId, record?.id ?? null, {
-        date,
-        time: time || null,
-        room: nullable(room),
-        result: nullable(result),
-      });
+      const item = await saveLegalRecord(
+        "hearings",
+        caseId,
+        record?.id ?? null,
+        {
+          date,
+          time: time || null,
+          room: nullable(room),
+          result: nullable(result),
+        },
+        isPrivate,
+      );
       onSaved(item, record ? "Duruşma güncellendi." : "Duruşma eklendi.");
     });
   }
@@ -202,7 +209,7 @@ function HearingForm({ caseId, record, onClose, onSaved }: FormProps<LegalHearin
   );
 }
 
-function DeadlineForm({ caseId, record, onClose, onSaved }: FormProps<LegalDeadline>) {
+function DeadlineForm({ caseId, isPrivate, record, onClose, onSaved }: FormProps<LegalDeadline>) {
   const save = useSave();
   const [title, setTitle] = useState(record?.title ?? "");
   const [dueDate, setDueDate] = useState(record?.dueDate ?? "");
@@ -212,12 +219,18 @@ function DeadlineForm({ caseId, record, onClose, onSaved }: FormProps<LegalDeadl
   function submit() {
     if (!title.trim() || !dueDate) return save.setError("Yapılacak işlem ve son tarih zorunludur.");
     void save.run(async () => {
-      const item = await saveLegalRecord("deadlines", caseId, record?.id ?? null, {
-        title: title.trim(),
-        dueDate,
-        isCompleted,
-        note: nullable(note),
-      });
+      const item = await saveLegalRecord(
+        "deadlines",
+        caseId,
+        record?.id ?? null,
+        {
+          title: title.trim(),
+          dueDate,
+          isCompleted,
+          note: nullable(note),
+        },
+        isPrivate,
+      );
       onSaved(item, record ? "Son tarih güncellendi." : "Son tarih eklendi.");
     });
   }
@@ -272,7 +285,7 @@ function DeadlineForm({ caseId, record, onClose, onSaved }: FormProps<LegalDeadl
   );
 }
 
-function ExpenseForm({ caseId, record, onClose, onSaved }: FormProps<LegalExpense>) {
+function ExpenseForm({ caseId, isPrivate, record, onClose, onSaved }: FormProps<LegalExpense>) {
   const save = useSave();
   const [type, setType] = useState<LegalExpenseType>(record?.type ?? "FEE");
   const [date, setDate] = useState(record?.date ?? todayString());
@@ -284,13 +297,19 @@ function ExpenseForm({ caseId, record, onClose, onSaved }: FormProps<LegalExpens
     const value = parseMoney(amount);
     if (!date || !value) return save.setError("Tarih ve tutar zorunludur. Tutar örneği: 4.250,75");
     void save.run(async () => {
-      const item = await saveLegalRecord("expenses", caseId, record?.id ?? null, {
-        type,
-        date,
-        amount: value,
-        isPaid,
-        note: nullable(note),
-      });
+      const item = await saveLegalRecord(
+        "expenses",
+        caseId,
+        record?.id ?? null,
+        {
+          type,
+          date,
+          amount: value,
+          isPaid,
+          note: nullable(note),
+        },
+        isPrivate,
+      );
       onSaved(item, record ? "Masraf güncellendi." : "Masraf eklendi.");
     });
   }

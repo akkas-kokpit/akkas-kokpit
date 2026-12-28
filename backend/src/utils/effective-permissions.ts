@@ -172,6 +172,10 @@ const IMPLIED_PERMISSIONS: readonly { when: Permission; add: Permission }[] = [
   { when: "legal:view-all", add: "legal-debts:view" },
   { when: "legal-debts:manage", add: "legal-debts:view" },
   { when: "legal-debts:view", add: "legal:view" },
+  // Özel Dosyalar'ı davaların tamamını gören de göremez: ayrıca verilir
+  { when: "legal-private:manage-all", add: "legal-private:manage" },
+  { when: "legal-private:manage", add: "legal-private:view" },
+  { when: "legal-private:view", add: "legal:view" },
 ];
 
 function withImpliedPermissions(permissions: Permission[]): Permission[] {

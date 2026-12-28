@@ -2,6 +2,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 
 import { prisma } from "../config/env.js";
 import type { LegalActor } from "../types/legal.js";
+import { debtDetailInclude } from "./legal-debt.repository.js";
 
 /*
  * Hukuk Takip veritabanı işlemleri. Kaldırılan kayıtlar (deletedAt dolu) gelmez.
@@ -9,10 +10,19 @@ import type { LegalActor } from "../types/legal.js";
  * Görme kuralı burada uygulanır: davaya ve alt kayıtlarına erişen her sorgu
  * caseScope(actor) koşulunu taşır. "Tüm davalar" izni olmayan kişi yalnızca
  * avukat olarak seçildiği davaları görür.
+ *
+ * Özel dosyalar (isPrivate) ayrıdır: olağan sorgular onları hiç getirmez, "tüm davalar"
+ * izni de açmaz. Yalnızca Özel Dosyalar uçları (actor.isPrivate) getirir; orada da
+ * "tümü" izni olmayan kişi yalnızca muhatabı ya da avukatı olduğu dosyayı görür.
  */
 
 export function caseScope(actor: LegalActor): Prisma.LegalCaseWhereInput {
-    return actor.viewAll ? { deletedAt: null } : { deletedAt: null, lawyer: { userId: actor.id } };
+    const base = { deletedAt: null, isPrivate: actor.isPrivate ?? false };
+    if (actor.viewAll) return base;
+    const asLawyer = { lawyer: { userId: actor.id } };
+    return base.isPrivate
+        ? { ...base, OR: [{ personId: actor.id }, asLawyer] }
+        : { ...base, ...asLawyer };
 }
 
 const live = { where: { deletedAt: null } } as const;
@@ -29,7 +39,8 @@ const lawyerUserSelect = {
 
 const caseInclude = {
     company: { select: { id: true, name: true } },
-    lawyer: { select: { id: true, name: true, user: { select: { firstName: true, lastName: true } } } },
+    person: { select: { id: true, firstName: true, lastName: true } },
+    lawyer: { select: { id: true, userId: true, name: true, user: { select: { firstName: true, lastName: true } } } },
     notes: { ...live, orderBy: [{ date: "desc" }, { id: "desc" }], take: 1 },
     hearings: { ...live, orderBy: [{ date: "asc" }, { time: "asc" }, { id: "asc" }] },
     deadlines: { ...live, orderBy: [{ dueDate: "asc" }, { id: "asc" }] },
@@ -40,12 +51,13 @@ const caseDetailInclude = {
     notes: { ...live, orderBy: [{ date: "desc" }, { id: "desc" }] },
     expenses: { ...live, orderBy: [{ date: "desc" }, { id: "desc" }] },
     documents: { ...live, orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
+    debt: { include: debtDetailInclude },
 } satisfies Prisma.LegalCaseInclude;
 
 const lawyerInclude = {
     user: { select: lawyerUserSelect },
     companies: { select: { companyId: true } },
-    _count: { select: { cases: live } },
+    _count: { select: { cases: { where: { deletedAt: null, isPrivate: false } } } },
 } satisfies Prisma.LegalLawyerInclude;
 
 export type LegalCaseRow = Prisma.LegalCaseGetPayload<{ include: typeof caseInclude }>;
@@ -141,6 +153,14 @@ export class LegalRepository {
         });
     }
 
+    listActiveUsers() {
+        return prisma.user.findMany({
+            where: { isActive: true },
+            select: { id: true, firstName: true, lastName: true },
+            orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+        });
+    }
+
     findActiveUser(id: number) {
         return prisma.user.findFirst({ where: { id, isActive: true }, select: { id: true } });
     }
@@ -187,14 +207,33 @@ export class LegalRepository {
         return (await prisma.legalCase.create({ data, select: { id: true } })).id;
     }
 
+    /** Hepsi birlikte eklenir. Liste yeniden eskiye sıralı: Excel'in ilk satırı en son eklenir */
+    async createCases(rows: Prisma.LegalCaseUncheckedCreateInput[]): Promise<number> {
+        await prisma.$transaction(
+            async (tx) => {
+                for (const data of rows) await tx.legalCase.create({ data, select: { id: true } });
+            },
+            { timeout: 60_000 },
+        );
+        return rows.length;
+    }
+
+    /** Aynı dosyanın ikinci kez eklenmemesi için birim ve dosya numaraları */
+    listCaseNumbers() {
+        return prisma.legalCase.findMany({
+            where: { deletedAt: null, isPrivate: false, fileNo: { not: null } },
+            select: { id: true, court: true, fileNo: true, counterparty: true, debtId: true },
+        });
+    }
+
     async updateCase(id: number, data: Prisma.LegalCaseUncheckedUpdateInput): Promise<void> {
         await prisma.legalCase.update({ where: { id }, data });
     }
 
     /* --------------------------- Dava alt kayıtları -------------------------- */
 
-    findNote(id: number) {
-        return prisma.legalCaseNote.findFirst({ where: { id, deletedAt: null, legalCase: { deletedAt: null } } });
+    findNote(actor: LegalActor, id: number) {
+        return prisma.legalCaseNote.findFirst({ where: { id, deletedAt: null, legalCase: caseScope(actor) } });
     }
     createNote(data: Prisma.LegalCaseNoteUncheckedCreateInput) {
         return prisma.legalCaseNote.create({ data });
@@ -203,8 +242,8 @@ export class LegalRepository {
         return prisma.legalCaseNote.update({ where: { id }, data });
     }
 
-    findHearing(id: number) {
-        return prisma.legalHearing.findFirst({ where: { id, deletedAt: null, legalCase: { deletedAt: null } } });
+    findHearing(actor: LegalActor, id: number) {
+        return prisma.legalHearing.findFirst({ where: { id, deletedAt: null, legalCase: caseScope(actor) } });
     }
     createHearing(data: Prisma.LegalHearingUncheckedCreateInput) {
         return prisma.legalHearing.create({ data });
@@ -213,8 +252,8 @@ export class LegalRepository {
         return prisma.legalHearing.update({ where: { id }, data });
     }
 
-    findDeadline(id: number) {
-        return prisma.legalDeadline.findFirst({ where: { id, deletedAt: null, legalCase: { deletedAt: null } } });
+    findDeadline(actor: LegalActor, id: number) {
+        return prisma.legalDeadline.findFirst({ where: { id, deletedAt: null, legalCase: caseScope(actor) } });
     }
     createDeadline(data: Prisma.LegalDeadlineUncheckedCreateInput) {
         return prisma.legalDeadline.create({ data });
@@ -223,8 +262,8 @@ export class LegalRepository {
         return prisma.legalDeadline.update({ where: { id }, data });
     }
 
-    findExpense(id: number) {
-        return prisma.legalExpense.findFirst({ where: { id, deletedAt: null, legalCase: { deletedAt: null } } });
+    findExpense(actor: LegalActor, id: number) {
+        return prisma.legalExpense.findFirst({ where: { id, deletedAt: null, legalCase: caseScope(actor) } });
     }
     createExpense(data: Prisma.LegalExpenseUncheckedCreateInput) {
         return prisma.legalExpense.create({ data });

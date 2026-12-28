@@ -49,6 +49,21 @@ const ACTION_PERMISSIONS = {
     group: "Hukuk Takip",
     note: "Borçlu müşteri ekler, Excel'den yükler, aşamasını değiştirir; ödeme, not ve belge girer. Mahkeme davalarını görmez. Tahsilat ekibine bu verilir.",
   },
+  "legal-private:view": {
+    label: "Özel Dosyalar: kendi dosyasını görüntüle",
+    group: "Hukuk Takip",
+    note: "Kişisel dosyalar (miras davası gibi). Yalnızca muhatabı ya da avukatı olduğu özel dosyaları görür, değiştiremez.",
+  },
+  "legal-private:manage": {
+    label: "Özel Dosyalar: kendi dosyasını yönet",
+    group: "Hukuk Takip",
+    note: "Muhatabı ya da avukatı olduğu özel dosyaları görür ve düzenler. Avukatsa yeni özel dosya ekler. Başkasının özel dosyasını görmez.",
+  },
+  "legal-private:manage-all": {
+    label: "Özel Dosyalar: herkesinkini gör ve yönet",
+    group: "Hukuk Takip",
+    note: "Bütün kişilerin özel dosyalarını görür ve düzenler. Admin'e kendiliğinden verilmez; yalnızca bilmesi gereken kişiye verin.",
+  },
   "chat:create-group": {
     label: "KİS'te grup kur",
     group: "Kokpit İletişim Sistemi (KİS)",

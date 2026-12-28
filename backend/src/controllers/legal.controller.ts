@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 
 import { AuditAction, AuditModule } from "../generated/prisma/client.js";
-import type { LegalDocumentTypeValue } from "../schemas/legal.schema.js";
+import type { LegalCaseImportRow, LegalDocumentTypeValue } from "../schemas/legal.schema.js";
 import { auditLogService } from "../services/audit-log.service.js";
 import type { LegalService } from "../services/legal.service.js";
 import type { LegalActor, LegalCaseDetail } from "../types/legal.js";
@@ -9,10 +9,10 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 
 type IdParams = { id: string };
 
-function actorOf(req: Request<unknown>): LegalActor {
+function userOf(req: Request<unknown>) {
     const user = req.user;
     if (!user?.id) throw new Error("Authenticated user information is missing.");
-    return { id: user.id, viewAll: user.permissions.includes("legal:view-all") };
+    return user;
 }
 
 /** try/catch kalıbı: hata error-handler'a gider */
@@ -28,17 +28,30 @@ function handle<P = Record<string, string>>(fn: (req: Request<P>, res: Response)
 
 /** Kayıtta davanın içeriği değil, hangi dosya olduğu yazar */
 function caseLabel(item: LegalCaseDetail): string {
-    return `${item.company.name}${item.fileNo ? `, ${item.fileNo}` : ""} (dosya ID: ${item.id})`;
+    // İşlem kayıtlarını okuyan kişi özel dosyanın kime ait olduğunu öğrenmesin
+    if (item.isPrivate) return `özel dosya (dosya ID: ${item.id})`;
+    return `${item.company?.name ?? item.clientName}${item.fileNo ? `, ${item.fileNo}` : ""} (dosya ID: ${item.id})`;
 }
 
 export class LegalController {
-    constructor(private readonly service: LegalService) {}
+    /** isPrivate: Özel Dosyalar uçları (/api/legal/private) aynı işlemleri kendi izinleriyle yapar */
+    constructor(
+        private readonly service: LegalService,
+        private readonly isPrivate = false,
+    ) {}
+
+    private actorOf(req: Request<unknown>): LegalActor {
+        const { id, permissions } = userOf(req);
+        return this.isPrivate
+            ? { id, viewAll: permissions.includes("legal-private:manage-all"), isPrivate: true }
+            : { id, viewAll: permissions.includes("legal:view-all") };
+    }
 
     /** Kayıt yazılamazsa işlem bozulmasın: hata sadece konsola düşer */
-    private async log(req: Request<unknown>, action: AuditAction, entityId: number, details: string): Promise<void> {
+    private async log(req: Request<unknown>, action: AuditAction, entityId: number | null, details: string): Promise<void> {
         try {
             await auditLogService.create({
-                userId: actorOf(req).id,
+                userId: userOf(req).id,
                 action,
                 module: AuditModule.LEGAL,
                 entityId,
@@ -57,7 +70,7 @@ export class LegalController {
         run: (actor: LegalActor, id: number, input: Input) => Promise<LegalCaseDetail>,
     ) {
         return handle<IdParams>(async (req, res) => {
-            const item = await run(actorOf(req), Number(req.params.id), req.body as Input);
+            const item = await run(this.actorOf(req), Number(req.params.id), req.body as Input);
             await this.log(req, action, item.id, `${details}: ${caseLabel(item)}`);
             res.status(HTTP_STATUS.OK).json({ case: item });
         });
@@ -66,7 +79,7 @@ export class LegalController {
     /* ------------------------------- Firmalar ------------------------------- */
 
     listCompanies = handle(async (req, res) => {
-        res.status(HTTP_STATUS.OK).json({ companies: await this.service.listCompanies(actorOf(req)) });
+        res.status(HTTP_STATUS.OK).json({ companies: await this.service.listCompanies(this.actorOf(req)) });
     });
 
     createCompany = handle(async (req, res) => {
@@ -84,21 +97,25 @@ export class LegalController {
     /* ------------------------------- Avukatlar ------------------------------ */
 
     listLawyers = handle(async (req, res) => {
-        res.status(HTTP_STATUS.OK).json({ lawyers: await this.service.listLawyers(actorOf(req)) });
+        res.status(HTTP_STATUS.OK).json({ lawyers: await this.service.listLawyers(this.actorOf(req)) });
     });
 
     listCandidates = handle(async (_req, res) => {
         res.status(HTTP_STATUS.OK).json({ people: await this.service.listCandidates() });
     });
 
+    privateOptions = handle(async (req, res) => {
+        res.status(HTTP_STATUS.OK).json(await this.service.privateOptions(this.actorOf(req)));
+    });
+
     createLawyer = handle(async (req, res) => {
-        const lawyer = await this.service.createLawyer(actorOf(req), req.body);
+        const lawyer = await this.service.createLawyer(this.actorOf(req), req.body);
         await this.log(req, AuditAction.CREATE, lawyer.id, `Avukat eklendi: ${lawyer.name}`);
         res.status(HTTP_STATUS.CREATED).json({ lawyer });
     });
 
     updateLawyer = handle<IdParams>(async (req, res) => {
-        const lawyer = await this.service.updateLawyer(actorOf(req), Number(req.params.id), req.body);
+        const lawyer = await this.service.updateLawyer(this.actorOf(req), Number(req.params.id), req.body);
         await this.log(req, AuditAction.UPDATE, lawyer.id, `Avukat güncellendi: ${lawyer.name}`);
         res.status(HTTP_STATUS.OK).json({ lawyer });
     });
@@ -106,17 +123,17 @@ export class LegalController {
     /* -------------------------------- Davalar ------------------------------- */
 
     listCases = handle(async (req, res) => {
-        res.status(HTTP_STATUS.OK).json({ cases: await this.service.listCases(actorOf(req)) });
+        res.status(HTTP_STATUS.OK).json({ cases: await this.service.listCases(this.actorOf(req)) });
     });
 
     getCase = handle<IdParams>(async (req, res) => {
         res.status(HTTP_STATUS.OK).json({
-            case: await this.service.getCase(actorOf(req), Number(req.params.id)),
+            case: await this.service.getCase(this.actorOf(req), Number(req.params.id)),
         });
     });
 
     createCase = handle(async (req, res) => {
-        const item = await this.service.createCase(actorOf(req), req.body);
+        const item = await this.service.createCase(this.actorOf(req), req.body);
         await this.log(req, AuditAction.CREATE, item.id, `Hukuk dosyası eklendi: ${caseLabel(item)}`);
         res.status(HTTP_STATUS.CREATED).json({ case: item });
     });
@@ -126,9 +143,20 @@ export class LegalController {
     );
 
     deleteCase = handle<IdParams>(async (req, res) => {
-        const item = await this.service.deleteCase(actorOf(req), Number(req.params.id));
+        const item = await this.service.deleteCase(this.actorOf(req), Number(req.params.id));
         await this.log(req, AuditAction.DELETE, item.id, `Hukuk dosyası kaldırıldı: ${caseLabel(item)}`);
         res.status(HTTP_STATUS.NO_CONTENT).end();
+    });
+
+    previewImport = handle(async (req, res) => {
+        res.status(HTTP_STATUS.OK).json(await this.service.previewImport(this.actorOf(req), req.file!.buffer));
+    });
+
+    importExcel = handle(async (req, res) => {
+        const { rows } = req.body as { rows: LegalCaseImportRow[] };
+        const result = await this.service.importCases(this.actorOf(req), rows);
+        await this.log(req, AuditAction.CREATE, null, `Excel'den ${result.count} hukuk dosyası yüklendi`);
+        res.status(HTTP_STATUS.CREATED).json(result);
     });
 
     /* --------------------------- Dava alt kayıtları -------------------------- */
@@ -171,7 +199,7 @@ export class LegalController {
 
     addDocument = handle<{ id: string; type: LegalDocumentTypeValue }>(async (req, res) => {
         const item = await this.service.addDocument(
-            actorOf(req),
+            this.actorOf(req),
             Number(req.params.id),
             req.params.type,
             req.file,
@@ -185,7 +213,7 @@ export class LegalController {
     /** PDF ve görseller tarayıcıda açılır, Word dosyaları iner */
     downloadFile = async (req: Request<IdParams>, res: Response, next: NextFunction): Promise<void> => {
         try {
-            const file = await this.service.getFile(actorOf(req), Number(req.params.id));
+            const file = await this.service.getFile(this.actorOf(req), Number(req.params.id));
             res.setHeader("Content-Type", file.mimeType);
             res.setHeader("X-Content-Type-Options", "nosniff");
             res.setHeader("Cache-Control", "private, no-store");
@@ -205,7 +233,7 @@ export class LegalController {
 
     exportExcel = handle(async (req, res) => {
         const { ids } = req.body as { ids: number[] };
-        const buffer = await this.service.exportCases(actorOf(req), ids);
+        const buffer = await this.service.exportCases(this.actorOf(req), ids);
         res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         res.setHeader("Content-Disposition", 'attachment; filename="hukuk-dosyalari.xlsx"');
         res.setHeader("Cache-Control", "private, no-store");

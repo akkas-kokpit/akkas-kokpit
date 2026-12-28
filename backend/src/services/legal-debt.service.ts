@@ -15,6 +15,7 @@ import type {
     LegalDebtPaymentInput,
     LegalDebtStepInput,
     MoveLegalDebtInput,
+    TransferLegalDebtInput,
     UpdateLegalDebtInput,
 } from "../schemas/legal-debt.schema.js";
 import type { LegalDocumentTypeValue } from "../schemas/legal.schema.js";
@@ -30,7 +31,7 @@ import { normalizeSearch } from "../utils/customer-search.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { toDateString, toDateStringOrNull, toDbDate, todayString } from "../utils/isg-tracking-dates.js";
 import { buildLegalDebtWorkbook, parseLegalDebtWorkbook } from "../utils/legal-debt-excel.js";
-import { legalFilePath, legalMimeFor, removeLegalFile } from "../utils/legal-storage.js";
+import { copyLegalFile, legalFilePath, legalMimeFor, removeLegalFile } from "../utils/legal-storage.js";
 import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
 import { companyKey } from "./customer-registry.js";
 import type { LegalService } from "./legal.service.js";
@@ -41,6 +42,10 @@ import type { LegalService } from "./legal.service.js";
 function text(value: string | null | undefined): string | null | undefined {
     if (value === undefined) return undefined;
     return value?.trim() || null;
+}
+
+function dbDate(value: string | null | undefined): Date | null | undefined {
+    return value ? toDbDate(value) : (value as null | undefined);
 }
 
 function notFound(message: string): AppError {
@@ -79,6 +84,8 @@ function toItem(row: LegalDebtRow | LegalDebtDetailRow | LegalDebtExportRow): Le
         result: row.result,
         customerStatus: row.customerStatus,
         noticeDelivery: row.noticeDelivery,
+        noticeSentAt: toDateStringOrNull(row.noticeSentAt),
+        noticeDeliveredAt: toDateStringOrNull(row.noticeDeliveredAt),
         noticeAmount: numberOrNull(row.noticeAmount),
         accelerationAmount: numberOrNull(row.accelerationAmount),
         balance: numberOrNull(row.balance),
@@ -86,10 +93,12 @@ function toItem(row: LegalDebtRow | LegalDebtDetailRow | LegalDebtExportRow): Le
         contact: row.contact,
         collected: Math.round(row.payments.reduce((sum, item) => sum + Number(item.amount) * 100, 0)) / 100,
         lastNote: note ? { date: toDateString(note.date), text: note.text } : null,
+        caseId: row.cases[0]?.id ?? null,
     };
 }
 
-function toDetail(row: LegalDebtDetailRow): LegalDebtDetail {
+/** Hukuki dosyada da gösterilir (aktarılan alacak) */
+export function toDebtDetail(row: LegalDebtDetailRow): LegalDebtDetail {
     return {
         ...toItem(row),
         steps: row.steps.map((item) => ({
@@ -148,7 +157,7 @@ export class LegalDebtService {
 
     /** Kişinin göremediği dosya da "bulunamadı" döner */
     async get(actor: LegalActor, id: number): Promise<LegalDebtDetail> {
-        return toDetail(await this.row(actor, id));
+        return toDebtDetail(await this.row(actor, id));
     }
 
     private async row(actor: LegalActor, id: number): Promise<LegalDebtDetailRow> {
@@ -184,8 +193,11 @@ export class LegalDebtService {
 
     async create(actor: LegalActor, input: CreateLegalDebtInput): Promise<LegalDebtDetail> {
         await this.assertRelations(input);
+        // İhtar aşamasıyla açılan kayıtta gönderildiği tarih, aşamanın tarihidir
+        const noticeSentAt = input.stage === "NOTICE" ? input.date : (input.noticeSentAt ?? null);
+        this.assertNoticeDates(noticeSentAt, input.noticeDeliveredAt ?? null);
         const id = await this.repository.create({
-            ...this.data(input),
+            ...this.data({ ...input, noticeSentAt }),
             stage: input.stage,
             balanceAt: input.balance == null ? null : new Date(),
             createdById: actor.id,
@@ -197,6 +209,11 @@ export class LegalDebtService {
     async update(actor: LegalActor, id: number, input: UpdateLegalDebtInput): Promise<LegalDebtDetail> {
         const current = await this.row(actor, id);
         await this.assertRelations(input, current);
+        const sentAt = input.noticeSentAt === undefined ? toDateStringOrNull(current.noticeSentAt) : input.noticeSentAt;
+        this.assertNoticeDates(sentAt, input.noticeDeliveredAt ?? null);
+        if (sentAt !== toDateStringOrNull(current.noticeSentAt)) {
+            await this.repository.setNoticeStepDate(id, sentAt === null ? null : toDbDate(sentAt), actor.id);
+        }
         const balanceChanged = input.balance !== undefined && input.balance !== numberOrNull(current.balance);
         await this.repository.update(id, {
             ...this.data(input),
@@ -209,6 +226,12 @@ export class LegalDebtService {
     /** Kayıt silinmez, listeden kalkar (deletedAt) */
     async remove(actor: LegalActor, id: number): Promise<LegalDebtDetail> {
         const current = await this.get(actor, id);
+        if (current.caseId !== null) {
+            throw invalid(
+                "Bu alacak Hukuki Dosyalar'a aktarıldı ve orada kullanılıyor. Kaldırmak için önce aktarma aşamasını geri alın.",
+                "LEGAL_DEBT_TRANSFERRED",
+            );
+        }
         await this.repository.update(id, this.removed(actor));
         return current;
     }
@@ -222,11 +245,23 @@ export class LegalDebtService {
             collectorId: input.collectorId,
             customerStatus: input.customerStatus,
             noticeDelivery: input.noticeDelivery,
+            noticeSentAt: dbDate(input.noticeSentAt),
+            // Tarih yalnızca tebliğ edilen ihtarda kalır
+            noticeDeliveredAt:
+                input.noticeDelivery === undefined
+                    ? undefined
+                    : dbDate(input.noticeDelivery === "DELIVERED" ? (input.noticeDeliveredAt ?? null) : null),
             noticeAmount: input.noticeAmount,
             accelerationAmount: input.accelerationAmount,
             balance: input.balance,
             contact: text(input.contact),
         };
+    }
+
+    private assertNoticeDates(sentAt: string | null, deliveredAt: string | null): void {
+        if (sentAt && deliveredAt && deliveredAt < sentAt) {
+            throw invalid("Tebliğ tarihi, ihtarın gönderildiği tarihten önce olamaz.", "LEGAL_DEBT_NOTICE_DATES");
+        }
     }
 
     /** Değişmeyen avukat ve sorumluya bakılmaz: ayrılan kişinin dosyası yine düzenlenebilsin */
@@ -276,6 +311,7 @@ export class LegalDebtService {
         if (current.stage === input.stage) throw invalid("Dosya zaten bu aşamada.", "LEGAL_DEBT_SAME_STAGE");
         await this.repository.update(id, {
             stage: input.stage,
+            ...(input.stage === "NOTICE" && { noticeSentAt: toDbDate(input.date) }),
             // Kapanan dosya yeniden açılırsa sonucu silinir
             result: input.stage === "CLOSED" ? input.result : null,
             updatedById: actor.id,
@@ -284,9 +320,90 @@ export class LegalDebtService {
         return this.get(actor, id);
     }
 
+    /**
+     * İcradaki alacak Hukuki Dosyalar'a geçer. Notlar ve belgeler dosyaya kopyalanır;
+     * ödemeler, aşamalar, tebliğ ve iletişim bağlı kayıttan gösterilir (LegalCase.debtId).
+     * Alacak kaydı "Hukuki dosyaya aktarıldı" aşamasıyla burada da kalır.
+     */
+    async transfer(actor: LegalActor, id: number, input: TransferLegalDebtInput): Promise<LegalDebtDetail> {
+        const debt = await this.row(actor, id);
+        if (debt.cases.length > 0) throw invalid("Bu alacak zaten aktarılmış.", "LEGAL_DEBT_TRANSFERRED");
+        if (debt.stage !== "ENFORCEMENT") {
+            throw invalid("Yalnızca icra aşamasındaki alacak hukuki dosyaya aktarılır.", "LEGAL_DEBT_NOT_ENFORCEMENT");
+        }
+
+        const enforcement = debt.steps.filter((step) => step.stage === "ENFORCEMENT").at(-1);
+        const court = text(input.court) ?? null;
+        const fileNo = text(input.fileNo) ?? null;
+        const existing = await this.legal.findSameCase({ court, fileNo, counterparty: debt.debtorName });
+        if (existing?.debtId) {
+            throw invalid("Bu birim ve dosya numarası başka bir alacağa bağlı.", "LEGAL_CASE_LINKED");
+        }
+        if (existing && !input.useExisting) {
+            throw new AppError(
+                "Bu dosya Hukuki Dosyalar'da zaten kayıtlı. Onaylarsanız yeni dosya açılmaz, alacağın bilgileri o dosyaya eklenir.",
+                { statusCode: HTTP_STATUS.CONFLICT, code: "LEGAL_CASE_EXISTS" },
+            );
+        }
+
+        const fields = {
+            court,
+            fileNo,
+            counterparty: debt.debtorName,
+            partyRole: "CLAIMANT" as const,
+            lawyerId: debt.lawyerId,
+            amount: debt.balance === null || Number(debt.balance) < 0 ? null : debt.balance,
+            openedAt: input.type === "ENFORCEMENT" ? (enforcement?.date ?? null) : toDbDate(input.date),
+        };
+
+        const copied: string[] = [];
+        try {
+            const documents = [];
+            for (const item of [...debt.documents].reverse()) {
+                const storedName = await copyLegalFile(item.storedName).catch(() => {
+                    throw invalid(
+                        `"${item.fileName}" belgesi sunucuda bulunamadı. Belgeyi yeniden yükleyip tekrar deneyin.`,
+                        "LEGAL_FILE_MISSING",
+                    );
+                });
+                copied.push(storedName);
+                const { type, fileName, mimeType, size, createdById, createdAt } = item;
+                documents.push({ type, fileName, storedName, mimeType, size, createdById, createdAt });
+            }
+            await this.repository.transfer(
+                id,
+                existing?.id ?? {
+                    companyId: debt.companyId,
+                    type: input.type,
+                    status: "PENDING",
+                    ...fields,
+                    createdById: actor.id,
+                },
+                // Var olan dosyada avukatın girdikleri değişmez, yalnızca boş alanlar dolar
+                existing ? { ...(await this.legal.emptyFields(existing.id, fields)), updatedById: actor.id } : {},
+                {
+                    notes: [...debt.notes]
+                        .reverse()
+                        .map(({ date, text: body, createdById, createdAt }) => ({ date, text: body, createdById, createdAt })),
+                    documents,
+                },
+                { date: toDbDate(input.date), fileNo, note: text(input.note) ?? null, createdById: actor.id },
+            );
+        } catch (error) {
+            await Promise.all(copied.map(removeLegalFile));
+            throw error;
+        }
+        return this.get(actor, id);
+    }
+
     async updateStep(actor: LegalActor, id: number, input: LegalDebtStepInput): Promise<LegalDebtDetail> {
         const step = await this.repository.findStep(id);
         if (!step) throw notFound("Aşama kaydı bulunamadı.");
+        if (step.stage === "NOTICE") {
+            const { noticeDeliveredAt } = await this.row(actor, step.debtId);
+            this.assertNoticeDates(input.date, toDateStringOrNull(noticeDeliveredAt));
+            await this.repository.update(step.debtId, { noticeSentAt: toDbDate(input.date) });
+        }
         await this.repository.updateStep(id, { ...this.stepData(input), updatedById: actor.id });
         return this.touched(actor, step.debtId);
     }
@@ -295,12 +412,13 @@ export class LegalDebtService {
     async deleteStep(actor: LegalActor, id: number): Promise<LegalDebtDetail> {
         const step = await this.repository.findStep(id);
         if (!step) throw notFound("Aşama kaydı bulunamadı.");
-        const steps = (await this.row(actor, step.debtId)).steps;
+        const { steps } = await this.row(actor, step.debtId);
         const previous = steps.at(-2);
         if (steps.at(-1)?.id !== id || !previous) {
             throw invalid("Yalnızca son aşama geri alınabilir.", "LEGAL_DEBT_STEP_LOCKED");
         }
         await this.repository.updateStep(id, this.removed(actor));
+        if (step.stage === "TRANSFERRED") await this.repository.unlinkCases(step.debtId);
         await this.repository.update(step.debtId, { stage: previous.stage, result: null, updatedById: actor.id });
         return this.get(actor, step.debtId);
     }
@@ -503,6 +621,7 @@ export class LegalDebtService {
                     // Bakiyesi sıfırlanan tahsil edilmiştir; kalanı olanın sonucunu kullanıcı girer
                     result: closed && row.balance !== null && row.balance <= 0 ? ("COLLECTED" as const) : null,
                     customerStatus: row.customerStatus,
+                    noticeSentAt: row.stage === "NOTICE" || closed ? date : null,
                     noticeAmount: row.noticeAmount,
                     balance: row.balance,
                     balanceAt: row.balance === null ? null : toDbDate(row.noteDate > today ? today : row.noteDate),

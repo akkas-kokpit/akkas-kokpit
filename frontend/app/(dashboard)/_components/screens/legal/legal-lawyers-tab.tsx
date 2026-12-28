@@ -231,8 +231,8 @@ function LawyerDialog({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
-  const [source, setSource] = useState<"person" | "external">("person");
-  const external = lawyer ? lawyer.userId === null : source === "external";
+  /** Kokpit hesabı olmayan eski kayıt: adı ve iletişimi buradan düzenlenir */
+  const external = lawyer !== null && lawyer.userId === null;
   const [people, setPeople] = useState<LegalCandidate[] | null>(null);
   const [userId, setUserId] = useState("");
   const [name, setName] = useState(lawyer?.name ?? "");
@@ -282,7 +282,7 @@ function LawyerDialog({
     setFieldErrors({});
     try {
       if (lawyer) await updateLegalLawyer(lawyer.id, input);
-      else await createLegalLawyer({ ...input, ...(!external && { userId: Number(userId) }) });
+      else await createLegalLawyer({ ...input, userId: Number(userId) });
       onSaved(lawyer ? `${lawyer.name} güncellendi.` : "Avukat eklendi.");
     } catch (e) {
       setError(readableError(e));
@@ -307,20 +307,8 @@ function LawyerDialog({
       footer={<SubmitButtons busy={busy} label={lawyer ? "Kaydet" : "Ekle"} onClose={onClose} />}
     >
       <FormError message={error} />
-      {!lawyer && (
-        <div className="flex flex-wrap gap-4 text-sm">
-          <label className="flex items-center gap-2">
-            <input type="radio" name="source" checked={!external} disabled={busy} onChange={() => setSource("person")} />
-            Kokpit&apos;teki bir kişi
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="radio" name="source" checked={external} disabled={busy} onChange={() => setSource("external")} />
-            Dışarıdan avukat / büro
-          </label>
-        </div>
-      )}
       <div className="grid gap-4 sm:grid-cols-2">
-        {!lawyer && !external && (
+        {!lawyer && (
           <Field label="Kişi" required className="sm:col-span-2">
             <select className={inputClass} value={userId} disabled={busy || !people} onChange={(e) => setUserId(e.target.value)}>
               <option value="">{people ? "Seçin" : "Yükleniyor…"}</option>

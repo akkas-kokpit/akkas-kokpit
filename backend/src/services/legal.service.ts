@@ -12,6 +12,7 @@ import type {
     CreateLegalCaseInput,
     CreateLegalCompanyInput,
     CreateLegalLawyerInput,
+    LegalCaseImportRow,
     LegalDeadlineInput,
     LegalDocumentTypeValue,
     LegalExpenseInput,
@@ -26,17 +27,23 @@ import type {
     LegalCandidateItem,
     LegalCaseDetail,
     LegalCaseItem,
+    LegalCasePreview,
     LegalCaseStatus,
     LegalCompanyItem,
     LegalFile,
     LegalLawyerItem,
+    LegalPrivateOptions,
 } from "../types/legal.js";
+import { normalizeSearch } from "../utils/customer-search.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { toDateString, toDateStringOrNull, toDbDate, todayString } from "../utils/isg-tracking-dates.js";
+import { parseLegalCaseWorkbook } from "../utils/legal-case-import.js";
 import { buildLegalCasesWorkbook } from "../utils/legal-excel.js";
 import { legalFilePath, legalMimeFor, removeLegalFile } from "../utils/legal-storage.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
+import { companyKey } from "./customer-registry.js";
+import { toDebtDetail } from "./legal-debt.service.js";
 
 /* ------------------------------ Yardımcılar ------------------------------ */
 
@@ -104,10 +111,10 @@ function toCase(row: LegalCaseRow | LegalCaseDetailRow, today = todayString()): 
     const note = row.notes[0];
     return {
         id: row.id,
-        company: {
-            id: row.company.id,
-            name: row.company.name,
-        },
+        company: row.company,
+        clientName: row.clientName,
+        isPrivate: row.isPrivate,
+        person: row.person && { id: row.person.id, name: fullName(row.person) },
         lawyer: row.lawyer
             ? { id: row.lawyer.id, name: row.lawyer.user ? fullName(row.lawyer.user) : (row.lawyer.name ?? "") }
             : null,
@@ -122,6 +129,10 @@ function toCase(row: LegalCaseRow | LegalCaseDetailRow, today = todayString()): 
         counterpartyLawyer: row.counterpartyLawyer,
         openedAt: toDateStringOrNull(row.openedAt),
         amount: row.amount === null ? null : Number(row.amount),
+        paidAmount: row.paidAmount === null ? null : Number(row.paidAmount),
+        paidAt: toDateStringOrNull(row.paidAt),
+        followState: row.followState,
+        isPassive: row.passiveAt !== null,
         risk: row.risk,
         outcome: row.outcome,
         description: row.description,
@@ -136,6 +147,7 @@ function toCase(row: LegalCaseRow | LegalCaseDetailRow, today = todayString()): 
 function toCaseDetail(row: LegalCaseDetailRow): LegalCaseDetail {
     return {
         ...toCase(row),
+        debt: row.debt && toDebtDetail(row.debt),
         notes: row.notes.map((item) => ({ id: item.id, date: toDateString(item.date), text: item.text })),
         hearings: row.hearings.map((item) => ({
             id: item.id,
@@ -168,6 +180,31 @@ function toCaseDetail(row: LegalCaseDetailRow): LegalCaseDetail {
             uploadedAt: item.createdAt.toISOString(),
         })),
     };
+}
+
+/** Dosyayı birim ve dosya no birlikte tanımlar: aynı numara başka dairede de olabilir */
+export function caseKey(item: { court: string | null; fileNo: string | null }): string | null {
+    const fileNo = item.fileNo?.replace(/\s+/g, "").toLocaleLowerCase("tr") ?? "";
+    return fileNo ? `${normalizeSearch(item.court ?? "")}|${fileNo}` : null;
+}
+
+/** Excel sekmesinin adından grup firması; emin olunamıyorsa boş, ekranda seçilir */
+function guessOwners(sheets: string[], companies: { id: number; name: string }[]): LegalCasePreview["sheets"] {
+    const words = (value: string) => normalizeSearch(value).split(" ").filter(Boolean);
+    const guesses = sheets.map((name) => {
+        const wanted = words(name);
+        const exact = companies.filter((company) => normalizeSearch(company.name) === normalizeSearch(name));
+        const similar = companies.filter((company) => wanted.every((word) => words(company.name).includes(word)));
+        const found = exact.length ? exact : similar;
+        return {
+            name,
+            companyId: found.length === 1 ? found[0]!.id : null,
+            isClient: !companies.some((company) => words(company.name).some((word) => wanted.includes(word))),
+        };
+    });
+    // İki sekme aynı firmaya benziyorsa hangisi olduğu kullanıcıya bırakılır
+    const taken = (id: number | null) => guesses.filter((guess) => guess.companyId === id).length;
+    return guesses.map((guess) => ({ ...guess, companyId: taken(guess.companyId) === 1 ? guess.companyId : null }));
 }
 
 /* --------------------------------- Servis -------------------------------- */
@@ -253,6 +290,20 @@ export class LegalService {
             .sort((a, b) => a.name.localeCompare(b.name, "tr"));
     }
 
+    /** Özel dosya formu: avukatlar ve muhatap olabilecek çalışanlar */
+    async privateOptions(actor: LegalActor): Promise<LegalPrivateOptions> {
+        const [lawyers, people] = await Promise.all([
+            this.listLawyers({ ...actor, viewAll: true }),
+            this.repository.listActiveUsers(),
+        ]);
+        return {
+            lawyers: lawyers.map(({ id, name, selectable }) => ({ id, name, selectable })),
+            people: people.map((user) => ({ id: user.id, name: fullName(user) })),
+            ownLawyerId: lawyers.find((lawyer) => lawyer.userId === actor.id && lawyer.selectable)?.id ?? null,
+            canChooseLawyer: actor.viewAll,
+        };
+    }
+
     async listCandidates(): Promise<LegalCandidateItem[]> {
         return (await this.repository.listCandidates()).map((user) => ({
             id: user.id,
@@ -263,29 +314,19 @@ export class LegalService {
 
     async createLawyer(actor: LegalActor, input: CreateLegalLawyerInput): Promise<LegalLawyerItem> {
         const companyIds = await this.checkedCompanyIds(input.companyIds ?? []);
-        const common = {
+        if (!(await this.repository.findActiveUser(input.userId))) throw notFound("Kişi bulunamadı ya da pasif.");
+        const data = {
             barNo: text(input.barNo),
             powerOfAttorneyEnd: dbDate(input.powerOfAttorneyEnd),
             addedManually: true,
             updatedById: actor.id,
         };
-
-        if (input.userId !== undefined) {
-            if (!(await this.repository.findActiveUser(input.userId))) throw notFound("Kişi bulunamadı ya da pasif.");
-            // Listeden çıkarılmış ya da unvanı değişmiş kişi: eski kaydı geri açılır, davaları kopmaz
-            const existing = await this.repository.findLawyerByUser(input.userId);
-            return toLawyer(
-                existing
-                    ? await this.repository.updateLawyer(existing.id, { ...common, isActive: true }, companyIds)
-                    : await this.repository.createLawyer({ ...common, userId: input.userId }, companyIds),
-            );
-        }
-
+        // Listeden çıkarılmış ya da unvanı değişmiş kişi: eski kaydı geri açılır, davaları kopmaz
+        const existing = await this.repository.findLawyerByUser(input.userId);
         return toLawyer(
-            await this.repository.createLawyer(
-                { ...common, name: input.name!.trim(), phone: text(input.phone), email: text(input.email) },
-                companyIds,
-            ),
+            existing
+                ? await this.repository.updateLawyer(existing.id, { ...data, isActive: true }, companyIds)
+                : await this.repository.createLawyer({ ...data, userId: input.userId }, companyIds),
         );
     }
 
@@ -337,15 +378,19 @@ export class LegalService {
     }
 
     async createCase(actor: LegalActor, input: CreateLegalCaseInput): Promise<LegalCaseDetail> {
-        await this.assertAssignable(input.companyId, input.lawyerId ?? null);
+        const companyId = input.companyId ?? null;
+        const personId = input.personId ?? null;
+        this.assertOwner(actor, companyId, text(input.clientName) ?? null, personId);
+        await this.assertPerson(personId);
+        const lawyerId = actor.isPrivate ? await this.privateLawyerId(actor, input.lawyerId) : (input.lawyerId ?? null);
+        await this.assertAssignable(companyId, lawyerId);
         this.assertOutcome(input.status, input.outcome ?? null);
 
         const id = await this.repository.createCase({
-            companyId: input.companyId,
             type: input.type,
             status: input.status,
-            subject: input.subject.trim(),
-            ...this.caseData(input),
+            ...this.caseData({ ...input, lawyerId }),
+            isPrivate: actor.isPrivate ?? false,
             createdById: actor.id,
         });
         return this.getCase(actor, id);
@@ -355,8 +400,13 @@ export class LegalService {
         const current = await this.repository.findCase(actor, id);
         if (!current) throw notFound("Dosya bulunamadı.");
 
-        const companyId = input.companyId ?? current.companyId;
+        const companyId = input.companyId !== undefined ? input.companyId : current.companyId;
+        const clientName = input.clientName !== undefined ? (text(input.clientName) ?? null) : current.clientName;
+        const personId = input.personId !== undefined ? input.personId : current.personId;
+        this.assertOwner(actor, companyId, clientName, personId);
+        if (personId !== current.personId) await this.assertPerson(personId);
         const lawyerId = input.lawyerId !== undefined ? input.lawyerId : current.lawyerId;
+        if (actor.isPrivate) this.assertPrivateChange(actor, current, { lawyerId, personId });
         // Avukat ve firma aynı kaldıysa bakılmaz: ayrılan avukatın eski davası yine düzenlenebilsin
         if (companyId !== current.companyId || lawyerId !== current.lawyerId) {
             await this.assertAssignable(companyId, lawyerId);
@@ -367,11 +417,11 @@ export class LegalService {
         );
 
         await this.repository.updateCase(id, {
-            companyId: input.companyId,
             type: input.type,
             status: input.status,
-            subject: input.subject?.trim(),
             ...this.caseData(input),
+            // Zaten pasif olanın pasife düştüğü tarih değişmez
+            ...(input.isPassive === (current.passiveAt !== null) && { passiveAt: undefined }),
             updatedById: actor.id,
         });
         return this.getCase(actor, id);
@@ -386,6 +436,14 @@ export class LegalService {
 
     private caseData(input: UpdateLegalCaseInput) {
         return {
+            companyId: input.companyId,
+            clientName: text(input.clientName),
+            personId: input.personId,
+            subject: text(input.subject),
+            followState: input.followState,
+            paidAmount: input.paidAmount,
+            paidAt: dbDate(input.paidAt),
+            passiveAt: input.isPassive === undefined ? undefined : input.isPassive ? new Date() : null,
             lawyerId: input.lawyerId,
             court: text(input.court),
             fileNo: text(input.fileNo),
@@ -401,10 +459,33 @@ export class LegalService {
         };
     }
 
-    /** Alacak Takibi de kullanır. Firma aktif mi, avukat seçilebilir mi ve bu firmaya bakıyor mu */
-    async assertAssignable(companyId: number, lawyerId: number | null): Promise<void> {
-        const company = await this.repository.findCompany(companyId);
-        if (!company?.isActive) throw notFound("Firma bulunamadı.");
+    /** Dosya ya grup firmasının ya da müşterinindir; özel dosyada yalnızca muhatap olur */
+    private assertOwner(
+        actor: LegalActor,
+        companyId: number | null,
+        clientName: string | null,
+        personId: number | null,
+    ): void {
+        if (actor.isPrivate) {
+            if (personId === null || companyId !== null || clientName !== null) {
+                throw invalid("Dosya muhatabını seçin.", "LEGAL_CASE_PERSON");
+            }
+            return;
+        }
+        if (personId !== null) throw invalid("Dosya muhatabı yalnızca özel dosyada seçilir.", "LEGAL_CASE_PERSON");
+        if ((companyId === null) === (clientName === null)) {
+            throw invalid("Dosyanın firmasını seçin ya da müşterinin adını yazın.", "LEGAL_CASE_OWNER");
+        }
+    }
+
+    /**
+     * Alacak Takibi de kullanır. Firma aktif mi, avukat seçilebilir mi ve bu firmaya bakıyor mu.
+     * companyId boşsa dosya bir müşterinindir: seçilebilir her avukat olur.
+     */
+    async assertAssignable(companyId: number | null, lawyerId: number | null): Promise<void> {
+        if (companyId !== null && !(await this.repository.findCompany(companyId))?.isActive) {
+            throw notFound("Firma bulunamadı.");
+        }
         if (lawyerId === null) return;
 
         const row = await this.repository.findLawyer(lawyerId);
@@ -412,8 +493,72 @@ export class LegalService {
         const lawyer = toLawyer(row);
         if (!lawyer.selectable) throw invalid(`${lawyer.name} artık avukat listesinde değil.`, "LEGAL_LAWYER_INACTIVE");
 
-        const covers = lawyer.companyIds.length === 0 || lawyer.companyIds.includes(companyId);
+        const covers = companyId === null || lawyer.companyIds.length === 0 || lawyer.companyIds.includes(companyId);
         if (!covers) throw invalid(`${lawyer.name} bu firmaya bakmıyor.`, "LEGAL_LAWYER_COMPANY");
+    }
+
+    /**
+     * Alacak Takibi'nden aktarırken: avukatların listesinde aynı dosya var mı. Birim
+     * yazılmamışsa (iki tarafta da olabilir) dosya no ile birlikte borçlunun adına bakılır.
+     */
+    async findSameCase(item: { court: string | null; fileNo: string | null; counterparty: string }) {
+        const key = caseKey(item);
+        if (key === null) return null;
+        const numberOf = (value: string) => value.slice(value.indexOf("|"));
+        return (
+            (await this.repository.listCaseNumbers()).find((row) => {
+                const other = caseKey(row)!;
+                if (other === key) return true;
+                return (
+                    numberOf(other) === numberOf(key) &&
+                    (!row.court || !item.court) &&
+                    companyKey(row.counterparty ?? "") === companyKey(item.counterparty)
+                );
+            }) ?? null
+        );
+    }
+
+    /** values içinden dosyada boş olanlar */
+    async emptyFields<T extends Partial<Record<keyof LegalCaseDetailRow, unknown>>>(id: number, values: T): Promise<Partial<T>> {
+        const row = await this.repository.findCase({ id: 0, viewAll: true }, id);
+        return Object.fromEntries(
+            Object.entries(values).filter(([field]) => row?.[field as keyof LegalCaseDetailRow] === null),
+        ) as Partial<T>;
+    }
+
+    /** Özel dosyayı davanın avukatı ekler. Herkesinkini yöneten, avukatı seçerek ekler. */
+    private async privateLawyerId(actor: LegalActor, chosen: number | null | undefined): Promise<number> {
+        const { ownLawyerId } = await this.privateOptions(actor);
+        const lawyerId = actor.viewAll ? (chosen ?? null) : ownLawyerId;
+        if (lawyerId !== null) return lawyerId;
+        throw invalid(
+            actor.viewAll
+                ? "Dosyanın avukatını seçin."
+                : "Özel dosyayı davanın avukatı ekler. Avukat listesinde kaydınız görünmüyor.",
+            "LEGAL_PRIVATE_LAWYER",
+        );
+    }
+
+    /** Dosyayı kimin göreceğini değiştirmek: avukatı yalnızca herkesinkini yöneten, muhatabı avukat da */
+    private assertPrivateChange(
+        actor: LegalActor,
+        current: LegalCaseDetailRow,
+        next: { lawyerId: number | null; personId: number | null },
+    ): void {
+        if (next.lawyerId === null) throw invalid("Dosyanın avukatını seçin.", "LEGAL_PRIVATE_LAWYER");
+        if (actor.viewAll) return;
+        if (next.lawyerId !== current.lawyerId) {
+            throw invalid("Özel dosyanın avukatını değiştiremezsiniz.", "LEGAL_PRIVATE_LAWYER");
+        }
+        if (next.personId !== current.personId && current.lawyer?.userId !== actor.id) {
+            throw invalid("Dosya muhatabını yalnızca avukatı değiştirebilir.", "LEGAL_CASE_PERSON");
+        }
+    }
+
+    private async assertPerson(personId: number | null): Promise<void> {
+        if (personId !== null && !(await this.repository.findActiveUser(personId))) {
+            throw notFound("Dosya muhatabı bulunamadı ya da pasif.");
+        }
     }
 
     private assertOutcome(status: LegalCaseStatus, outcome: string | null): void {
@@ -440,7 +585,7 @@ export class LegalService {
     }
 
     async updateNote(actor: LegalActor, id: number, input: LegalNoteInput): Promise<LegalCaseDetail> {
-        const row = await this.repository.findNote(id);
+        const row = await this.repository.findNote(actor, id);
         if (!row) throw notFound("Not bulunamadı.");
         await this.repository.updateNote(id, {
             date: toDbDate(input.date),
@@ -451,7 +596,7 @@ export class LegalService {
     }
 
     async deleteNote(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
-        const row = await this.repository.findNote(id);
+        const row = await this.repository.findNote(actor, id);
         if (!row) throw notFound("Not bulunamadı.");
         await this.repository.updateNote(id, this.removed(actor));
         return this.touched(actor, row.caseId);
@@ -464,14 +609,14 @@ export class LegalService {
     }
 
     async updateHearing(actor: LegalActor, id: number, input: LegalHearingInput): Promise<LegalCaseDetail> {
-        const row = await this.repository.findHearing(id);
+        const row = await this.repository.findHearing(actor, id);
         if (!row) throw notFound("Duruşma bulunamadı.");
         await this.repository.updateHearing(id, { ...this.hearingData(input), updatedById: actor.id });
         return this.touched(actor, row.caseId);
     }
 
     async deleteHearing(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
-        const row = await this.repository.findHearing(id);
+        const row = await this.repository.findHearing(actor, id);
         if (!row) throw notFound("Duruşma bulunamadı.");
         await this.repository.updateHearing(id, this.removed(actor));
         return this.touched(actor, row.caseId);
@@ -493,14 +638,14 @@ export class LegalService {
     }
 
     async updateDeadline(actor: LegalActor, id: number, input: LegalDeadlineInput): Promise<LegalCaseDetail> {
-        const row = await this.repository.findDeadline(id);
+        const row = await this.repository.findDeadline(actor, id);
         if (!row) throw notFound("Son tarih bulunamadı.");
         await this.repository.updateDeadline(id, { ...this.deadlineData(input), updatedById: actor.id });
         return this.touched(actor, row.caseId);
     }
 
     async deleteDeadline(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
-        const row = await this.repository.findDeadline(id);
+        const row = await this.repository.findDeadline(actor, id);
         if (!row) throw notFound("Son tarih bulunamadı.");
         await this.repository.updateDeadline(id, this.removed(actor));
         return this.touched(actor, row.caseId);
@@ -522,14 +667,14 @@ export class LegalService {
     }
 
     async updateExpense(actor: LegalActor, id: number, input: LegalExpenseInput): Promise<LegalCaseDetail> {
-        const row = await this.repository.findExpense(id);
+        const row = await this.repository.findExpense(actor, id);
         if (!row) throw notFound("Masraf bulunamadı.");
         await this.repository.updateExpense(id, { ...this.expenseData(input), updatedById: actor.id });
         return this.touched(actor, row.caseId);
     }
 
     async deleteExpense(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
-        const row = await this.repository.findExpense(id);
+        const row = await this.repository.findExpense(actor, id);
         if (!row) throw notFound("Masraf bulunamadı.");
         await this.repository.updateExpense(id, this.removed(actor));
         return this.touched(actor, row.caseId);
@@ -614,5 +759,53 @@ export class LegalService {
     async exportCases(actor: LegalActor, ids: number[]): Promise<Buffer> {
         const byId = new Map((await this.repository.listCases(actor, ids)).map((row) => [row.id, toCase(row)]));
         return buildLegalCasesWorkbook(ids.flatMap((id) => byId.get(id) ?? []));
+    }
+
+    /** Avukatların Excel'ini okur; hiçbir şey kaydetmez */
+    async previewImport(actor: LegalActor, buffer: Buffer): Promise<LegalCasePreview> {
+        const { rows, skippedSheets } = await parseLegalCaseWorkbook(buffer);
+        const [companies, numbers] = await Promise.all([
+            this.repository.listCompanies(actor),
+            this.repository.listCaseNumbers(),
+        ]);
+        const seen = new Set(numbers.map(caseKey));
+        const preview = rows.map((row) => {
+            const key = caseKey(row);
+            const exists = key !== null && seen.has(key);
+            seen.add(key);
+            return { ...row, exists };
+        });
+        return {
+            rows: preview,
+            sheets: guessOwners([...new Set(rows.map((row) => row.sheet))], companies),
+            skippedSheets,
+        };
+    }
+
+    /** Ya hepsi eklenir ya hiçbiri. Kokpit'te zaten olan dosya atlanır. */
+    async importCases(actor: LegalActor, rows: LegalCaseImportRow[]): Promise<{ count: number; skipped: number }> {
+        const pairs = new Map(rows.map((row) => [`${row.companyId}/${row.lawyerId}`, row]));
+        for (const row of pairs.values()) await this.assertAssignable(row.companyId, row.lawyerId);
+
+        const seen = new Set((await this.repository.listCaseNumbers()).map(caseKey));
+        const fresh = rows.filter((row) => {
+            const key = caseKey(row);
+            if (key === null) return true;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+
+        const today = toDbDate(todayString());
+        const count = await this.repository.createCases(
+            fresh.reverse().map(({ notes, type, status, ...row }) => ({
+                type,
+                status,
+                ...this.caseData(row),
+                createdById: actor.id,
+                notes: { create: notes.map((note) => ({ date: today, text: note.trim(), createdById: actor.id })) },
+            })),
+        );
+        return { count, skipped: rows.length - count };
     }
 }

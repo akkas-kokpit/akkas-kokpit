@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Check, FileText, Loader2, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Check, FileText, Loader2, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { PageHeader } from "@/components/ui/page-header";
@@ -14,20 +14,27 @@ import {
   EXPENSE_TYPE_LABELS,
   OUTCOME_LABELS,
   PARTY_ROLE_LABELS,
+  caseTitle,
+  clientNames,
   deleteLegalCase,
   deleteLegalRecord,
   fetchLegalCase,
+  fetchLegalCases,
   fetchLegalCompanies,
   fetchLegalLawyers,
+  fetchLegalPrivateOptions,
   legalDueStatus,
   moneyLabel,
   openLegalDocument,
+  ownerName,
   saveLegalRecord,
+  setLegalCasePassive,
   uploadLegalDocument,
   type LegalCaseDetail,
   type LegalCompany,
   type LegalDeadline,
   type LegalLawyer,
+  type LegalPrivateOptions,
   type LegalRecordKind,
 } from "@/lib/legal";
 import { cn } from "@/lib/utils";
@@ -36,14 +43,17 @@ import { buttonClass } from "@/app/(dashboard)/_components/assets/asset-ui";
 import { ConfirmDialog } from "@/app/(dashboard)/_components/confirm-dialog";
 import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
 
+import { CaseDebtSection } from "./legal-case-debt";
 import { LegalCaseDialog } from "./legal-case-dialog";
 import { LegalRecordDialog, type RecordTarget } from "./legal-record-dialog";
 import {
   CaseStatusBadge,
   DocumentUpload,
   DueDate,
+  FollowStateBadge,
   Info,
   NoticeBar,
+  PassiveBadge,
   Panel,
   RiskBadge,
   Row,
@@ -54,19 +64,21 @@ import {
   useNotice,
 } from "./legal-ui";
 
+
 /** Kaldırma onayı bekleyen kayıt */
 type Removal = { kind: LegalRecordKind | "documents" | "case"; id: number; label: string };
 
 /** Dosya ayrıntısı: genel bilgiler, son durum, duruşmalar, son tarihler, masraflar, belgeler */
-export function LegalCaseScreen() {
+export function LegalCaseScreen({ isPrivate = false }: { isPrivate?: boolean }) {
   const { id } = useParams<{ id: string }>();
-  return <CaseDetail key={id} id={Number(id)} />;
+  return <CaseDetail key={id} id={Number(id)} isPrivate={isPrivate} />;
 }
 
-function CaseDetail({ id }: { id: number }) {
+function CaseDetail({ id, isPrivate }: { id: number; isPrivate: boolean }) {
   const user = useSessionUser();
   const router = useRouter();
-  const canManage = hasPermission(user, "legal:manage");
+  const canManage = hasPermission(user, isPrivate ? "legal-private:manage" : "legal:manage");
+  const listUrl = `/hukuk?sekme=${isPrivate ? "ozel" : "dosyalar"}`;
 
   const [item, setItem] = useState<LegalCaseDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -74,7 +86,12 @@ function CaseDetail({ id }: { id: number }) {
   const [removal, setRemoval] = useState<Removal | null>(null);
   const [busy, setBusy] = useState(false);
   /** Düzenleme penceresinin seçenekleri; pencere açılırken yüklenir */
-  const [editData, setEditData] = useState<{ companies: LegalCompany[]; lawyers: LegalLawyer[] } | null>(null);
+  const [editData, setEditData] = useState<{
+    companies?: LegalCompany[];
+    lawyers: Pick<LegalLawyer, "id" | "name" | "selectable" | "companyIds">[];
+    clients?: string[];
+    privateOptions?: LegalPrivateOptions;
+  } | null>(null);
   const { notice, notify, clear } = useNotice();
 
   /** "Yeniden dene" her basışta artar */
@@ -82,13 +99,13 @@ function CaseDetail({ id }: { id: number }) {
 
   useEffect(() => {
     let cancelled = false;
-    fetchLegalCase(id)
+    fetchLegalCase(id, isPrivate)
       .then((loaded) => !cancelled && setItem(loaded))
       .catch((error) => !cancelled && setLoadError(readableError(error)));
     return () => {
       cancelled = true;
     };
-  }, [id, attempt]);
+  }, [id, isPrivate, attempt]);
 
   function retry() {
     setLoadError(null);
@@ -98,8 +115,16 @@ function CaseDetail({ id }: { id: number }) {
   async function openEdit() {
     setBusy(true);
     try {
-      const [companies, lawyers] = await Promise.all([fetchLegalCompanies(), fetchLegalLawyers()]);
-      setEditData({ companies, lawyers });
+      if (isPrivate) {
+        setEditData({ lawyers: [], privateOptions: await fetchLegalPrivateOptions() });
+        return;
+      }
+      const [companies, lawyers, cases] = await Promise.all([
+        fetchLegalCompanies(),
+        fetchLegalLawyers(),
+        fetchLegalCases(),
+      ]);
+      setEditData({ companies, lawyers, clients: clientNames(cases) });
     } catch (error) {
       notify("error", readableError(error));
     } finally {
@@ -112,13 +137,13 @@ function CaseDetail({ id }: { id: number }) {
     setBusy(true);
     try {
       if (removal.kind === "case") {
-        await deleteLegalCase(removal.id);
+        await deleteLegalCase(removal.id, isPrivate);
         setRemoval(null);
         setBusy(false);
-        router.replace("/hukuk");
+        router.replace(listUrl);
         return;
       }
-      setItem(await deleteLegalRecord(removal.kind, removal.id));
+      setItem(await deleteLegalRecord(removal.kind, removal.id, isPrivate));
       notify("success", "Kayıt kaldırıldı.");
     } catch (error) {
       notify("error", readableError(error));
@@ -127,12 +152,24 @@ function CaseDetail({ id }: { id: number }) {
     setBusy(false);
   }
 
+  async function togglePassive(current: LegalCaseDetail) {
+    setBusy(true);
+    try {
+      setItem(await setLegalCasePassive(current.id, !current.isPassive, isPrivate));
+      notify("success", current.isPassive ? "Dosya yeniden aktif." : "Dosya pasife alındı.");
+    } catch (error) {
+      notify("error", readableError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function toggleDeadline(deadline: LegalDeadline) {
     setBusy(true);
     try {
       const { id: deadlineId, ...input } = deadline;
       setItem(
-        await saveLegalRecord("deadlines", id, deadlineId, { ...input, isCompleted: !deadline.isCompleted }),
+        await saveLegalRecord("deadlines", id, deadlineId, { ...input, isCompleted: !deadline.isCompleted }, isPrivate),
       );
     } catch (error) {
       notify("error", readableError(error));
@@ -142,7 +179,7 @@ function CaseDetail({ id }: { id: number }) {
   }
 
   const back = (
-    <Link href="/hukuk" aria-label="Hukuk Takip listesine dön" title="Listeye dön" className={iconButtonClass}>
+    <Link href={listUrl} aria-label="Hukuk Takip listesine dön" title="Listeye dön" className={iconButtonClass}>
       <ArrowLeft className="size-4" />
     </Link>
   );
@@ -150,7 +187,7 @@ function CaseDetail({ id }: { id: number }) {
   if (!item) {
     return (
       <div className="flex flex-col gap-4">
-        <PageHeader title="Hukuk dosyası" back={back} />
+        <PageHeader title={isPrivate ? "Özel dosya" : "Hukuk dosyası"} back={back} />
         <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-card px-4 py-12 text-center text-sm">
           {loadError ? (
             <>
@@ -203,12 +240,20 @@ function CaseDetail({ id }: { id: number }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
-        title={item.subject}
-        description={[item.company.name, CASE_TYPE_LABELS[item.type], item.fileNo].filter(Boolean).join(" · ")}
+        title={caseTitle(item)}
+        description={[ownerName(item), CASE_TYPE_LABELS[item.type], item.fileNo].filter(Boolean).join(" · ")}
         back={back}
         actions={
           canManage && (
             <>
+              <button type="button" className={buttonClass} disabled={busy} onClick={() => void togglePassive(item)}>
+                {item.isPassive ? (
+                  <ArchiveRestore className="size-4" aria-hidden />
+                ) : (
+                  <Archive className="size-4" aria-hidden />
+                )}
+                {item.isPassive ? "Yeniden aktif yap" : "Pasife al"}
+              </button>
               <button type="button" className={buttonClass} disabled={busy} onClick={() => void openEdit()}>
                 <Pencil className="size-4" aria-hidden />
                 <span className="hidden sm:inline">Düzenle</span>
@@ -219,7 +264,7 @@ function CaseDetail({ id }: { id: number }) {
                 disabled={busy}
                 aria-label="Dosyayı kaldır"
                 title="Dosyayı kaldır"
-                onClick={() => setRemoval({ kind: "case", id: item.id, label: item.subject })}
+                onClick={() => setRemoval({ kind: "case", id: item.id, label: caseTitle(item) })}
               >
                 <Trash2 className="size-4" aria-hidden />
               </button>
@@ -230,26 +275,40 @@ function CaseDetail({ id }: { id: number }) {
 
       <NoticeBar key={notice?.id} notice={notice} onClose={clear} />
 
-      <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
+      <section
+        className={cn("rounded-xl border border-border p-4 sm:p-5", item.isPassive ? "bg-zinc-200 dark:bg-zinc-800" : "bg-card")}
+      >
         <div className="mb-4 flex flex-wrap items-center gap-2">
+          {item.isPassive && <PassiveBadge />}
           <CaseStatusBadge status={item.status} />
+          {item.followState && <FollowStateBadge state={item.followState} />}
           {item.outcome && <StatusBadge status="NONE">Sonuç: {OUTCOME_LABELS[item.outcome]}</StatusBadge>}
           {item.risk && <RiskBadge risk={item.risk} />}
         </div>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm lg:grid-cols-4">
-          <Info label="Firma" value={item.company.name} />
+          <Info label={isPrivate ? "Dosya muhatabı" : item.company ? "Firma" : "Müşteri"} value={ownerName(item)} />
           <Info label="Avukat / hukuk bürosu" value={item.lawyer?.name ?? "Belirlenmedi"} />
-          <Info label="Mahkeme / icra dairesi" value={item.court} />
+          <Info label="Birim" value={item.court} />
           <Info label="Dosya / esas no" value={item.fileNo} sub={item.decisionNo && `Karar: ${item.decisionNo}`} />
-          <Info label="Karşı taraf" value={item.counterparty} sub={item.counterpartyLawyer && `Vekili: ${item.counterpartyLawyer}`} />
+          <Info label={isPrivate ? "Karşı taraf" : "Borçlu / karşı taraf"} value={item.counterparty} sub={item.counterpartyLawyer && `Vekili: ${item.counterpartyLawyer}`} />
           <Info label="Tarafımız" value={item.partyRole && PARTY_ROLE_LABELS[item.partyRole]} />
           <Info label="Açılış tarihi" value={dateLabel(item.openedAt)} />
-          <Info label="Dava değeri" value={moneyLabel(item.amount)} />
+          <Info
+            label={isPrivate ? "Dava değeri" : "Dosya borcu / dava değeri"}
+            value={moneyLabel(item.amount)}
+            sub={
+              item.paidAmount !== null &&
+              `Yatan: ${moneyLabel(item.paidAmount)}${item.paidAt ? ` (${dateLabel(item.paidAt)})` : ""}`
+            }
+          />
+          {item.counterparty && item.subject && <Info label="Konu" value={item.subject} />}
         </dl>
         {item.description && (
           <p className="mt-4 whitespace-pre-wrap border-t border-border pt-4 text-sm">{item.description}</p>
         )}
       </section>
+
+      {item.debt && <CaseDebtSection debt={item.debt} />}
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Panel title="Son durum" action={addButton({ kind: "notes", record: null })} empty={!item.notes.length && "Henüz not yok."}>
@@ -371,7 +430,7 @@ function CaseDetail({ id }: { id: number }) {
           action={
             canManage && (
               <DocumentUpload
-                upload={(type, file) => uploadLegalDocument(item.id, type, file)}
+                upload={(type, file) => uploadLegalDocument(item.id, type, file, isPrivate)}
                 onUploaded={(next) => {
                   setItem(next);
                   notify("success", "Belge yüklendi.");
@@ -401,7 +460,7 @@ function CaseDetail({ id }: { id: number }) {
             >
               <button
                 type="button"
-                onClick={() => openLegalDocument(document).catch((e) => notify("error", readableError(e)))}
+                onClick={() => openLegalDocument(document, isPrivate).catch((e) => notify("error", readableError(e)))}
                 className="inline-flex max-w-full items-center gap-1.5 text-sm font-medium text-primary hover:underline"
               >
                 <FileText className="size-4 shrink-0" aria-hidden />
@@ -419,6 +478,7 @@ function CaseDetail({ id }: { id: number }) {
         <LegalRecordDialog
           target={target}
           caseId={item.id}
+          isPrivate={isPrivate}
           onClose={() => setTarget(null)}
           onSaved={(next, message) => {
             setItem(next);

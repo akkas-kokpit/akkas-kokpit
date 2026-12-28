@@ -6,11 +6,15 @@ import { Loader2, Upload } from "lucide-react";
 import {
   CASE_STATUS_LABELS,
   DOCUMENT_TYPE_LABELS,
+  FOLLOW_STATE_LABELS,
   LEGAL_FILE_ACCEPT,
   RISK_LABELS,
+  clientKey,
   legalFileProblem,
   type LegalCaseStatus,
+  type LegalCompany,
   type LegalDocumentType,
+  type LegalFollowState,
   type LegalRisk,
 } from "@/lib/legal";
 import { cn } from "@/lib/utils";
@@ -77,6 +81,46 @@ const RISK_CLASS: Record<LegalRisk, string> = {
   HIGH: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
 };
 
+/** Pasife düşmüş dosyanın satırı ve etiketi */
+export const PASSIVE_ROW_CLASS =
+  "bg-zinc-300/80 text-zinc-600 hover:bg-zinc-300 dark:bg-zinc-700/70 dark:text-zinc-300 dark:hover:bg-zinc-700";
+
+export function PassiveBadge() {
+  return <Badge className="bg-zinc-500 text-white">Pasif</Badge>;
+}
+
+export function FollowStateBadge({ state }: { state: LegalFollowState }) {
+  return (
+    <Badge className="bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300">
+      {FOLLOW_STATE_LABELS[state]}
+    </Badge>
+  );
+}
+
+/** Dosyanın sahibi seçilirken: grup firmaları ve dosyası takip edilen müşteriler */
+export function OwnerOptions({ companies, clients }: { companies: LegalCompany[]; clients: string[] }) {
+  return (
+    <>
+      <optgroup label="Firmalarımız">
+        {companies.map((company) => (
+          <option key={company.id} value={company.id}>
+            {company.name}
+          </option>
+        ))}
+      </optgroup>
+      {clients.length > 0 && (
+        <optgroup label="Müşterilerimiz">
+          {clients.map((name) => (
+            <option key={name} value={clientKey(name)}>
+              {name}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
+}
+
 export function RiskBadge({ risk }: { risk: LegalRisk }) {
   return <Badge className={RISK_CLASS[risk]}>{RISK_LABELS[risk]} risk</Badge>;
 }
@@ -107,7 +151,7 @@ export function LabelOptions({ labels }: { labels: Record<string, string> }) {
 
 /* -------------------------- Ayrıntı sayfası parçaları -------------------------- */
 
-export function Info({ label, value, sub }: { label: string; value: string | null; sub?: string | null }) {
+export function Info({ label, value, sub }: { label: string; value: string | null; sub?: string | null | false }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>

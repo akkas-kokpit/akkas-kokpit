@@ -1,14 +1,17 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 
+import type { LegalController } from "../controllers/legal.controller.js";
 import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
+import { customerImportUpload } from "../middlewares/customer-import-upload.js";
 import { legalUpload } from "../middlewares/legal-upload.js";
 import { validate } from "../middlewares/validate.js";
-import { legalController as c } from "../modules/legal/legal.module.js";
+import { legalController as c, legalPrivateController as privateController } from "../modules/legal/legal.module.js";
 import {
     createLegalCaseSchema,
     createLegalCompanySchema,
     createLegalLawyerSchema,
     exportLegalCasesSchema,
+    importLegalCasesSchema,
     legalDeadlineSchema,
     legalExpenseSchema,
     legalHearingSchema,
@@ -27,6 +30,10 @@ import { legalDebtRouter } from "./legal-debt.routes.js";
  * - legal:view-all  bütün dosyaları görür
  * - legal:manage    bütün dosyaları görür, kayıt ekler ve düzenler
  * Son ikisi alttakileri kendiliğinden açar (utils/effective-permissions.ts).
+ * Özel dosyalar (/api/legal/private) ayrıdır, yukarıdaki izinler açmaz:
+ * - legal-private:view        muhatabı ya da avukatı olduğu özel dosyaları görür
+ * - legal-private:manage      aynı dosyaları düzenler; avukatsa yeni özel dosya ekler
+ * - legal-private:manage-all  bütün özel dosyaları görür ve düzenler
  * Hangi dosyanın görüneceği legal.repository.ts'teki caseScope ile belirlenir.
  */
 export const legalRouter = Router();
@@ -53,40 +60,57 @@ legalRouter.patch("/lawyers/:id", manage, validate(updateLegalLawyerSchema), c.u
 
 /* ---------------------------------- Davalar --------------------------------- */
 
-legalRouter.get("/cases", view, c.listCases);
 legalRouter.post("/cases/export", view, validate(exportLegalCasesSchema), c.exportExcel);
-legalRouter.get("/cases/:id", view, validate(legalIdSchema), c.getCase);
-legalRouter.post("/cases", manage, validate(createLegalCaseSchema), c.createCase);
-legalRouter.patch("/cases/:id", manage, validate(updateLegalCaseSchema), c.updateCase);
-legalRouter.delete("/cases/:id", manage, validate(legalIdSchema), c.deleteCase);
+legalRouter.post("/cases/import/preview", manage, customerImportUpload, c.previewImport);
+legalRouter.post("/cases/import", manage, validate(importLegalCasesSchema), c.importExcel);
+legalRouter.use(caseRoutes(c, view, manage));
 
-/* ----------------------------- Dava alt kayıtları ---------------------------- */
+/* ------------------------------ Özel Dosyalar ------------------------------- */
 
-legalRouter.post("/cases/:id/notes", manage, validate(legalNoteSchema), c.addNote);
-legalRouter.put("/notes/:id", manage, validate(legalNoteSchema), c.updateNote);
-legalRouter.delete("/notes/:id", manage, validate(legalIdSchema), c.deleteNote);
+const managePrivate = requirePermission("legal-private:manage");
+legalRouter.get("/private/options", managePrivate, privateController.privateOptions);
+legalRouter.use("/private", caseRoutes(privateController, requirePermission("legal-private:view"), managePrivate));
 
-legalRouter.post("/cases/:id/hearings", manage, validate(legalHearingSchema), c.addHearing);
-legalRouter.put("/hearings/:id", manage, validate(legalHearingSchema), c.updateHearing);
-legalRouter.delete("/hearings/:id", manage, validate(legalIdSchema), c.deleteHearing);
+/** Dosya ve alt kayıtları; Hukuki Dosyalar ve Özel Dosyalar aynı uçları kendi izinleriyle kullanır */
+function caseRoutes(c: LegalController, view: RequestHandler, manage: RequestHandler): Router {
+    const router = Router();
 
-legalRouter.post("/cases/:id/deadlines", manage, validate(legalDeadlineSchema), c.addDeadline);
-legalRouter.put("/deadlines/:id", manage, validate(legalDeadlineSchema), c.updateDeadline);
-legalRouter.delete("/deadlines/:id", manage, validate(legalIdSchema), c.deleteDeadline);
+    router.get("/cases", view, c.listCases);
+    router.get("/cases/:id", view, validate(legalIdSchema), c.getCase);
+    router.post("/cases", manage, validate(createLegalCaseSchema), c.createCase);
+    router.patch("/cases/:id", manage, validate(updateLegalCaseSchema), c.updateCase);
+    router.delete("/cases/:id", manage, validate(legalIdSchema), c.deleteCase);
 
-legalRouter.post("/cases/:id/expenses", manage, validate(legalExpenseSchema), c.addExpense);
-legalRouter.put("/expenses/:id", manage, validate(legalExpenseSchema), c.updateExpense);
-legalRouter.delete("/expenses/:id", manage, validate(legalIdSchema), c.deleteExpense);
+    /* ----------------------------- Dava alt kayıtları ---------------------------- */
 
-/* ---------------------------------- Belgeler --------------------------------- */
-/* Yetki ve parametre kontrolü dosya yüklemeden önce yapılır. */
+    router.post("/cases/:id/notes", manage, validate(legalNoteSchema), c.addNote);
+    router.put("/notes/:id", manage, validate(legalNoteSchema), c.updateNote);
+    router.delete("/notes/:id", manage, validate(legalIdSchema), c.deleteNote);
 
-legalRouter.post(
-    "/cases/:id/documents/:type",
-    manage,
-    validate(uploadLegalDocumentSchema),
-    legalUpload,
-    c.addDocument,
-);
-legalRouter.get("/documents/:id/file", view, validate(legalIdSchema), c.downloadFile);
-legalRouter.delete("/documents/:id", manage, validate(legalIdSchema), c.deleteDocument);
+    router.post("/cases/:id/hearings", manage, validate(legalHearingSchema), c.addHearing);
+    router.put("/hearings/:id", manage, validate(legalHearingSchema), c.updateHearing);
+    router.delete("/hearings/:id", manage, validate(legalIdSchema), c.deleteHearing);
+
+    router.post("/cases/:id/deadlines", manage, validate(legalDeadlineSchema), c.addDeadline);
+    router.put("/deadlines/:id", manage, validate(legalDeadlineSchema), c.updateDeadline);
+    router.delete("/deadlines/:id", manage, validate(legalIdSchema), c.deleteDeadline);
+
+    router.post("/cases/:id/expenses", manage, validate(legalExpenseSchema), c.addExpense);
+    router.put("/expenses/:id", manage, validate(legalExpenseSchema), c.updateExpense);
+    router.delete("/expenses/:id", manage, validate(legalIdSchema), c.deleteExpense);
+
+    /* ---------------------------------- Belgeler --------------------------------- */
+    /* Yetki ve parametre kontrolü dosya yüklemeden önce yapılır. */
+
+    router.post(
+        "/cases/:id/documents/:type",
+        manage,
+        validate(uploadLegalDocumentSchema),
+        legalUpload,
+        c.addDocument,
+    );
+    router.get("/documents/:id/file", view, validate(legalIdSchema), c.downloadFile);
+    router.delete("/documents/:id", manage, validate(legalIdSchema), c.deleteDocument);
+
+    return router;
+}

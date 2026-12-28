@@ -23,7 +23,7 @@ import { buttonClass, inputClass, primaryButtonClass } from "@/app/(dashboard)/_
 
 import { LegalDebtDialog } from "./legal-debt-dialog";
 import { LegalDebtImport } from "./legal-debt-import";
-import { DebtStageBadge } from "./legal-debt-ui";
+import { DebtStageBadge, deliveryLabel } from "./legal-debt-ui";
 import { EmptyRow, dateLabel, readableError, tdClass, thClass, type NotifyFn } from "./legal-ui";
 
 type StageFilter = LegalDebtStage | "ALL";
@@ -227,12 +227,14 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full min-w-[1060px] text-sm">
+        <table className="w-full min-w-[1260px] text-sm">
           <thead className="border-b border-border bg-secondary/40">
             <tr>
               <th className={thClass}>Müşteri</th>
               <th className={thClass}>Aşama</th>
+              <th className={thClass}>Gönderildiği tarih</th>
               <th className={cn(thClass, "text-right")}>İhtar tutarı</th>
+              <th className={thClass}>Tebliğ tarihi</th>
               <th className={cn(thClass, "text-right")}>Tahsil edilen</th>
               <th className={cn(thClass, "text-right")}>Güncel bakiye</th>
               <th className={thClass}>İletişim</th>
@@ -242,7 +244,7 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
           </thead>
           <tbody className="divide-y divide-border">
             {rows.length === 0 ? (
-              <EmptyRow colSpan={8}>
+              <EmptyRow colSpan={10}>
                 {debts.length === 0
                   ? canManage
                     ? 'Henüz alacak dosyası yok. "Alacak ekle" ya da "Excel\'den yükle" ile başlayın.'
@@ -279,9 +281,11 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
                       <p className="text-xs">{item.result ? DEBT_RESULT_LABELS[item.result] : "Sonuç girilmedi"}</p>
                     )}
                   </td>
+                  <td className={cn(tdClass, "whitespace-nowrap tabular-nums")}>{dateLabel(item.noticeSentAt)}</td>
                   <td className={cn(tdClass, "whitespace-nowrap text-right tabular-nums")}>
                     {moneyLabel(item.noticeAmount)}
                   </td>
+                  <td className={cn(tdClass, "whitespace-nowrap tabular-nums")}>{deliveryLabel(item)}</td>
                   <td className={cn(tdClass, "whitespace-nowrap text-right tabular-nums")}>
                     {item.collected ? moneyLabel(item.collected) : "—"}
                   </td>
