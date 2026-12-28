@@ -286,7 +286,7 @@ function WageCardPanel({
           label="Sigorta grubu"
           hint={
             group === "KISMI"
-              ? "Kısmi süreli: ücret çalışılan güne göre (puantajdaki prim günü) hesaplanır. Eksik gün nedeni Puantaj Kartı'nda 06 Kısmi istihdam seçilmeli. Personel Kartı ile aynı alan."
+              ? "Kısmi süreli: ücret çalışılan güne göre (puantajdaki prim günü) hesaplanır; çalışılmayan günlerin eksik gün nedeni kendiliğinden 06 Kısmi istihdam gelir. Personel Kartı ile aynı alan."
               : "Personel Kartı → Sigorta Grubu ile aynı alan. Değişince açık aylardaki bordrolar yeniden hesaplanır."
           }
         >
@@ -335,7 +335,7 @@ function WageCardPanel({
 
         <FormField
           label="SGK kanun no"
-          hint={`E-Bildirge'de kişinin belgesi bu kanunla hazırlanır (E-Bildirge → Personel SGK Bilgileri ile aynı alan). Boş: hazine indirimine göre ${defaultKanun(discount)}. Teşvik tutarı bordroda hesaplanmaz.`}
+          hint={`E-Bildirge'de kişinin belgesi bu kanunla hazırlanır (E-Bildirge → Personel SGK Bilgileri ile aynı alan). Boş: hazine indirimine göre ${defaultKanun(discount)}. 06111 ve 14857 teşviki bordroda hesaplanıp işveren maliyetinden düşer; diğer kanunlarda tutar hesaplanmaz.`}
         >
           <select className={selectClass} value={kanun} onChange={(e) => setKanun(e.target.value)}>
             <option value="">Otomatik ({defaultKanun(discount)})</option>
@@ -344,6 +344,11 @@ function WageCardPanel({
             ))}
           </select>
         </FormField>
+        {disability > 0 && kanun !== "14857" && (
+          <p className="-mt-2 text-xs text-amber-700 dark:text-amber-300">
+            Engelli çalışan: kanun no 14857 seçilirse SGK işveren payı teşvikle karşılanır (e-SGK&apos;da tanımlı olmalı).
+          </p>
+        )}
 
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={bes} onChange={(e) => setBes(e.target.checked)} className="size-4 accent-teal-600" />

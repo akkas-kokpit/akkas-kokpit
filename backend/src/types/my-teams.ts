@@ -1,7 +1,7 @@
 /**
  * İzin türleri. Kod ve ad: constants/leave-codes.ts
  * ANNUAL 00 · SICK 01 · UNPAID 02 · PART_TIME 06 · MULTIPLE 12 · OTHER_REASONS 13
- * ABSENCE 15 · UNPAID_MATERNITY 19 · OTHER_UNPAID 21
+ * ABSENCE 15 · UNPAID_MATERNITY 19 · OTHER_UNPAID 21 · DISABLED_CHILD (kodsuz, ücretli)
  * EXCUSE, DUTY, OTHER: eski türler (yeni izinde seçilemez)
  */
 export type LeaveType =
@@ -14,6 +14,7 @@ export type LeaveType =
   | "ABSENCE"
   | "UNPAID_MATERNITY"
   | "OTHER_UNPAID"
+  | "DISABLED_CHILD"
   | "EXCUSE"
   | "DUTY"
   | "OTHER";

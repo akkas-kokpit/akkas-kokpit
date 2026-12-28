@@ -20,6 +20,8 @@ export const LEAVE_CODES: Record<
   ABSENCE: { code: "15", label: "Devamsızlık", halfDay: false },
   UNPAID_MATERNITY: { code: "19", label: "Ücretsiz Doğum İzni", halfDay: false },
   OTHER_UNPAID: { code: "21", label: "Diğer Ücretsiz İzin", halfDay: false },
+  // Ücretli (SGK eksik günü yok); yılda 10 iş gününe kadar (mazeret nedeni CHILD_CARE ile sınırlanır)
+  DISABLED_CHILD: { code: null, label: "Engelli / Süreğen Hastalıklı Çocuk İzni", halfDay: false },
 
   // Eski türler: yeni izinde seçilemez
   EXCUSE: { code: null, label: "Mazeret izni (eski)", halfDay: false, legacy: true },

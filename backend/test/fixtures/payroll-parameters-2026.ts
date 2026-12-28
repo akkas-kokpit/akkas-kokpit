@@ -75,6 +75,9 @@ export const GENEL_2026: ParameterSet = {
     disability2: "7000",
     disability3: "3000",
     educationAllowanceCeiling: "878.49",
+    disabledQuotaPercent: "3",
+    disabledQuotaThreshold: "50",
+    disabledPenalty: "37748",
   },
   social: {
     mealSgkDaily: "300",

@@ -26,7 +26,7 @@ import { prisma } from "../../config/env.js";
 import { AppError } from "../../errors/app-error.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { HTTP_STATUS } from "../../utils/http-status.js";
-import { max, min, money, ratio, round2, toFixed2, ZERO, type Money } from "./money.js";
+import { max, min, money, mul, ratio, round2, toFixed2, ZERO, type Money } from "./money.js";
 import { getPayrollParams, type ParameterScope, type PayrollYearParams } from "../../constants/payroll-params.js";
 import { parameterScopes } from "./payroll-parameters.service.js";
 import { calculateMonthlyPayroll, minimumWageTaxBase, proratedSalary, solveGrossForNet } from "./payroll-engine.js";
@@ -417,6 +417,7 @@ function serializeTimesheet(row: TimesheetRow) {
     holidayDays: row.holidayDays,
     annualLeaveDays: days(row.annualLeaveDays),
     paidLeaveDays: days(row.paidLeaveDays),
+    childCareLeaveDays: days(row.childCareLeaveDays),
     sickDays: days(row.sickDays),
     unpaidLeaveDays: days(row.unpaidLeaveDays),
     absentDays: days(row.absentDays),
@@ -451,13 +452,30 @@ function serializeTimesheet(row: TimesheetRow) {
 }
 
 /** SGK eksik gün nedeni önerisi (puantajdaki eksik günlere göre) */
-export function suggestMissingDayReason(sheet: { sickDays: number; unpaidLeaveDays: number; absentDays: number }) {
+/**
+ * SGK eksik gün nedeni önerisi. Kısmi süreli çalışanda (Personel Kartı / Ücret
+ * Kartı → Sigorta grubu "Kısmi süreli") çalışılmayan günler 06 Kısmi istihdam;
+ * diğerlerinde 15 Devamsızlık. Birden fazla neden varsa 12.
+ */
+export function suggestMissingDayReason(
+  sheet: { sickDays: number; unpaidLeaveDays: number; absentDays: number },
+  partTime = false,
+) {
   const kinds = [sheet.sickDays > 0, sheet.unpaidLeaveDays > 0, sheet.absentDays > 0].filter(Boolean).length;
   if (kinds === 0) return null;
   if (kinds > 1) return "12";
   if (sheet.sickDays > 0) return "01";
   if (sheet.unpaidLeaveDays > 0) return "21";
-  return "15";
+  return partTime ? "06" : "15";
+}
+
+/** Sigorta grubu "Kısmi süreli" olanlar */
+export async function partTimeUsers(userIds: number[]) {
+  const rows = await prisma.payrollPersonnelCard.findMany({
+    where: { userId: { in: userIds }, insuranceGroup: "KISMI" },
+    select: { userId: true },
+  });
+  return new Set(rows.map((row) => row.userId));
 }
 
 export async function listTimesheets(year: number, month: number) {
@@ -486,6 +504,7 @@ async function writeGeneratedTimesheets(
   includeRecurring = true,
 ) {
   const figures = await computeTimesheets(year, month, userIds);
+  const partTime = await partTimeUsers(userIds);
   const cards = await prisma.payrollWageCard.findMany({ where: { userId: { in: userIds } } });
   const cardOf = new Map(cards.map((card) => [card.userId, card]));
   const generatedAt = new Date();
@@ -497,7 +516,8 @@ async function writeGeneratedTimesheets(
       const custom = customize ? customize(values) : { ...values };
       const fill = {
         ...custom,
-        missingDayReason: custom.missingDayReason === undefined ? suggestMissingDayReason(custom) : custom.missingDayReason,
+        missingDayReason:
+          custom.missingDayReason === undefined ? suggestMissingDayReason(custom, partTime.has(userId)) : custom.missingDayReason,
         generatedAt,
       };
       return prisma.payrollTimesheet.upsert({
@@ -589,6 +609,7 @@ export type TimesheetInput = {
   holidayDays: number;
   annualLeaveDays: number;
   paidLeaveDays: number;
+  childCareLeaveDays?: number;
   sickDays: number;
   unpaidLeaveDays: number;
   absentDays: number;
@@ -642,6 +663,8 @@ export async function updateTimesheet(id: number, input: TimesheetInput, actorId
     holidayDays: input.holidayDays,
     annualLeaveDays: input.annualLeaveDays,
     paidLeaveDays: input.paidLeaveDays,
+    // Engelli çocuk izni ücretli iznin içindedir, ondan fazla olamaz
+    childCareLeaveDays: Math.min(input.childCareLeaveDays ?? Number(row.childCareLeaveDays), input.paidLeaveDays),
     sickDays: input.sickDays,
     unpaidLeaveDays: input.unpaidLeaveDays,
     absentDays: input.absentDays,
@@ -757,6 +780,22 @@ export async function deleteTimesheets(ids: number[]) {
 }
 
 /** Puantaj kartı: fiş, ücret kartı, ek ödeme/kesintiler ve hesap sonucu */
+/** Engelli / süreğen hastalıklı çocuk izni (4857 ek md. 2): yılda en çok 10 gün */
+export const CHILD_CARE_YEARLY_DAYS = 10;
+
+/** Yılın puantajlarındaki engelli çocuk izni günleri, hak ve uyarı */
+export async function childCareUsage(userId: number, year: number, eligible: boolean) {
+  const sheets = await prisma.payrollTimesheet.findMany({
+    where: { userId, period: { year } },
+    select: { childCareLeaveDays: true },
+  });
+  const used = sheets.reduce((total, sheet) => total + Number(sheet.childCareLeaveDays), 0);
+  const warnings: string[] = [];
+  if (used > 0 && !eligible) warnings.push("Personel Kartı'nda engelli / süreğen hastalıklı çocuk işaretli değil.");
+  if (used > CHILD_CARE_YEARLY_DAYS) warnings.push(`Yıllık ${CHILD_CARE_YEARLY_DAYS} gün aşıldı.`);
+  return { eligible, used, limit: CHILD_CARE_YEARLY_DAYS, remaining: Math.max(0, CHILD_CARE_YEARLY_DAYS - used), warnings };
+}
+
 export async function getTimesheetCard(id: number) {
   const row = await prisma.payrollTimesheet.findUnique({ where: { id }, include: timesheetInclude });
   if (!row) notFound("Puantaj bulunamadı.", "PAYROLL_TIMESHEET_NOT_FOUND");
@@ -775,9 +814,27 @@ export async function getTimesheetCard(id: number) {
       select: { id: true, userId: true },
       orderBy: { userId: "desc" },
     }),
-    prisma.payrollPersonnelCard.findUnique({ where: { userId: row.userId }, select: { insuranceGroup: true } }),
+    prisma.payrollPersonnelCard.findUnique({
+      where: { userId: row.userId },
+      select: { insuranceGroup: true, disabledChildCare: true, disabilityRate: true, disabilityReportUntil: true, applyDisabilityDeduction: true, dependentDisabilityDegree: true },
+    }),
   ]);
   const index = neighbours.findIndex((item) => item.id === id);
+  // Engelli çalışan: fazla mesai / gece / tatil çalışması girilince kartta uyarı
+  const disabled = isDisabledInMonth(
+    card?.disabilityDegree ?? 0,
+    personnelCard
+      ? {
+          apply: personnelCard.applyDisabilityDeduction,
+          rate: personnelCard.disabilityRate,
+          reportUntil: personnelCard.disabilityReportUntil,
+          dependentDegree: personnelCard.dependentDisabilityDegree,
+        }
+      : undefined,
+    row.period.year,
+    row.period.month,
+  );
+  const childCare = await childCareUsage(row.userId, row.period.year, personnelCard?.disabledChildCare ?? false);
   const group = personnelCard?.insuranceGroup ?? "SIGORTALI";
   const settings = timesheetSettingsOr(
     row.period.year,
@@ -793,6 +850,10 @@ export async function getTimesheetCard(id: number) {
     monthlyHours: settings.monthlyHours,
     /** Personel Parametreleri: ücret gün sayısı ve katsayılar (ekrandaki tahmini tutarlar için) */
     rates: settings.rates,
+    /** Engelli / süreğen hastalıklı çocuk izni: bu yıl puantajlara giren gün ve hak */
+    childCare,
+    /** Kişi bu ay engelli (raporu geçerli): fazla çalışma girilirse uyarı */
+    disabled,
     wageCard: card ? serializeCard(card) : null,
     adjustments: adjustments
       .filter((item) => (CARD_KINDS as readonly string[]).includes(item.kind) && item.includeInPayroll)
@@ -1142,7 +1203,11 @@ export async function listPuantajFisleri(year: number, month: number | null) {
         mealTaxable: toFixed2(meal.taxable),
         healthInsurance: toFixed2(health),
         // GVK 63/3: ücretin %15'ine kadar istisna (yıllık asgari ücret sınırı ayrıca izlenmeli)
-        healthInsuranceExempt: toFixed2(slip ? min(health, round2(ratio(m(slip.grossEarnings), 15, 100))) : ZERO),
+        healthInsuranceExempt: toFixed2(
+          slip
+            ? min(health, round2(mul(m(slip.grossEarnings), money(getPayrollParams(year, sheet.period.month).exemptions?.employerHealthInsuranceGvPercent ?? "15") / 100n)))
+            : ZERO,
+        ),
       };
       const sgk = sgkOf.get(`${monthOf.get(sheet.periodId)}|${sheet.userId}`) ?? null;
       if (!slip) return { timesheet: serializeTimesheet(sheet), slip: null, extras, sgk };
@@ -1251,6 +1316,8 @@ type SheetForPay = {
   weekendWorkMinutes: number;
   holidayWorkDays: number;
   employerPaidSickDays: number;
+  /** Rapor günü (işverenin ödeyeceği gün parametreden bulunurken) */
+  sickDays?: unknown;
   lateDeductionMinutes: number;
 };
 
@@ -1265,7 +1332,12 @@ export function extraItems(monthlyGross: Money, sheet: SheetForPay, params: Payr
   const nightWorkPay = at(sheet.nightWorkMinutes, t.night);
   const weekendPay = at(sheet.weekendWorkMinutes, t.weekendExtra);
   const holidayPay = round2(ratio(monthlyGross, sheet.holidayWorkDays * t.holidayExtra, t.monthDays * 10_000));
-  const employerSickPay = round2(ratio(monthlyGross, sheet.employerPaidSickDays, t.monthDays));
+  // Puantajda girilmemişse Personel Parametreleri → "İşverenin ödeyeceği istirahat günü" (rapor günü kadar)
+  const paidSickDays =
+    sheet.employerPaidSickDays > 0
+      ? sheet.employerPaidSickDays
+      : Math.min(params.exemptions?.employerPaidSickDays ?? 0, Math.floor(Number(String(sheet.sickDays ?? 0)) || 0));
+  const employerSickPay = round2(ratio(monthlyGross, paidSickDays, t.monthDays));
   const lateDeduction = at(sheet.lateDeductionMinutes, 10_000);
   return { overtimePay, overtime2Pay, nightWorkPay, weekendPay, holidayPay, employerSickPay, lateDeduction };
 }
@@ -1288,33 +1360,166 @@ type CardForPay = NonNullable<Awaited<ReturnType<typeof prisma.payrollWageCard.f
   /** Personel Parametreleri'nde kişiye uyan tanım için firma / şube / departman */
   paramsScope?: ParameterScope;
   trainee?: boolean;
+  /** SGK teşvik kanunu (Ücret Kartı → kanun no) */
+  incentive?: string | null;
+  /** Personel Kartı'ndaki engellilik bilgileri */
+  disability?: DisabilityInfo;
+  /** Personel Kartı → çocuk sayısı (çocuk yardımı SGK muafiyeti, en çok 2 çocuk) */
+  childrenCount?: number;
 };
+
+/** Muafiyeti Personel Parametreleri'nden gelen yardımlar: işlem kodu ya da adından */
+export function aidKindOf(row: { code?: string | null; title: string }): "MEAL" | "CHILD" | "FAMILY" | null {
+  if (row.code === "71" || /yemek/i.test(row.title)) return "MEAL";
+  if (row.code === "73" || /çocuk|cocuk/i.test(row.title)) return "CHILD";
+  if (row.code === "74" || /aile/i.test(row.title)) return "FAMILY";
+  return null;
+}
+
+/**
+ * Yardımın (nete eklenen, vergisiz kabul edilen kalem) muafiyet sınırları
+ * (Personel Parametreleri → Sosyal Yardım). Sınırı aşan kısım brüte girer:
+ * - Yemek: SGK / GV / DV günlük muafiyet × prim günü
+ * - Çocuk: SGK aylık muafiyet × çocuk sayısı (en çok 2); GV ve DV'ye tabi (özel sektör)
+ * - Aile: SGK aylık muafiyet; GV ve DV'ye tabi (GV muafiyeti yalnız kamu)
+ * Dönen tutarlar brüte eklenen ve matrahlardan düşülecek kısımlardır.
+ */
+export function aidExemptions(
+  aids: { kind: "MEAL" | "CHILD" | "FAMILY"; amount: Money }[],
+  params: PayrollYearParams,
+  premiumDays: number,
+  childrenCount: number,
+) {
+  const e = params.exemptions;
+  let gross = ZERO;
+  let sgkExcluded = ZERO;
+  let taxExcluded = ZERO;
+  let stampExcluded = ZERO;
+  const total = (kind: string) => aids.filter((a) => a.kind === kind).reduce((t, a) => t + a.amount, ZERO);
+  const meal = total("MEAL");
+  const child = total("CHILD");
+  const family = total("FAMILY");
+  gross = meal + child + family;
+  if (!e) return { gross, sgkExcluded: gross, taxExcluded: gross, stampExcluded: gross };
+  const daily = (value: string) => ratio(money(value), premiumDays, 1);
+  sgkExcluded += min(meal, daily(e.mealSgkDaily));
+  taxExcluded += min(meal, daily(e.mealGvDaily));
+  stampExcluded += min(meal, daily(e.mealDvDaily));
+  sgkExcluded += min(child, ratio(money(e.childSgkMonthly), Math.min(2, Math.max(0, childrenCount)), 1));
+  sgkExcluded += min(family, money(e.familySgkMonthly));
+  return { gross, sgkExcluded, taxExcluded, stampExcluded };
+}
+
+type DisabilityInfo = {
+  /** "Sakatlık indirimi uygulansın mı?" */
+  apply: boolean;
+  /** Rapordaki oran (%); varsa derece buradan */
+  rate: number | null;
+  /** Süreli raporun bitişi (boş: süresiz) */
+  reportUntil: Date | null;
+  dependentDegree: number;
+};
+
+/** Çalışma gücü kaybı oranından engellilik derecesi (GVK md. 31): ≥80 1., 60–79 2., 40–59 3. */
+export function disabilityDegreeOf(rate: number | null | undefined): 0 | 1 | 2 | 3 {
+  if (rate == null) return 0;
+  if (rate >= 80) return 1;
+  if (rate >= 60) return 2;
+  if (rate >= 40) return 3;
+  return 0;
+}
+
+/**
+ * Ayın engellilik indirimi dereceleri. Derece rapordaki orandan, oran yoksa
+ * Ücret Kartı'ndaki dereceden. "İndirim uygulansın mı" hayırsa ya da süreli
+ * rapor ay başından önce bittiyse kendi indirimi uygulanmaz.
+ */
+export function disabilityDegrees(
+  wageDegree: number,
+  info: DisabilityInfo | undefined,
+  year: number,
+  month: number,
+): { own: 0 | 1 | 2 | 3; dependent: 0 | 1 | 2 | 3 } {
+  const clamp = (value: number) => Math.min(3, Math.max(0, value)) as 0 | 1 | 2 | 3;
+  if (info && !info.apply) return { own: 0, dependent: 0 };
+  const monthStart = new Date(Date.UTC(year, month - 1, 1));
+  const expired = Boolean(info?.reportUntil && info.reportUntil < monthStart);
+  const own = expired ? 0 : info?.rate != null ? disabilityDegreeOf(info.rate) : clamp(wageDegree);
+  return { own, dependent: clamp(info?.dependentDegree ?? 0) };
+}
+
+/**
+ * Kişi bu ay engelli sayılır mı (indirim seçeneğinden bağımsız): oran ya da Ücret
+ * Kartı derecesi var ve süreli raporu ay başından önce bitmemiş. 14857 teşviki ve
+ * fazla mesai uyarısı buna bakar.
+ */
+export function isDisabledInMonth(wageDegree: number, info: DisabilityInfo | undefined, year: number, month: number) {
+  const degree = info?.rate != null ? disabilityDegreeOf(info.rate) : Math.min(3, Math.max(0, wageDegree));
+  if (degree === 0) return false;
+  const monthStart = new Date(Date.UTC(year, month - 1, 1));
+  return !(info?.reportUntil && info.reportUntil < monthStart);
+}
+
+/** 14857 (engelli) teşviki yalnız raporu geçerli engelliye; rapor bitince / engelli değilse uygulanmaz */
+export function incentiveFor(code: string | null | undefined, disabled: boolean) {
+  if (!code) return null;
+  return code === "14857" && !disabled ? null : code;
+}
 
 /**
  * Personel Kartı'ndaki sigorta grubundan hesaba giren durum:
  * "Emekli (SGDP)" → sgdp, "Çırak" ve "Stajyer" (3308 sayılı Kanun) → trainee
  */
 async function insuranceFlags(userIds: number[]) {
-  const rows = await prisma.payrollPersonnelCard.findMany({
-    where: { userId: { in: userIds }, insuranceGroup: { in: ["EMEKLI", "CIRAK", "STAJYER"] } },
-    select: { userId: true, insuranceGroup: true },
-  });
-  const flags = new Map<number, { sgdp: boolean; trainee: boolean }>();
-  for (const row of rows) {
-    flags.set(row.userId, {
-      sgdp: row.insuranceGroup === "EMEKLI",
-      trainee: row.insuranceGroup === "CIRAK" || row.insuranceGroup === "STAJYER",
-    });
-  }
-  return (userId: number) => flags.get(userId) ?? { sgdp: false, trainee: false };
+  const [rows, sgkPeople] = await Promise.all([
+    prisma.payrollPersonnelCard.findMany({
+      where: { userId: { in: userIds } },
+      select: {
+        userId: true,
+        insuranceGroup: true,
+        applyDisabilityDeduction: true,
+        disabilityRate: true,
+        disabilityReportUntil: true,
+        dependentDisabilityDegree: true,
+        childrenCount: true,
+      },
+    }),
+    // SGK teşvik kanunu (Ücret Kartı / E-Bildirge → Personel SGK Bilgileri)
+    prisma.payrollSgkPerson.findMany({
+      where: { userId: { in: userIds }, kanunNo: { not: null } },
+      select: { userId: true, kanunNo: true },
+    }),
+  ]);
+  const cardOf = new Map(rows.map((row) => [row.userId, row]));
+  const kanunOf = new Map(sgkPeople.map((row) => [row.userId, row.kanunNo]));
+  return (userId: number) => {
+    const card = cardOf.get(userId);
+    const group = card?.insuranceGroup;
+    return {
+      sgdp: group === "EMEKLI",
+      trainee: group === "CIRAK" || group === "STAJYER",
+      incentive: kanunOf.get(userId) ?? null,
+      childrenCount: card?.childrenCount ?? 0,
+      disability: card
+        ? {
+            apply: card.applyDisabilityDeduction,
+            rate: card.disabilityRate,
+            reportUntil: card.disabilityReportUntil,
+            dependentDegree: card.dependentDisabilityDegree,
+          }
+        : undefined,
+    };
+  };
 }
 type SheetRow = NonNullable<Awaited<ReturnType<typeof prisma.payrollTimesheet.findUnique>>>;
 type AdjustmentRow = Awaited<ReturnType<typeof prisma.payrollAdjustment.findMany>>[number];
 
-function engineOptions(card: CardForPay) {
+function engineOptions(card: CardForPay, year: number, month: number) {
+  const degrees = disabilityDegrees(card.disabilityDegree, card.disability, year, month);
   return {
     besEnrolled: card.besEnrolled,
-    disabilityDegree: Math.min(3, Math.max(0, card.disabilityDegree)) as 0 | 1 | 2 | 3,
+    disabilityDegree: degrees.own,
+    dependentDisabilityDegree: degrees.dependent,
     treasuryDiscount: (card.treasuryDiscount === "NONE"
       ? "none"
       : card.treasuryDiscount === "MANUFACTURING"
@@ -1322,6 +1527,7 @@ function engineOptions(card: CardForPay) {
         : "standard") as "none" | "standard" | "manufacturing",
     sgdp: card.sgdp === true,
     trainee: card.trainee === true,
+    incentive: incentiveFor(card.incentive, isDisabledInMonth(card.disabilityDegree, card.disability, year, month)),
   };
 }
 
@@ -1362,7 +1568,7 @@ function computeSlip(
     month,
     premiumDays: sheet.premiumDays,
     cumulativeTaxBaseBefore: cumulativeBefore,
-    ...engineOptions(card),
+    ...engineOptions(card, year, month),
     params,
   };
 
@@ -1383,18 +1589,29 @@ function computeSlip(
   const netGrossUp = sum("NET_GROSSUP_EARNING");
 
   const extra = extraItems(monthlyGross, sheet, base.params);
+  // Yemek / çocuk / aile yardımı: muafiyet tutarına kadar vergisiz, aşan kısım SGK ve vergiye tabi
+  const aidRows = active.filter((row) => row.kind === "NET_EARNING" && aidKindOf(row));
+  const aid = aidExemptions(
+    aidRows.map((row) => ({ kind: aidKindOf(row)!, amount: amountOf(row) })),
+    params,
+    sheet.premiumDays,
+    card.childrenCount ?? 0,
+  );
+  const exclusions = { sgkExcluded: aid.sgkExcluded, taxExcluded: aid.taxExcluded, stampExcluded: aid.stampExcluded };
   const grossWithout = max(
     ZERO,
     baseSalary + extra.overtimePay + extra.overtime2Pay + extra.nightWorkPay + extra.weekendPay +
       extra.holidayPay + extra.employerSickPay - extra.lateDeduction + grossAdjustments,
   );
-  let result = calculateMonthlyPayroll({ ...base, grossEarnings: grossWithout });
+  let result = calculateMonthlyPayroll({ ...base, ...exclusions, grossEarnings: grossWithout + aid.gross });
   if (netGrossUp > ZERO) {
     // Net ek kazanç (DİA "Net"): kişinin eline net tutar kadar fazla geçecek brüt bulunur
-    result = solveGrossForNet(result.netBeforeBes + netGrossUp, base);
-    grossAdjustments += result.grossEarnings - grossWithout;
+    result = solveGrossForNet(result.netBeforeBes + netGrossUp, { ...base, ...exclusions });
+    grossAdjustments += result.grossEarnings - grossWithout - aid.gross;
   }
-  const netEarnings = sum("NET_EARNING");
+  // Yardımlar brütte (ek kazançlarla birlikte gösterilir); net yardım sütununda yalnız diğer vergisiz kalemler kalır
+  grossAdjustments += aid.gross;
+  const netEarnings = sum("NET_EARNING") - aidRows.reduce((t, row) => t + amountOf(row), ZERO);
   const fisDeductions = sum("NET_DEDUCTION");
   const garnishments = garnish ? garnish(result.netBeforeBes, result.netPay + netEarnings - fisDeductions) : [];
   const garnishmentDeduction = garnishments.reduce((total, line) => total + line.amount, ZERO);
@@ -1442,6 +1659,8 @@ function computeSlip(
       employerSgk: s(result.employerSgk),
       employerUnemployment: s(result.employerUnemployment),
       treasuryDiscount: s(result.treasuryDiscount),
+      incentiveCode: result.incentiveCode,
+      incentiveDiscount: s(result.incentiveDiscount),
       employerCost: s(result.employerCost),
     },
   };
@@ -1750,6 +1969,7 @@ const MONEY_FIELDS = [
   "employerSgk",
   "employerUnemployment",
   "treasuryDiscount",
+  "incentiveDiscount",
   "employerCost",
 ] as const;
 
@@ -1775,6 +1995,8 @@ function serializeSlip(row: SlipRow) {
     sgdp: m(row.sgkBase) > ZERO && m(row.employeeUnemployment) === ZERO && m(row.employeeSgk) > ZERO,
     // Çırak / stajyer: kazanç var ama SGK matrahı yok
     trainee: m(row.sgkBase) === ZERO && m(row.grossEarnings) > ZERO,
+    /** SGK teşvik kanunu (06111 / 14857); yoksa null */
+    incentiveCode: row.incentiveCode,
     ...amounts,
   };
 }
