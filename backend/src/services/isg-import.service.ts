@@ -69,7 +69,10 @@ export type IsgImportUndo = {
   entryIds: number[];
   checkNoteIds: number[];
   createdFirmIds: number[];
+  /** Eski yüklemelerde uzmana atanan firmalar; yeni yükleme atama yapmaz */
   claimedFirmIds: number[];
+  /** Bu yüklemede uzmanın listesine eklenenler */
+  listedFirmIds?: number[];
   noteDates: string[];
   /** Kısa adı bu yüklemede Excel'den yazılan firmalar */
   shortNames?: { firmId: number; shortName: string }[];
@@ -422,7 +425,7 @@ export class IsgImportService {
 
   async run(
     actor: IsgActor,
-    input: { expertId?: number; month: string; buffer: Buffer; choices: IsgImportChoice[] },
+    input: { expertId?: number; month: string; buffer: Buffer; choices: IsgImportChoice[]; list?: boolean },
   ) {
     const expertId = await this.isg.resolveExpert(actor, input.expertId);
     const manager = this.isg.canViewAll(actor);
@@ -503,7 +506,7 @@ export class IsgImportService {
           if (clash) throw invalid(`"${clash.name}" listede zaten var; yeni firma yerine listeden seçin.`);
           const created = await tx.isgFirm.createManyAndReturn({
             data: [...newFirms.entries()].map(([matchKey, firm]) => ({
-              expertId,
+              expertId: manager ? null : expertId,
               name: firm.name,
               matchKey,
               isPrivate: !manager,
@@ -517,17 +520,25 @@ export class IsgImportService {
           }
         }
 
-        // Takvime konan atanmamış firma uzmanın listesine geçer
-        const claimedFirmIds = chosen.filter((firm) => firm.expertId === null).map((firm) => firm.id);
-        if (claimedFirmIds.length) {
-          const claimed = await tx.isgFirm.updateMany({
-            where: { id: { in: claimedFirmIds }, expertId: null },
-            data: { expertId },
-          });
-          if (claimed.count !== claimedFirmIds.length) {
-            throw invalid("Firmalardan biri az önce başka bir uzmana atandı. Dosyayı yeniden yükleyin.");
-          }
-        }
+        // Yükleme atama yapmaz. İstenirse gidilen firmalar uzmanın listesine eklenir;
+        // dosyada "farklı uzmanda" işaretli olanlar listeye de girmez
+        const elsewhere = new Set(
+          names.filter((row) => row.marks.includes("OP_FARKLI_UZMANDA")).map((row) => firmIds.get(row.key)),
+        );
+        const toList = [
+          ...(input.list ? chosen.filter((firm) => firm.expertId !== expertId && !elsewhere.has(firm.id)) : []).map(
+            (firm) => firm.id,
+          ),
+          // Yöneticinin yüklemesinde açılan yeni firma atanmamıştır; listede görünsün
+          ...(manager ? createdFirmIds : []),
+        ];
+        const listedFirmIds = (
+          await tx.isgListedFirm.createManyAndReturn({
+            data: toList.map((firmId) => ({ expertId, firmId })),
+            skipDuplicates: true,
+            select: { firmId: true },
+          })
+        ).map((row) => row.firmId);
 
         // Takvimde uzmanın Excel'de yazdığı ad görünsün ("ÖZDEKOR", "ÖZDEKOR YAPI İNŞ."
         // değil). Elle verilmiş kısa ad değişmez; uzman başkasının firmasına dokunmaz.
@@ -628,7 +639,8 @@ export class IsgImportService {
             entryIds: entries.map((entry) => entry.id),
             checkNoteIds,
             createdFirmIds,
-            claimedFirmIds,
+            claimedFirmIds: [],
+            listedFirmIds,
             noteDates,
             shortNames,
           } satisfies IsgImportUndo,
@@ -744,7 +756,7 @@ export class IsgImportService {
         },
       });
       await tx.isgFirm.deleteMany({
-        where: { ...mine, id: { in: undo.createdFirmIds }, customerId: null, entries: { none: {} } },
+        where: { createdById: actor.id, id: { in: undo.createdFirmIds }, customerId: null, entries: { none: {} } },
       });
       // Kısa ad sonradan elle değiştirildiyse kalır
       for (const { firmId, shortName } of undo.shortNames ?? []) {
@@ -753,6 +765,9 @@ export class IsgImportService {
           data: { shortName: null },
         });
       }
+      await tx.isgListedFirm.deleteMany({
+        where: { expertId, firmId: { in: undo.listedFirmIds ?? [] }, firm: { entries: { none: { expertId } } } },
+      });
       await tx.isgFirm.updateMany({
         where: { expertId, id: { in: undo.claimedFirmIds }, isPrivate: false, entries: { none: { expertId } } },
         data: { expertId: null },

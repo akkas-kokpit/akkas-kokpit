@@ -49,9 +49,11 @@ isgRouter.get("/people", firms, isgController.searchPeople);
 /* ---------- Firmalar ---------- */
 isgRouter.get("/firms", firms, isgController.listFirms);
 isgRouter.get("/firms/search", firms, isgController.searchFirms);
-// Uzman atanmamış firmayı kendi listesine alır / listesinden çıkarır
-isgRouter.post("/firms/:id/claim", firms, validate(isgIdSchema), isgController.claimFirm);
-isgRouter.post("/firms/:id/release", firms, validate(isgIdSchema), isgController.releaseFirm);
+// Uzmanın kendi listesi: atamadan ayrıdır, başka uzmanın firması da eklenebilir
+isgRouter.post("/firms/:id/list", firms, validate(isgIdSchema), isgController.addToList);
+isgRouter.delete("/firms/:id/list", firms, validate(isgIdSchema), isgController.removeFromList);
+// Atamayı kaldır
+isgRouter.post("/firms/:id/release", requirePermission("isg-firms:assign"), validate(isgIdSchema), isgController.releaseFirm);
 // Uzmanın eklediği firma = Kokpit'ten gelen firma: öneriler, cevap ve elle eşleştirme
 isgRouter.get("/firm-matches", firms, isgController.listMatches);
 isgRouter.post("/firm-matches/:id/answer", firms, validate(answerIsgFirmMatchSchema), isgController.answerMatch);
@@ -59,9 +61,16 @@ isgRouter.post("/firms/:id/link", firms, validate(linkIsgFirmSchema), isgControl
 // Yönetici: toplu atama ve Kokpit'teki OSGB birimli firmaları aktarma
 isgRouter.post(
   "/firms/assign",
-  requirePermission("isg:view-all"),
+  requirePermission("isg-firms:assign"),
   validate(assignIsgFirmsSchema),
   isgController.assignFirms,
+);
+// Giden uzman: firma onun listesine eklenir, atama değişmez
+isgRouter.post(
+  "/firms/visitor",
+  requirePermission("isg-firms:assign"),
+  validate(assignIsgFirmsSchema),
+  isgController.setVisitor,
 );
 isgRouter.get("/firms/osgb-import", requirePermission("isg:view-all"), isgController.osgbImportPreview);
 isgRouter.post("/firms/osgb-import", requirePermission("isg:view-all"), isgController.importOsgbFirms);
@@ -75,8 +84,9 @@ isgRouter.post(
   "/calendar/copy-previous",
   calendar,
   validate(copyIsgMonthSchema),
-  isgController.copyPreviousMonth,
+  isgController.copyMonth,
 );
+isgRouter.get("/calendar/months", calendar, isgController.plannedMonths);
 // Uzmanın Excel programını takvime aktar: seçimler gelmezse yalnız önizleme döner
 isgRouter.post(
   "/calendar/import",

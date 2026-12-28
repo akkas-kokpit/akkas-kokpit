@@ -200,6 +200,8 @@ const IMPLIED_PERMISSIONS: readonly { when: Permission; add: Permission }[] = [
   { when: "legal:view-all", add: "legal-debts:view" },
   { when: "legal-debts:manage", add: "legal-debts:view" },
   { when: "legal-debts:view", add: "legal:view" },
+  // Firma atayan kişi Firmalar sayfasını da görür
+  { when: "isg-firms:assign", add: "isg-firms:manage" },
 ];
 
 function withImpliedPermissions(permissions: Permission[]): Permission[] {

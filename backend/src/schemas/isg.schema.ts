@@ -52,8 +52,10 @@ export const isgCalendarSchema = z.object({
 /** Tek firma ya da alt alta yazılmış birden çok firma adı (toplu ekleme) */
 export const createIsgFirmsSchema = z.object({
   body: z.object({
-    /** Yönetici uzman seçer; boş = atanmamış. Uzman eklerse kendisine atanır. */
+    /** Atama izni olan uzman seçer; boş = atanmamış. Uzmanın eklediği firma kendisinindir. */
     expertId: id("Uzman seçimi geçersiz.").nullable().optional(),
+    /** Takvimden ekleme: atanmaz, uzmanın listesine girer */
+    list: z.boolean().optional(),
     names: z
       .array(firmName, { error: "Firma adlarını yazın." })
       .min(1, "En az bir firma adı yazın.")
@@ -80,7 +82,7 @@ export const updateIsgFirmSchema = z.object({
     monthlyVisits: monthlyVisits.optional(),
     note: optionalText(500, "Not"),
     status: z.enum(["ACTIVE", "ENDED"], { error: "Durum geçersiz." }).optional(),
-    /** Firmayı uzmana ata; null = atamayı kaldır (isg:view-all) */
+    /** Firmayı uzmana ata; null = atamayı kaldır (isg-firms:assign) */
     expertId: id("Uzman seçimi geçersiz.").nullable().optional(),
   }),
 });
@@ -152,8 +154,10 @@ export const moveIsgDaySchema = z.object({
 export const copyIsgMonthSchema = z.object({
   body: z.object({
     expertId: id("Uzman seçimi geçersiz.").optional(),
-    /** Planın kopyalanacağı ay; kaynak bir önceki aydır */
+    /** Planın yazılacağı (boş) ay */
     month,
+    /** Kopyalanan ay; yoksa bir önceki ay */
+    from: month.optional(),
   }),
 });
 
@@ -240,6 +244,8 @@ export const importIsgCalendarSchema = z.object({
     expertId: id("Uzman seçimi geçersiz.").optional(),
     month,
     choices: importChoices.optional(),
+    /** "1": gidilen firmalar uzmanın listesine de eklenir (atama değildir) */
+    list: z.enum(["0", "1"]).optional(),
   }),
 });
 
@@ -254,6 +260,7 @@ export const undoIsgImportSchema = z.object({
       checkNoteIds: idList,
       createdFirmIds: idList,
       claimedFirmIds: idList,
+      listedFirmIds: idList.optional(),
       noteDates: z.array(date).max(31),
       shortNames: z
         .array(z.object({ firmId: z.number().int().positive(), shortName: z.string().max(60) }))

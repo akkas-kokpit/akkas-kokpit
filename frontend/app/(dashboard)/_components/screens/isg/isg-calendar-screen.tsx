@@ -16,6 +16,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Building2,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -47,7 +48,8 @@ import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
 import {
   addIsgCheckNote,
-  copyIsgPreviousMonth,
+  copyIsgMonth,
+  fetchIsgPlannedMonths,
   deleteIsgCheckNote,
   updateIsgCheckNote,
   downloadIsgExcel,
@@ -55,6 +57,8 @@ import {
   submitIsgPlan,
   createIsgEntry,
   createIsgFirms,
+  listIsgFirm,
+  unlistIsgFirm,
   searchIsgFirms,
   updateIsgFirm,
   deleteIsgEntry,
@@ -408,8 +412,125 @@ type DayClip = {
 };
 const CLIP_KEY = "isg-kopyalanan-gun";
 
-/** Aya topluca eklenen son kayıtlar: geçen aydan kopya ya da Excel yüklemesi */
-type BulkUndo = { kind: "copy" | "excel"; undo: IsgImportUndo };
+/** Boş aya kopyalanacak planın ayı seçilir; yalnız kaydı olan aylar listelenir */
+function CopyMonthMenu({
+  expertId,
+  month,
+  busy,
+  onPick,
+}: {
+  expertId: number | null;
+  month: string;
+  busy: boolean;
+  onPick: (from: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [months, setMonths] = useState<
+    { month: string; count: number }[] | null
+  >(null);
+  const [failed, setFailed] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const show = async () => {
+    setOpen(true);
+    setFailed(false);
+    try {
+      const all = await fetchIsgPlannedMonths(expertId);
+      setMonths(all.filter((item) => item.month !== month));
+    } catch {
+      setFailed(true);
+    }
+  };
+
+  return (
+    <div ref={rootRef} className="relative">
+      <Button
+        variant="outline"
+        disabled={busy}
+        aria-haspopup="true"
+        aria-expanded={open}
+        onClick={() => (open ? setOpen(false) : void show())}
+        title="Başka bir ayın planını bu aya kopyala"
+      >
+        {busy ? (
+          <LoaderCircle className="animate-spin" aria-hidden />
+        ) : (
+          <Copy aria-hidden />
+        )}
+        Ay kopyala
+        <ChevronDown aria-hidden />
+      </Button>
+      {open && (
+        <div className="absolute top-full right-0 z-40 mt-1 w-64 overflow-hidden rounded-lg border border-border bg-card shadow-lg">
+          <p className="border-b border-border px-3 py-2 text-xs text-muted-foreground">
+            Hangi ayın planı {monthTitle(month)} ayına kopyalansın?
+          </p>
+          <div className="max-h-72 overflow-y-auto py-1">
+            {failed ? (
+              <p role="alert" className="px-3 py-2 text-sm text-destructive">
+                Aylar alınamadı, tekrar deneyin.
+              </p>
+            ) : !months ? (
+              <p className="px-3 py-2 text-sm text-muted-foreground">
+                Yükleniyor…
+              </p>
+            ) : months.length === 0 ? (
+              <p className="px-3 py-2 text-sm text-muted-foreground">
+                Kopyalanacak başka ay planı yok.
+              </p>
+            ) : (
+              months.map((item) => (
+                <button
+                  key={item.month}
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onPick(item.month);
+                  }}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-sm hover:bg-muted focus-visible:bg-muted"
+                >
+                  <span>
+                    {monthTitle(item.month)}
+                    {item.month === shiftMonth(month, -1) && (
+                      <span className="text-muted-foreground"> · geçen ay</span>
+                    )}
+                  </span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {item.count} kayıt
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Aya topluca eklenen son kayıtlar: başka aydan kopya ya da Excel yüklemesi */
+type BulkUndo = {
+  kind: "copy" | "excel";
+  /** Kopyalanan ay */
+  from?: string;
+  undo: IsgImportUndo;
+};
 
 const bulkUndoKey = (expertId: number, month: string) =>
   `isg-geri-al:${expertId}:${month}`;
@@ -813,7 +934,7 @@ export function IsgCalendarScreen() {
         ...current,
         entries: [...current.entries, entry],
       }));
-      // Havuzdan gelen firma uzmanın listesine geçti: sağdaki liste yenilensin
+      // Listede olmayan firmanın adı ve bilgisi için takvim yenilensin
       const poolFirm = payload.type === "firm" && !firm;
       if (poolFirm) load();
       if (!options.quiet) {
@@ -824,10 +945,6 @@ export function IsgCalendarScreen() {
         showToast({
           kind: "success",
           title: `${label} ${dayShort(date)} gününe eklendi.`,
-          description:
-            poolFirm && !payload.foreign
-              ? "Firma listenize de eklendi."
-              : undefined,
           actionLabel: "Geri al",
           onAction: () => void undoCreate([entry.id]),
         });
@@ -858,7 +975,12 @@ export function IsgCalendarScreen() {
       const exact = firms.find((firm) => key(firm.name) === wanted);
       if (exact) return exact;
       const same = firms.filter((firm) => key(firm.displayName) === wanted);
-      return same.length > 1 ? "many" : same[0];
+      if (same.length) return same.length > 1 ? "many" : same[0];
+      // Unvanın başı yazıldıysa ("LANDERS ALÜMİNYUM") yeni firma açılmasın
+      const starts = firms.filter((firm) =>
+        key(firm.name).startsWith(`${wanted} `),
+      );
+      return starts.length > 1 ? "many" : starts[0];
     };
     const askToChoose = () =>
       showToast({
@@ -868,7 +990,7 @@ export function IsgCalendarScreen() {
       });
     const mine = pick(
       (data?.firms ?? []).filter(
-        (firm) => firm.isOwn && firm.status === "ACTIVE",
+        (firm) => (firm.isOwn || firm.isListed) && firm.status === "ACTIVE",
       ),
     );
     if (mine === "many") {
@@ -900,6 +1022,7 @@ export function IsgCalendarScreen() {
       const result = await createIsgFirms({
         expertId: expertParam,
         names: [text],
+        list: true,
       });
       const firmId = result.firmIds[0];
       if (!firmId) return;
@@ -1118,7 +1241,7 @@ export function IsgCalendarScreen() {
     showToast({
       kind: "confirm",
       danger: true,
-      title: `${copy ? "Geçen aydan kopyalanan" : "Excel'den yüklenen"} ${bulkLeft} kayıt silinsin mi?`,
+      title: `${copy ? `${monthTitle(bulkUndo.from ?? shiftMonth(month, -1))} planından kopyalanan` : "Excel'den yüklenen"} ${bulkLeft} kayıt silinsin mi?`,
       description:
         "Sonradan elle ekledikleriniz ve gidildi / gidilmedi işaretledikleriniz kalır.",
       actionLabel: "Geri al",
@@ -1126,21 +1249,21 @@ export function IsgCalendarScreen() {
     });
   };
 
-  const copyPrevious = async () => {
+  const copyFrom = async (from: string) => {
     setCopying(true);
     try {
-      const result = await copyIsgPreviousMonth({
+      const result = await copyIsgMonth({
         expertId: expertParam,
         month,
+        from,
       });
-      const last: BulkUndo = { kind: "copy", undo: result.undo };
+      const last: BulkUndo = { kind: "copy", from, undo: result.undo };
       if (expert.expertId && result.copied)
         saveBulkUndo(expert.expertId, month, last);
       showToast({
         kind: "success",
-        title: `${monthTitle(shiftMonth(month, -1))} planından ${result.copied} kayıt kopyalandı.`,
-        description:
-          "Her kayıt aynı haftanın aynı gününe geldi. Kontrol edip düzenleyebilirsiniz.",
+        title: `${monthTitle(from)} planından ${result.copied} kayıt kopyalandı.`,
+        description: `Her kayıt aynı haftanın aynı gününe geldi. ${result.skipped ? `${result.skipped} kayıt atlandı: bu ayda 5. haftası olmayan günler. ` : ""}Kontrol edip düzenleyebilirsiniz.`,
         ...(result.copied
           ? { actionLabel: "Geri al", onAction: () => void undoBulk(last) }
           : {}),
@@ -1236,7 +1359,9 @@ export function IsgCalendarScreen() {
       </datalist>
       <datalist id={FIRM_LIST_ID}>
         {(data?.firms ?? [])
-          .filter((firm) => firm.isOwn && firm.status === "ACTIVE")
+          .filter(
+            (firm) => (firm.isOwn || firm.isListed) && firm.status === "ACTIVE",
+          )
           .map((firm) => (
             <option key={firm.id} value={firm.displayName} />
           ))}
@@ -1344,14 +1469,13 @@ export function IsgCalendarScreen() {
             )}
           </div>
           {monthEmpty && (
-            <Button variant="outline" onClick={copyPrevious} disabled={copying}>
-              {copying ? (
-                <LoaderCircle className="animate-spin" aria-hidden />
-              ) : (
-                <Copy aria-hidden />
-              )}
-              Geçen aydan kopyala
-            </Button>
+            <CopyMonthMenu
+              key={`${expert.expertId}:${month}`}
+              expertId={expertParam}
+              month={month}
+              busy={copying}
+              onPick={(from) => void copyFrom(from)}
+            />
           )}
           {bulkLeft > 0 && (
             <Button
@@ -1359,7 +1483,7 @@ export function IsgCalendarScreen() {
               onClick={askUndoBulk}
               title={
                 bulkUndo?.kind === "copy"
-                  ? "Geçen aydan kopyalanan kayıtları sil"
+                  ? "Başka aydan kopyalanan kayıtları sil"
                   : "Excel'den yüklenen kayıtları sil"
               }
             >
@@ -1659,6 +1783,7 @@ export function IsgCalendarScreen() {
                 expertParam={expert.expertId}
                 expertId={expert.expertId}
                 firmsHref={`/isg/firmalar?liste=${expert.isSelf ? "benim" : expert.expertId}`}
+                canEditAll={expert.canViewAll}
                 onFirmAdded={() => void load()}
                 showToast={showToast}
               />
@@ -1761,7 +1886,9 @@ export function IsgCalendarScreen() {
           date={openDay}
           mode={dayMode}
           entries={entriesByDay.get(openDay) ?? []}
-          firms={firms.filter((firm) => firm.isOwn && firm.status !== "ENDED")}
+          firms={firms.filter(
+            (firm) => (firm.isOwn || firm.isListed) && firm.status !== "ENDED",
+          )}
           firmById={firmById}
           counts={counts}
           companion={companions.get(openDay) ?? ""}
@@ -2546,7 +2673,7 @@ function TypeFirmRow({
       value={text}
       disabled={saving}
       aria-label="Firma yaz"
-      title="Firma adını yazıp Enter'a basın. Listenizde yoksa listenize de eklenir."
+      title="Firma adını yazıp Enter'a basın. Hiçbir listede yoksa yeni firma olarak açılır."
       placeholder="+ firma yaz"
       onClick={(event) => event.stopPropagation()}
       onChange={(event) =>
@@ -2989,6 +3116,7 @@ function FirmSidebar({
   onSelect,
   expertParam,
   firmsHref,
+  canEditAll,
   onFirmAdded,
   showToast,
 }: {
@@ -3003,6 +3131,7 @@ function FirmSidebar({
   /** Takvimi açılan uzman: aramada onun firmaları tekrar gösterilmez */
   expertId: number | null;
   firmsHref: string;
+  canEditAll: boolean;
   onFirmAdded: () => void;
   showToast: ReturnType<typeof useToasts>["showToast"];
 }) {
@@ -3038,7 +3167,15 @@ function FirmSidebar({
   const poolFirms =
     poolQuery.length >= 2 && pool?.query === poolQuery ? pool.firms : [];
 
-  const own = firms.filter((firm) => firm.isOwn && firm.status === "ACTIVE");
+  const own = firms.filter(
+    (firm) =>
+      ((firm.isOwn && !firm.isHidden) || firm.isListed) &&
+      firm.status === "ACTIVE",
+  );
+  // Uzmana atalı ama listesinden çıkarılanlar unutulmasın
+  const hiddenCount = firms.filter(
+    (firm) => firm.isOwn && firm.isHidden && firm.status === "ACTIVE",
+  ).length;
   const q = search.trim().toLocaleLowerCase("tr-TR");
   const visible = own.filter(
     (firm) =>
@@ -3048,7 +3185,9 @@ function FirmSidebar({
         .includes(q),
   );
   const missingCount = own.filter(
-    (firm) => (counts.get(firm.id)?.planned ?? 0) < firm.monthlyVisits,
+    // Aylık ziyaret sayısı firmanın sorumlu uzmanını bağlar
+    (firm) =>
+      firm.isOwn && (counts.get(firm.id)?.planned ?? 0) < firm.monthlyVisits,
   ).length;
 
   const saveShortName = async (id: number, text: string) => {
@@ -3061,16 +3200,64 @@ function FirmSidebar({
     }
   };
 
+  /** Firmayı takvimdeki uzmanın listesine ekler; sorumlu uzmanı değişmez */
+  const addToList = async (firm: IsgFirmSearchResult) => {
+    try {
+      await listIsgFirm(firm.id, expertParam);
+      setSearch("");
+      showToast({
+        kind: "success",
+        title: `${firm.displayName} listeye eklendi.`,
+        description: firm.expertName
+          ? `Sorumlu uzmanı ${firm.expertName} olarak kalır.`
+          : undefined,
+      });
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    } finally {
+      onFirmAdded();
+    }
+  };
+
+  /** Yalnız listeden çıkarır; atama ve takvimdeki ziyaretler değişmez */
+  const removeFirm = async (firm: IsgCalendarFirm) => {
+    const setListed = async (listed: boolean) => {
+      try {
+        if (listed) await listIsgFirm(firm.id, expertParam);
+        else await unlistIsgFirm(firm.id, expertParam);
+        return true;
+      } catch (err) {
+        showToast({ kind: "error", title: errorMessage(err) });
+        return false;
+      } finally {
+        onFirmAdded();
+      }
+    };
+    if (!(await setListed(false))) return;
+    if (selected?.type === "firm" && selected.firmId === firm.id)
+      onSelect(null);
+    showToast({
+      kind: "success",
+      title: `${firm.displayName} listeden çıkarıldı.`,
+      description: firm.isOwn
+        ? "Ataması değişmedi. Aramayla bulup yeniden ekleyebilirsiniz."
+        : undefined,
+      actionLabel: "Geri al",
+      onAction: () => void setListed(true),
+    });
+  };
+
   /** Aranan firma hiçbir yerde yoksa: yazılan adla yeni firma, takvimdeki uzmana */
   const addFirm = async () => {
     const name = search.trim();
     if (name.length < 2) return;
     setAdding(true);
     try {
-      // Takvimdeki uzmana atanır (yönetici kendi takviminde eklese de atanmamış kalmasın)
+      // Takvimdeki uzmanın listesine girer; atama ayrı yapılır
       const result = await createIsgFirms({
         expertId: expertParam,
         names: [name],
+        list: true,
       });
       if (result.claimed)
         showToast({
@@ -3139,6 +3326,14 @@ function FirmSidebar({
         {missingCount > 0 && (
           <p className="text-xs text-amber-700 dark:text-amber-300">
             {missingCount} firmanın bu ay planı eksik.
+          </p>
+        )}
+        {hiddenCount > 0 && (
+          <p
+            className="text-xs text-muted-foreground"
+            title="Uzmana atalı ama listesinden çıkarılmış. Aramayla bulup + ile geri ekleyebilirsiniz."
+          >
+            {hiddenCount} atalı firma listeden çıkarılmış.
           </p>
         )}
         <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-background px-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40">
@@ -3271,9 +3466,17 @@ function FirmSidebar({
                         <span className="truncate">{firm.displayName}</span>
                       </span>
                       {/* Kısa adın altında resmi unvan ve ilçe */}
-                      {(firm.name !== firm.displayName || firm.district) && (
+                      {(firm.name !== firm.displayName ||
+                        firm.district ||
+                        !firm.isOwn) && (
                         <span className="block truncate text-[10px] leading-tight text-muted-foreground">
                           {[
+                            // Listeye eklenmiş, başka uzmana atalı firma
+                            !firm.isOwn
+                              ? firm.expertName
+                                ? `uzman: ${firm.expertName}`
+                                : "atanmamış"
+                              : null,
                             firm.name !== firm.displayName ? firm.name : null,
                             firm.district,
                           ]
@@ -3282,7 +3485,15 @@ function FirmSidebar({
                         </span>
                       )}
                     </span>
-                    {firm.monthlyVisits > 0 && (
+                    {!firm.isOwn && count.planned > 0 && (
+                      <span
+                        title={`Bu ay planlanan ${count.planned}, gidilen ${count.done}`}
+                        className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground tabular-nums"
+                      >
+                        {count.planned}
+                      </span>
+                    )}
+                    {firm.isOwn && firm.monthlyVisits > 0 && (
                       <span
                         title={`Bu ay planlanan ${count.planned}, gereken ${firm.monthlyVisits}, gidilen ${count.done}`}
                         className={cn(
@@ -3296,20 +3507,33 @@ function FirmSidebar({
                       </span>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditing({
-                        id: firm.id,
-                        text: firm.shortName ?? firm.displayName,
-                      })
-                    }
-                    title="Kısa adı değiştir"
-                    aria-label={`${firm.displayName} kısa adını değiştir`}
-                    className="absolute top-1/2 right-12 hidden -translate-y-1/2 rounded-md bg-card p-1 text-muted-foreground shadow-sm group-hover/firm:block hover:text-foreground focus-visible:block"
-                  >
-                    <Pencil className="size-3.5" aria-hidden />
-                  </button>
+                  <span className="absolute top-1/2 right-12 hidden -translate-y-1/2 rounded-md bg-card shadow-sm group-focus-within/firm:flex group-hover/firm:flex">
+                    {(firm.isOwn || canEditAll) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditing({
+                            id: firm.id,
+                            text: firm.shortName ?? firm.displayName,
+                          })
+                        }
+                        title="Kısa adı değiştir"
+                        aria-label={`${firm.displayName} kısa adını değiştir`}
+                        className="p-1 text-muted-foreground hover:text-foreground"
+                      >
+                        <Pencil className="size-3.5" aria-hidden />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void removeFirm(firm)}
+                      title="Listeden çıkar (atama değişmez)"
+                      aria-label={`${firm.displayName} listeden çıkar`}
+                      className="p-1 text-muted-foreground hover:text-destructive"
+                    >
+                      <X className="size-3.5" aria-hidden />
+                    </button>
+                  </span>
                 </>
               )}
             </li>
@@ -3333,8 +3557,8 @@ function FirmSidebar({
           <li className="mt-2 border-t border-border px-1.5 pt-2 pb-1 text-[11px] font-semibold text-muted-foreground uppercase">
             Diğer OSGB firmaları
             <span className="block font-normal normal-case">
-              Atanmamış firma takvime bırakılınca listenize eklenir. Yeşil
-              çizgililer başka uzmanın firması.
+              Takvime konabilir ya da + ile listeye eklenir. Sorumlu uzmanı
+              değişmez.
             </span>
           </li>
         )}
@@ -3347,7 +3571,7 @@ function FirmSidebar({
             foreign: !free,
           };
           return (
-            <li key={`pool-${firm.id}`}>
+            <li key={`pool-${firm.id}`} className="flex items-center gap-1">
               <button
                 type="button"
                 draggable
@@ -3355,24 +3579,20 @@ function FirmSidebar({
                 onClick={() => toggle(payload)}
                 title={
                   free
-                    ? "Takvime bırakınca listenize eklenir"
-                    : `${firm.expertName} adlı uzmanın firması. Takvime konabilir (izin, vekâlet), firma onun listesinde kalır.`
+                    ? "Atanmamış firma"
+                    : `${firm.expertName} adlı uzmanın firması; onun sorumluluğunda kalır.`
                 }
                 className={cn(
-                  "group flex w-full cursor-grab items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-sm hover:bg-muted active:cursor-grabbing",
+                  "group flex min-w-0 flex-1 cursor-grab items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-sm hover:bg-muted active:cursor-grabbing",
                   !free && "border-l-4 border-l-sky-600",
                   isSelected(payload) &&
                     "bg-teal-50 ring-1 ring-teal-600 dark:bg-teal-950",
                 )}
               >
-                {free ? (
-                  <Plus
-                    className="size-3.5 shrink-0 text-teal-600"
-                    aria-hidden
-                  />
-                ) : (
-                  <span className="size-3.5 shrink-0" aria-hidden />
-                )}
+                <GripVertical
+                  className="size-3.5 shrink-0 text-muted-foreground/50"
+                  aria-hidden
+                />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium">
                     {firm.displayName}
@@ -3388,6 +3608,16 @@ function FirmSidebar({
                   </span>
                 </span>
               </button>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => void addToList(firm)}
+                title="Listeye ekle"
+                aria-label={`${firm.displayName} listeye ekle`}
+              >
+                <Plus className="text-teal-600" aria-hidden />
+              </Button>
             </li>
           );
         })}
