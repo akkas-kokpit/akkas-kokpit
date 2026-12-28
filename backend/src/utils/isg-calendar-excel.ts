@@ -128,6 +128,25 @@ function cellDate(value: ExcelJS.CellValue): string | null {
   return date.getUTCDate() === Number(match[1]) ? date.toISOString().slice(0, 10) : null;
 }
 
+const MONTH_NAMES = ["oca", "sub", "mar", "nis", "may", "haz", "tem", "agu", "eyl", "eki", "kas", "ara"];
+
+/**
+ * Yılı yazılmamış tarih: "29.Ara", "29 Aralık". Yalnız aynı satırda gerçek bir
+ * tarih varsa gün sayılır; yıl ona en yakın olandır.
+ */
+function shortDate(text: string, near: string): string | null {
+  const match = /^(\d{1,2})\s([a-z]{3,})$/.exec(normalizeSearch(text));
+  const month = match ? MONTH_NAMES.indexOf(match[2].slice(0, 3)) : -1;
+  if (!match || month < 0) return null;
+  const target = Date.parse(near);
+  const year = Number(near.slice(0, 4));
+  const [best] = [year - 1, year, year + 1]
+    .map((value) => Date.UTC(value, month, Number(match[1])))
+    .sort((a, b) => Math.abs(a - target) - Math.abs(b - target));
+  // Aynı haftanın günü değilse firma adı ya da başka bir yazıdır
+  return Math.abs(best - target) <= 6 * 86_400_000 ? new Date(best).toISOString().slice(0, 10) : null;
+}
+
 function cellText(cell: ExcelJS.Cell): string {
   // Birleştirilmiş hücrede değer yalnız ilk hücrededir
   if (cell.isMerged && cell.master.address !== cell.address) return "";
@@ -212,6 +231,13 @@ export async function readIsgCalendarExcel(buffer: Buffer): Promise<ExcelCalenda
         if (date) dates.push({ row: rowNumber, col, date });
       }),
     );
+    for (const row of new Set(dates.map((cell) => cell.row))) {
+      const near = dates.find((cell) => cell.row === row)!.date;
+      sheet.getRow(row).eachCell((cell, col) => {
+        const date = shortDate(cellText(cell), near);
+        if (date && !dates.some((other) => other.row === row && other.col === col)) dates.push({ row, col, date });
+      });
+    }
     if (dates.length > (best?.dates.length ?? 0)) best = { sheet, dates };
   }
   if (!best || best.dates.length < 5) return null;
@@ -320,7 +346,9 @@ function readSheet(sheet: ExcelJS.Worksheet, dates: DateCell[], theme: (string |
     // Son haftanın altında, boş satırdan sonra gelenler: tarihi yazılmamış hafta
     if (index === weeks.length - 1 && !shifted) {
       const filled = (row: number) => week.some((day) => text(row, day.col));
+      // Tarihin altındaki "kiminle" satırı boş olabilir: ilk dolu satırdan başlanır
       let gap = Math.max(listStart, top + 1);
+      while (gap < end && !filled(gap)) gap += 1;
       while (gap < end && filled(gap)) gap += 1;
       const rest = week.flatMap((day) =>
         Array.from({ length: Math.max(0, end - gap) }, (_, i) => text(gap + i, day.col)).filter(Boolean),
@@ -410,6 +438,12 @@ function readSheet(sheet: ExcelJS.Worksheet, dates: DateCell[], theme: (string |
         if (solo.test(first)) day.companion ??= "Bireysel";
         const key = normalizeSearch(value);
         if (!value || WEEKDAYS.has(key) || /^firmalar\b/.test(key)) continue;
+        // Başlıksız düzende ilk satır "DR ALİ" / "BİREYSEL" ise günün kiminlesidir
+        const who = doctorName(value);
+        if (!listStart && !day.items.length && (isSolo(value) || who)) {
+          day.companion = who ? `Dr. ${who}` : "Bireysel";
+          continue;
+        }
         if (key.length < 2) {
           warnings.push(`${sheet.getCell(row, col).address} hücresindeki "${value}" firma adı değil, atlandı.`);
           continue;
