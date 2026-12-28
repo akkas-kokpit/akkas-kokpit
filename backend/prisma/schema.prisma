@@ -1930,6 +1930,7 @@ enum LeaveType {
   ABSENCE // 15 Devamsızlık
   UNPAID_MATERNITY // 19 Ücretsiz Doğum İzni
   OTHER_UNPAID // 21 Diğer Ücretsiz İzin
+  DISABLED_CHILD // Engelli / süreğen hastalıklı çocuk izni (4857 ek md. 2): ücretli, yılda 10 iş günü
   EXCUSE // Eski: Mazeret izni (yeni izinde seçilemez)
   DUTY // Eski: Görevli (yeni izinde seçilemez)
   OTHER // Eski: Diğer (yeni izinde seçilemez)
@@ -5015,6 +5016,8 @@ model PayrollTimesheet {
   annualLeaveDays         Decimal                @default(0) @db.Decimal(5, 1)
   /// Diğer ücretli izinler (mazeret, görevli)
   paidLeaveDays           Decimal                @default(0) @db.Decimal(5, 1)
+  /// Ücretli izinlerin içinden: engelli / süreğen hastalıklı çocuk izni (4857 ek md. 2, yılda 10 gün)
+  childCareLeaveDays      Decimal                @default(0) @db.Decimal(5, 1)
   /// İstirahat (rapor): ücret ödenmez, prim gününden düşer
   sickDays                Decimal                @default(0) @db.Decimal(5, 1)
   unpaidLeaveDays         Decimal                @default(0) @db.Decimal(5, 1)
@@ -5215,6 +5218,8 @@ model PayrollPersonnelCard {
   disabilityReportUntil    DateTime? @db.Date
   /// Bakmakla yükümlü olunan engelli yakının derecesi (GVK md. 31; 0 = yok)
   dependentDisabilityDegree Int      @default(0)
+  /// En az %70 engelli ya da süreğen hastalığı olan çocuk (hastalık raporu): yılda 10 gün ücretli izin hakkı
+  disabledChildCare         Boolean   @default(false)
   exConvict                Boolean   @default(false)
   terrorVictim             Boolean   @default(false)
   /// INDEFINITE (belirsiz süreli), FIXED (belirli süreli)

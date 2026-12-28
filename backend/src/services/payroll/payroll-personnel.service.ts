@@ -50,6 +50,8 @@ export type PersonnelCardInput = {
   disabilityReportDate: string | null;
   disabilityReportUntil: string | null;
   dependentDisabilityDegree: number;
+  /** En az %70 engelli ya da süreğen hastalıklı çocuk: yılda 10 gün ücretli izin */
+  disabledChildCare: boolean;
   exConvict: boolean;
   terrorVictim: boolean;
   contractType: string;
@@ -150,6 +152,7 @@ function emptyCard(defaults: { fatherName: string | null; motherName: string | n
     disabilityReportDate: null,
     disabilityReportUntil: null,
     dependentDisabilityDegree: 0,
+    disabledChildCare: false,
     exConvict: false,
     terrorVictim: false,
     contractType: "INDEFINITE",
@@ -316,6 +319,7 @@ export async function savePersonnelCard(userId: number, input: PersonnelCardInpu
     disabilityReportDate: toDate(input.disabilityReportDate),
     disabilityReportUntil: toDate(input.disabilityReportUntil),
     dependentDisabilityDegree: input.dependentDisabilityDegree,
+    disabledChildCare: input.disabledChildCare,
     exConvict: input.exConvict,
     terrorVictim: input.terrorVictim,
     spouseWorking: input.spouseWorking,

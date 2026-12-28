@@ -163,6 +163,8 @@ export type Timesheet = {
   holidayDays: number;
   annualLeaveDays: number;
   paidLeaveDays: number;
+  /** Ücretli izinlerin içinden engelli / süreğen hastalıklı çocuk izni */
+  childCareLeaveDays: number;
   sickDays: number;
   unpaidLeaveDays: number;
   absentDays: number;
@@ -199,6 +201,7 @@ export type TimesheetInput = Pick<
   | "note"
 > & {
   premiumDays?: number;
+  childCareLeaveDays?: number;
   wageAmount?: string;
   paymentMethod?: PaymentMethod;
   overtime2Minutes?: number;
@@ -400,6 +403,8 @@ export type TimesheetCard = {
   monthlyHours: number;
   /** Personel Parametreleri: ücret gün sayısı ve katsayılar */
   rates?: { monthDays: number; overtime1: number; overtime2: number; night: number; weekend: number; holiday: number };
+  /** Engelli / süreğen hastalıklı çocuk izni: bu yıl puantajlara giren gün ve hak */
+  childCare?: { eligible: boolean; used: number; limit: number; remaining: number; warnings: string[] };
   wageCard: WageCard | null;
   adjustments: { id: number; kind: AdjustmentKind; title: string; amount: string; note: string | null; recurringId: number | null }[];
   /** Yalnız Ek Ödeme ve Kesinti Fişleri'nden düzenlenen kalemler (net ek kazanç, brüt kesinti, bordroya aktarılmayan) */
@@ -646,6 +651,7 @@ export type PersonnelCardFields = {
   disabilityReportUntil: string | null;
   /** Bakmakla yükümlü olunan engelli yakının derecesi (0 = yok) */
   dependentDisabilityDegree: number;
+  disabledChildCare: boolean;
   exConvict: boolean;
   terrorVictim: boolean;
   contractType: string;
@@ -1754,6 +1760,8 @@ export type DisabilityStatus = {
     warnings: string[];
   }[];
   dependents: { userId: number; sicilNo: string; name: string; degree: number }[];
+  childCare: { userId: number; sicilNo: string; name: string; eligible: boolean; used: number; remaining: number; warnings: string[] }[];
+  childCareLimit: number;
 };
 
 export const fetchDisabilityStatus = () => apiFetch<DisabilityStatus>("/payroll/disability");

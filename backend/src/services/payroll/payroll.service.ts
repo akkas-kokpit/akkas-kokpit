@@ -417,6 +417,7 @@ function serializeTimesheet(row: TimesheetRow) {
     holidayDays: row.holidayDays,
     annualLeaveDays: days(row.annualLeaveDays),
     paidLeaveDays: days(row.paidLeaveDays),
+    childCareLeaveDays: days(row.childCareLeaveDays),
     sickDays: days(row.sickDays),
     unpaidLeaveDays: days(row.unpaidLeaveDays),
     absentDays: days(row.absentDays),
@@ -608,6 +609,7 @@ export type TimesheetInput = {
   holidayDays: number;
   annualLeaveDays: number;
   paidLeaveDays: number;
+  childCareLeaveDays?: number;
   sickDays: number;
   unpaidLeaveDays: number;
   absentDays: number;
@@ -661,6 +663,8 @@ export async function updateTimesheet(id: number, input: TimesheetInput, actorId
     holidayDays: input.holidayDays,
     annualLeaveDays: input.annualLeaveDays,
     paidLeaveDays: input.paidLeaveDays,
+    // Engelli çocuk izni ücretli iznin içindedir, ondan fazla olamaz
+    childCareLeaveDays: Math.min(input.childCareLeaveDays ?? Number(row.childCareLeaveDays), input.paidLeaveDays),
     sickDays: input.sickDays,
     unpaidLeaveDays: input.unpaidLeaveDays,
     absentDays: input.absentDays,
@@ -776,6 +780,22 @@ export async function deleteTimesheets(ids: number[]) {
 }
 
 /** Puantaj kartı: fiş, ücret kartı, ek ödeme/kesintiler ve hesap sonucu */
+/** Engelli / süreğen hastalıklı çocuk izni (4857 ek md. 2): yılda en çok 10 gün */
+export const CHILD_CARE_YEARLY_DAYS = 10;
+
+/** Yılın puantajlarındaki engelli çocuk izni günleri, hak ve uyarı */
+export async function childCareUsage(userId: number, year: number, eligible: boolean) {
+  const sheets = await prisma.payrollTimesheet.findMany({
+    where: { userId, period: { year } },
+    select: { childCareLeaveDays: true },
+  });
+  const used = sheets.reduce((total, sheet) => total + Number(sheet.childCareLeaveDays), 0);
+  const warnings: string[] = [];
+  if (used > 0 && !eligible) warnings.push("Personel Kartı'nda engelli / süreğen hastalıklı çocuk işaretli değil.");
+  if (used > CHILD_CARE_YEARLY_DAYS) warnings.push(`Yıllık ${CHILD_CARE_YEARLY_DAYS} gün aşıldı.`);
+  return { eligible, used, limit: CHILD_CARE_YEARLY_DAYS, remaining: Math.max(0, CHILD_CARE_YEARLY_DAYS - used), warnings };
+}
+
 export async function getTimesheetCard(id: number) {
   const row = await prisma.payrollTimesheet.findUnique({ where: { id }, include: timesheetInclude });
   if (!row) notFound("Puantaj bulunamadı.", "PAYROLL_TIMESHEET_NOT_FOUND");
@@ -794,9 +814,10 @@ export async function getTimesheetCard(id: number) {
       select: { id: true, userId: true },
       orderBy: { userId: "desc" },
     }),
-    prisma.payrollPersonnelCard.findUnique({ where: { userId: row.userId }, select: { insuranceGroup: true } }),
+    prisma.payrollPersonnelCard.findUnique({ where: { userId: row.userId }, select: { insuranceGroup: true, disabledChildCare: true } }),
   ]);
   const index = neighbours.findIndex((item) => item.id === id);
+  const childCare = await childCareUsage(row.userId, row.period.year, personnelCard?.disabledChildCare ?? false);
   const group = personnelCard?.insuranceGroup ?? "SIGORTALI";
   const settings = timesheetSettingsOr(
     row.period.year,
@@ -812,6 +833,8 @@ export async function getTimesheetCard(id: number) {
     monthlyHours: settings.monthlyHours,
     /** Personel Parametreleri: ücret gün sayısı ve katsayılar (ekrandaki tahmini tutarlar için) */
     rates: settings.rates,
+    /** Engelli / süreğen hastalıklı çocuk izni: bu yıl puantajlara giren gün ve hak */
+    childCare,
     wageCard: card ? serializeCard(card) : null,
     adjustments: adjustments
       .filter((item) => (CARD_KINDS as readonly string[]).includes(item.kind) && item.includeInPayroll)

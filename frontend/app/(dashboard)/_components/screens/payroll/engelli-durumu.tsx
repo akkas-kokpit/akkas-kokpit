@@ -175,6 +175,32 @@ export function EngelliDurumu() {
         </section>
       )}
 
+      {data && data.childCare.length > 0 && (
+        <section className="flex flex-col gap-2 rounded-md border border-border p-3">
+          <h4 className="text-[13px] font-medium">Engelli / süreğen hastalıklı çocuk izni ({new Date().getFullYear()})</h4>
+          <p className="text-xs text-muted-foreground">
+            En az %70 engelli ya da süreğen hastalığı olan çocuğun tedavisi için, hastalık raporuyla yılda {data.childCareLimit} güne kadar
+            ücretli izin (İş K. ek md. 2). Hak Personel Kartı&apos;ndan işaretlenir; kullanılan gün puantajlardan sayılır.
+          </p>
+          <ul className="text-sm">
+            {data.childCare.map((c) => (
+              <li key={c.userId} className="flex flex-wrap gap-x-3 border-t border-border/60 py-1.5">
+                <span className="font-mono text-xs">{c.sicilNo}</span>
+                <Link href={`/bordrolama/personel/${c.userId}`} className="underline-offset-2 hover:underline">
+                  {c.name}
+                </Link>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  kullanılan {c.used.toLocaleString("tr-TR")} · kalan {c.remaining.toLocaleString("tr-TR")} gün
+                </span>
+                {c.warnings.map((w) => (
+                  <span key={w} className="text-xs text-amber-700 dark:text-amber-300">{w}</span>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="flex flex-col gap-1 rounded-md border border-border p-3 text-xs text-muted-foreground">
         <h4 className="text-[13px] font-medium text-foreground">Çalışma koşulları</h4>
         <p>

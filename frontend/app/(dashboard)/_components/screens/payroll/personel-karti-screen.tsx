@@ -541,6 +541,15 @@ export function PersonelKartiScreen() {
                       options={[["0", "Yok"], ...DISABILITY.slice(1).map((label, index) => [String(index + 1), label] as [string, string])]}
                     />
                   </Row>
+                  <Row label="Engelli / Süreğen Hastalıklı Çocuk (%70+)">
+                    <YesNo value={form.disabledChildCare ?? false} onChange={set("disabledChildCare")} />
+                  </Row>
+                  {form.disabledChildCare && (
+                    <p className="ml-[11rem] text-xs text-muted-foreground">
+                      Hastalık raporuyla yılda 10 güne kadar ücretli izin (İş K. ek md. 2); ebeveynlerden yalnız biri kullanır. İzin,
+                      İzinler&apos;de &quot;Engelli / Süreğen Hastalıklı Çocuk İzni&quot; türüyle girilir, puantajda ayrı sayılır.
+                    </p>
+                  )}
                   <Row label="Sakatlık indirimi uygulansın mı?"><YesNo value={form.applyDisabilityDeduction} onChange={set("applyDisabilityDeduction")} /></Row>
                   <Row label="Eski Hükümlü"><YesNo value={form.exConvict} onChange={set("exConvict")} /></Row>
                   <Row label="Terör Mağduru"><YesNo value={form.terrorVictim} onChange={set("terrorVictim")} /></Row>

@@ -1,7 +1,7 @@
 import { prisma } from "../../config/env.js";
 import { DISABLED_QUOTA_DEFAULTS, findParameterSet } from "../../constants/payroll-params.js";
 import { resolveSgkWorkplaces } from "./payroll-sgk-workplace.service.js";
-import { disabilityDegreeOf, sicilNo } from "./payroll.service.js";
+import { CHILD_CARE_YEARLY_DAYS, disabilityDegreeOf, sicilNo } from "./payroll.service.js";
 
 /**
  * Engelli çalıştırma durumu (4857 sayılı İş Kanunu md. 30 ve GVK md. 31).
@@ -76,6 +76,7 @@ export async function getDisabilityStatus(today = new Date()) {
           disabilityReportUntil: true,
           applyDisabilityDeduction: true,
           dependentDisabilityDegree: true,
+          disabledChildCare: true,
           insuranceGroup: true,
         },
       },
@@ -110,6 +111,14 @@ export async function getDisabilityStatus(today = new Date()) {
     warnings: string[];
   }> = [];
   const dependents: Array<{ userId: number; sicilNo: string; name: string; degree: number }> = [];
+  // Engelli / süreğen hastalıklı çocuk izni: bu yıl puantajlara giren günler
+  const childCareSheets = await prisma.payrollTimesheet.groupBy({
+    by: ["userId"],
+    where: { period: { year: today.getUTCFullYear() }, childCareLeaveDays: { gt: 0 } },
+    _sum: { childCareLeaveDays: true },
+  });
+  const childCareUsed = new Map(childCareSheets.map((row) => [row.userId, Number(row._sum.childCareLeaveDays ?? 0)]));
+  const childCare: Array<{ userId: number; sicilNo: string; name: string; eligible: boolean; used: number; remaining: number; warnings: string[] }> = [];
 
   for (const user of users) {
     const company = user.profile?.company ?? null;
@@ -148,6 +157,22 @@ export async function getDisabilityStatus(today = new Date()) {
         applyDeduction: card?.applyDisabilityDeduction ?? true,
         kanunNo,
         warnings,
+      });
+    }
+    const careUsed = childCareUsed.get(user.id) ?? 0;
+    if (card?.disabledChildCare || careUsed > 0) {
+      const eligible = card?.disabledChildCare === true;
+      childCare.push({
+        userId: user.id,
+        sicilNo: sicilNo(user.id),
+        name: `${user.firstName} ${user.lastName}`,
+        eligible,
+        used: careUsed,
+        remaining: Math.max(0, CHILD_CARE_YEARLY_DAYS - careUsed),
+        warnings: [
+          ...(eligible ? [] : ["Personel Kartı'nda işaretli değil"]),
+          ...(careUsed > CHILD_CARE_YEARLY_DAYS ? [`Yıllık ${CHILD_CARE_YEARLY_DAYS} gün aşıldı`] : []),
+        ],
       });
     }
     if ((card?.dependentDisabilityDegree ?? 0) > 0) {
@@ -193,5 +218,7 @@ export async function getDisabilityStatus(today = new Date()) {
     quota,
     people: people.sort((a, b) => a.name.localeCompare(b.name, "tr")),
     dependents: dependents.sort((a, b) => a.name.localeCompare(b.name, "tr")),
+    childCare: childCare.sort((a, b) => a.name.localeCompare(b.name, "tr")),
+    childCareLimit: CHILD_CARE_YEARLY_DAYS,
   };
 }
