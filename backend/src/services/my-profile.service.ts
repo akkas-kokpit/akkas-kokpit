@@ -57,7 +57,7 @@ export type MyProfile = {
     // Kişisel
     gender: string | null;
     birthDate: string | null;
-    /** Doğum günü çalışanlardan gizli mi; bu özellik kapalıysa ya da tarih yoksa null */
+    /** Doğum günü çalışanlardan gizli mi; bu özellik kapalıysa null. Tarih girilmeden de seçilebilir */
     birthdayHidden: boolean | null;
     maritalStatus: string | null;
     // Şirket
@@ -257,8 +257,7 @@ export class MyProfileService {
             teams: [...teams].sort((a, b) => a.localeCompare(b, "tr-TR")),
             gender: profile?.gender ?? null,
             birthDate: dateOnly(profile?.birthDate),
-            birthdayHidden:
-                birthdayWishesEnabled() && profile?.birthDate ? profile.birthdayHidden : null,
+            birthdayHidden: birthdayWishesEnabled() ? (profile?.birthdayHidden ?? false) : null,
             maritalStatus: profile?.maritalStatus ?? null,
             jobTitle: profile?.jobTitle?.nameTr ?? null,
             company: profile?.company?.name ?? null,
