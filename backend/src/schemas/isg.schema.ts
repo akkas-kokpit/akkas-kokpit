@@ -253,6 +253,8 @@ export const importIsgCalendarSchema = z.object({
     choices: importChoices.optional(),
     /** "1": gidilen firmalar uzmanın listesine de eklenir (atama değildir) */
     list: z.enum(["0", "1"]).optional(),
+    /** "1": eşleşmeyen firmalar sorulmaz, Excel'deki adıyla uzmanın listesine yazılır */
+    quick: z.enum(["0", "1"]).optional(),
   }),
 });
 

@@ -579,9 +579,12 @@ export function runIsgImport(
     choices: IsgImportChoice[];
     /** Gidilen firmalar uzmanın listesine de eklensin (atama değildir) */
     list: boolean;
+    /** Eşleşmeyen firmalar sorulmaz, Excel'deki adıyla uzmanın listesine yazılır */
+    quick?: boolean;
   },
 ) {
   const body = importForm(input);
+  if (input.quick) body.append("quick", "1");
   body.append("choices", JSON.stringify(input.choices));
   body.append("list", input.list ? "1" : "0");
   return apiFetch<IsgImportResult>("/isg/calendar/import", {

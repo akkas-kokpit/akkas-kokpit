@@ -89,6 +89,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { useIsgHistory, type IsgHistoryInput } from "./isg-history";
+import { IsgImportBulk } from "./isg-import-bulk";
 import { IsgImportPanel } from "./isg-import-panel";
 import {
   ISG_ZOOM_CLASS,
@@ -666,6 +667,8 @@ export function IsgCalendarScreen() {
   const [downloading, setDownloading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [importing, setImporting] = useState(false);
+  // Birden çok uzmanın dosyası bir arada seçildi
+  const [bulkFiles, setBulkFiles] = useState<File[] | null>(null);
   const scrollRef = useDragAutoScroll();
   // Görünüm: bütün ay ya da tek hafta (geniş kutular)
   const [view, setView] = useState<"month" | "week">("month");
@@ -1959,6 +1962,29 @@ export function IsgCalendarScreen() {
             expertId={expertParam}
             onClose={() => setImporting(false)}
             onImported={onImported}
+            onFiles={
+              expert.canViewAll
+                ? (files) => {
+                    setImporting(false);
+                    setBulkFiles(files);
+                  }
+                : undefined
+            }
+          />
+        )}
+
+        {bulkFiles && (
+          <IsgImportBulk
+            files={bulkFiles}
+            month={month}
+            experts={expert.experts}
+            onSaved={(expertId, undo) =>
+              saveBulkUndo(expertId, month, undo && { kind: "excel", undo })
+            }
+            onClose={() => {
+              setBulkFiles(null);
+              load();
+            }}
           />
         )}
 

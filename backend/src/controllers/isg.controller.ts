@@ -198,6 +198,7 @@ export class IsgController {
       ...input,
       choices: req.body.choices,
       list: req.body.list === "1",
+      quick: req.body.quick === "1",
     });
     res.status(HTTP_STATUS.CREATED).json(result);
   });

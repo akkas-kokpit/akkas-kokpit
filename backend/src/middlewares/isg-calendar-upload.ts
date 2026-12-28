@@ -5,7 +5,7 @@ import { AppError } from "../errors/app-error.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 // Dosya diske yazılmaz: okunup bellekten atılır
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 4 } });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 5 } });
 
 const reject = (message: string, code: string) =>
   new AppError(message, { statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY, code });
