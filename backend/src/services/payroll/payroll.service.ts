@@ -814,9 +814,26 @@ export async function getTimesheetCard(id: number) {
       select: { id: true, userId: true },
       orderBy: { userId: "desc" },
     }),
-    prisma.payrollPersonnelCard.findUnique({ where: { userId: row.userId }, select: { insuranceGroup: true, disabledChildCare: true } }),
+    prisma.payrollPersonnelCard.findUnique({
+      where: { userId: row.userId },
+      select: { insuranceGroup: true, disabledChildCare: true, disabilityRate: true, disabilityReportUntil: true, applyDisabilityDeduction: true, dependentDisabilityDegree: true },
+    }),
   ]);
   const index = neighbours.findIndex((item) => item.id === id);
+  // Engelli çalışan: fazla mesai / gece / tatil çalışması girilince kartta uyarı
+  const disabled = isDisabledInMonth(
+    card?.disabilityDegree ?? 0,
+    personnelCard
+      ? {
+          apply: personnelCard.applyDisabilityDeduction,
+          rate: personnelCard.disabilityRate,
+          reportUntil: personnelCard.disabilityReportUntil,
+          dependentDegree: personnelCard.dependentDisabilityDegree,
+        }
+      : undefined,
+    row.period.year,
+    row.period.month,
+  );
   const childCare = await childCareUsage(row.userId, row.period.year, personnelCard?.disabledChildCare ?? false);
   const group = personnelCard?.insuranceGroup ?? "SIGORTALI";
   const settings = timesheetSettingsOr(
@@ -835,6 +852,8 @@ export async function getTimesheetCard(id: number) {
     rates: settings.rates,
     /** Engelli / süreğen hastalıklı çocuk izni: bu yıl puantajlara giren gün ve hak */
     childCare,
+    /** Kişi bu ay engelli (raporu geçerli): fazla çalışma girilirse uyarı */
+    disabled,
     wageCard: card ? serializeCard(card) : null,
     adjustments: adjustments
       .filter((item) => (CARD_KINDS as readonly string[]).includes(item.kind) && item.includeInPayroll)
@@ -1430,6 +1449,24 @@ export function disabilityDegrees(
 }
 
 /**
+ * Kişi bu ay engelli sayılır mı (indirim seçeneğinden bağımsız): oran ya da Ücret
+ * Kartı derecesi var ve süreli raporu ay başından önce bitmemiş. 14857 teşviki ve
+ * fazla mesai uyarısı buna bakar.
+ */
+export function isDisabledInMonth(wageDegree: number, info: DisabilityInfo | undefined, year: number, month: number) {
+  const degree = info?.rate != null ? disabilityDegreeOf(info.rate) : Math.min(3, Math.max(0, wageDegree));
+  if (degree === 0) return false;
+  const monthStart = new Date(Date.UTC(year, month - 1, 1));
+  return !(info?.reportUntil && info.reportUntil < monthStart);
+}
+
+/** 14857 (engelli) teşviki yalnız raporu geçerli engelliye; rapor bitince / engelli değilse uygulanmaz */
+export function incentiveFor(code: string | null | undefined, disabled: boolean) {
+  if (!code) return null;
+  return code === "14857" && !disabled ? null : code;
+}
+
+/**
  * Personel Kartı'ndaki sigorta grubundan hesaba giren durum:
  * "Emekli (SGDP)" → sgdp, "Çırak" ve "Stajyer" (3308 sayılı Kanun) → trainee
  */
@@ -1490,7 +1527,7 @@ function engineOptions(card: CardForPay, year: number, month: number) {
         : "standard") as "none" | "standard" | "manufacturing",
     sgdp: card.sgdp === true,
     trainee: card.trainee === true,
-    incentive: card.incentive ?? null,
+    incentive: incentiveFor(card.incentive, isDisabledInMonth(card.disabilityDegree, card.disability, year, month)),
   };
 }
 

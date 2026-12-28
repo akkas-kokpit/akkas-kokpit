@@ -112,6 +112,24 @@ export async function getDisabilityStatus(today = new Date()) {
   }> = [];
   const dependents: Array<{ userId: number; sicilNo: string; name: string; degree: number }> = [];
   // Engelli / süreğen hastalıklı çocuk izni: bu yıl puantajlara giren günler
+  // Bu yılın puantajlarında fazla mesai, gece, hafta sonu ve resmi tatil çalışması
+  const extraSheets = await prisma.payrollTimesheet.groupBy({
+    by: ["userId"],
+    where: { period: { year: today.getUTCFullYear() } },
+    _sum: { overtimeMinutes: true, overtime2Minutes: true, nightWorkMinutes: true, weekendWorkMinutes: true, holidayWorkDays: true },
+  });
+  const extraWorkOf = new Map<number, string>();
+  for (const row of extraSheets) {
+    const s = row._sum;
+    const hours = ((s.overtimeMinutes ?? 0) + (s.overtime2Minutes ?? 0) + (s.weekendWorkMinutes ?? 0)) / 60;
+    const night = (s.nightWorkMinutes ?? 0) / 60;
+    const parts = [
+      hours > 0 ? `${hours.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} saat fazla / hafta sonu mesaisi` : null,
+      night > 0 ? `${night.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} saat gece çalışması` : null,
+      (s.holidayWorkDays ?? 0) > 0 ? `${s.holidayWorkDays} gün resmi tatil çalışması` : null,
+    ].filter(Boolean);
+    if (parts.length) extraWorkOf.set(row.userId, parts.join(", "));
+  }
   const childCareSheets = await prisma.payrollTimesheet.groupBy({
     by: ["userId"],
     where: { period: { year: today.getUTCFullYear() }, childCareLeaveDays: { gt: 0 } },
@@ -141,8 +159,14 @@ export async function getDisabilityStatus(today = new Date()) {
       else if (until && until < soon) warnings.push(`Raporun süresi ${day(until)} tarihinde doluyor.`);
       if (rate == null) warnings.push("Rapordaki oran girilmemiş (Personel Kartı → Engellilik).");
       if (card && !card.applyDisabilityDeduction) warnings.push("Engellilik indirimi kapalı (Personel Kartı).");
-      if (kanunNo !== "14857") {
+      if (expired && kanunNo === "14857") {
+        warnings.push("Rapor bittiği için 14857 teşviki bordroda uygulanmıyor: yeni rapor tarihini girin ya da kanun no'yu değiştirin.");
+      } else if (!expired && kanunNo !== "14857") {
         warnings.push("Kanun no 14857 değil: engelli prim teşviki kullanılmıyor (Ücret Kartı → kanun no).");
+      }
+      const extra = extraWorkOf.get(user.id);
+      if (extra) {
+        warnings.push(`${today.getUTCFullYear()} puantajlarında ${extra}: engelli çalışana sağlığına uygun olmayan fazla çalışma yaptırılmamalı.`);
       }
       people.push({
         userId: user.id,

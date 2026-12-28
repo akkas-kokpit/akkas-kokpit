@@ -89,3 +89,17 @@ test("muafiyet kısmı matrahlara girmez", () => {
   assert.equal(toFixed2(withAid.incomeTaxPayable), toFixed2(plain.incomeTaxPayable));
   assert.equal(toFixed2(withAid.netPay - plain.netPay), "9000.00");
 });
+
+test("14857 teşviki rapor bitince durur", async () => {
+  const { incentiveFor, isDisabledInMonth } = await import("../src/services/payroll/payroll.service.js");
+  const info = (until: string | null, apply = true) => ({ apply, rate: 65, reportUntil: until ? new Date(until) : null, dependentDegree: 0 });
+  assert.equal(isDisabledInMonth(0, info(null), 2026, 5), true);
+  assert.equal(isDisabledInMonth(0, info("2026-05-20"), 2026, 5), true); // ay içinde biten rapor: o ay geçerli
+  assert.equal(isDisabledInMonth(0, info("2026-04-30"), 2026, 5), false);
+  assert.equal(isDisabledInMonth(0, info(null, false), 2026, 5), true); // indirim kapalı olsa da engelli
+  assert.equal(isDisabledInMonth(0, undefined, 2026, 5), false);
+  assert.equal(isDisabledInMonth(2, undefined, 2026, 5), true);
+  assert.equal(incentiveFor("14857", false), null);
+  assert.equal(incentiveFor("14857", true), "14857");
+  assert.equal(incentiveFor("06111", false), "06111");
+});

@@ -470,6 +470,13 @@ export function PuantajKartiScreen() {
 
       {error && <Notice tone="error">{error}</Notice>}
       {notice && <Notice tone="success">{notice}</Notice>}
+      {card.disabled &&
+        (Object.values(form.hours).some((value) => num(value) > 0) || num(form.days.holidayWorkDays) > 0) && (
+          <Notice tone="error">
+            Engelli çalışan: bu ay fazla mesai, gece, hafta sonu ya da resmi tatil çalışması girildi. Engelli çalışana sağlığına uygun
+            olmayan fazla çalışma yaptırılmamalı; çalışmanın kişinin onayıyla ve sağlık durumuna uygun yapıldığını kontrol edin.
+          </Notice>
+        )}
       {t.noAttendanceData && (
         <Notice tone="info">Bu kişinin ÇSYS kaydı yok; iş günleri çalışılmış kabul edildi. İzin ve raporlar yine de işlendi.</Notice>
       )}

@@ -405,6 +405,8 @@ export type TimesheetCard = {
   rates?: { monthDays: number; overtime1: number; overtime2: number; night: number; weekend: number; holiday: number };
   /** Engelli / süreğen hastalıklı çocuk izni: bu yıl puantajlara giren gün ve hak */
   childCare?: { eligible: boolean; used: number; limit: number; remaining: number; warnings: string[] };
+  /** Kişi bu ay engelli (raporu geçerli) */
+  disabled?: boolean;
   wageCard: WageCard | null;
   adjustments: { id: number; kind: AdjustmentKind; title: string; amount: string; note: string | null; recurringId: number | null }[];
   /** Yalnız Ek Ödeme ve Kesinti Fişleri'nden düzenlenen kalemler (net ek kazanç, brüt kesinti, bordroya aktarılmayan) */
