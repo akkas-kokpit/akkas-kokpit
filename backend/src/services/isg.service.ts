@@ -1673,25 +1673,6 @@ export class IsgService {
     };
   }
 
-  /** Uzmanın planı olan aylar, yeniden eskiye: "Başka aydan kopyala" listesi */
-  async plannedMonths(actor: IsgActor, expertIdInput?: number) {
-    const expertId = await this.resolveExpert(actor, expertIdInput);
-    const days = await prisma.isgCalendarEntry.groupBy({
-      by: ["date"],
-      where: this.copyableWhere(expertId),
-      _count: { _all: true },
-    });
-    const months = new Map<string, number>();
-    for (const day of days) {
-      const month = fromDateOnly(day.date).slice(0, 7);
-      months.set(month, (months.get(month) ?? 0) + day._count._all);
-    }
-    return [...months]
-      .map(([month, count]) => ({ month, count }))
-      .sort((a, b) => b.month.localeCompare(a.month))
-      .slice(0, 24);
-  }
-
   /**
    * Bir ayın planını başka bir aya kopyalar; kaynak ay değişmez. Her kayıt aynı
    * haftanın aynı gününe gelir: 2. salı → hedef ayın 2. salısı. 5. hafta olmayan

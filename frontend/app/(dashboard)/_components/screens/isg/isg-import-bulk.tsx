@@ -68,6 +68,15 @@ function guessExpert(text: string, experts: IsgExpert[]): number | null {
   return scored[0].id;
 }
 
+/** Uzmanın adı tutuyor ama soyadı dosyada hiç geçmiyor: aynı adlı başka biri olabilir */
+function surnameMissing(row: Row, experts: IsgExpert[]): boolean {
+  const name = experts.find((expert) => expert.id === row.expertId)?.name;
+  if (!name || !row.preview) return false;
+  const words = new Set(wordsOf(`${row.file.name} ${row.preview.title}`));
+  const surname = wordsOf(name).at(-1);
+  return !!surname && !words.has(surname);
+}
+
 export function IsgImportBulk({
   files,
   month,
@@ -341,6 +350,12 @@ export function IsgImportBulk({
                           </option>
                         ))}
                       </select>
+                    )}
+                    {row.state === "ready" && surnameMissing(row, experts) && (
+                      <Note>
+                        Uzmanın soyadı dosyada yazmıyor, doğru kişi mi? Excel
+                        başlığı: “{row.preview?.title}”
+                      </Note>
                     )}
                     {row.state === "ready" && twin(row) && (
                       <Note>

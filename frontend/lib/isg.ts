@@ -457,15 +457,6 @@ export async function saveIsgDayNote(input: {
   return result.note;
 }
 
-/** Uzmanın planı olan aylar, yeniden eskiye */
-export async function fetchIsgPlannedMonths(expertId?: number | null) {
-  const query = expertId ? `?expertId=${expertId}` : "";
-  const result = await apiFetch<{ months: { month: string; count: number }[] }>(
-    `/isg/calendar/months${query}`,
-  );
-  return result.months;
-}
-
 /** from ayının planı month ayına kopyalanır */
 export function copyIsgMonth(input: {
   expertId?: number | null;

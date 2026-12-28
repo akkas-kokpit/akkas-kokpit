@@ -88,7 +88,6 @@ isgRouter.post(
   validate(copyIsgMonthSchema),
   isgController.copyMonth,
 );
-isgRouter.get("/calendar/months", calendar, isgController.plannedMonths);
 // Uzmanın Excel programını takvime aktar: seçimler gelmezse yalnız önizleme döner
 isgRouter.post(
   "/calendar/import",

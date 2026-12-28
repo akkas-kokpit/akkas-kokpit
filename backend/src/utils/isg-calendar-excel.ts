@@ -716,7 +716,10 @@ function readSheet(sheet: ExcelJS.Worksheet, dates: DateCell[], theme: (string |
     for (const head of listStart ? rowTexts(listStart - 1) : []) {
       if (normalizeSearch(head.text) !== "firmalar" || head.col > saturday || week.some((day) => day.col === head.col)) continue;
       const names: string[] = [];
-      for (let row = listStart; row < end; row += 1) if (text(row, head.col)) names.push(text(row, head.col));
+      for (let row = listStart; row < end; row += 1) {
+        const name = text(row, head.col);
+        if (name && normalizeSearch(name) !== "firmalar") names.push(name);
+      }
       if (!names.length) continue;
       const at = sheet.getCell(listStart - 1, head.col).address;
       warnings.push(`${at} sütununda tarih yazmıyor, ${names.length} firma atlandı: ${names.join(", ")}.`);
