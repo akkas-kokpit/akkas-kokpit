@@ -70,6 +70,15 @@ export const wageCardSchema = z.object({
       openingMonth: z.coerce.number().int().min(1).max(12).nullish().transform((v) => v ?? null),
       note: optionalNote,
       isActive: z.boolean().default(true),
+      /** SGK kanun no; null = boş (hazine indiriminden), gönderilmezse değişmez */
+      kanunNo: z
+        .string()
+        .trim()
+        .nullish()
+        .transform((v) => (v === undefined ? undefined : v || null))
+        .refine((v) => v == null || isKanun(v), "Geçersiz kanun no."),
+      /** Sigorta grubu (Personel Kartı ile aynı); gönderilmezse değişmez */
+      insuranceGroup: z.enum(["SIGORTALI", "EMEKLI", "CIRAK", "STAJYER", "YABANCI", "KISMI"]).optional(),
     })
     .refine((body) => body.paymentMethod === "GROSS" || (body.monthlyNet && Number(body.monthlyNet) > 0), {
       message: "Net'ten brüte için aylık net ücreti yazın.",
