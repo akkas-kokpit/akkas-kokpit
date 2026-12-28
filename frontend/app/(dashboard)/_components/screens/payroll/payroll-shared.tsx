@@ -4,7 +4,6 @@ import { useCallback, useSyncExternalStore, type CSSProperties, type ReactNode }
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Accessibility,
   ArrowLeft,
   BookOpen,
   CalendarCheck,
@@ -126,7 +125,6 @@ const TABS: PayrollTab[] = [
   { href: "/bordrolama/e-bildirge", label: "E-Bildirge Hazırlama", icon: FileUp },
   { href: "/bordrolama/rapor-sorgulama", label: "Personel Rapor Sorgulama", icon: Stethoscope },
   { href: "/bordrolama/ucret-kartlari", label: "Ücret Kartları", icon: IdCard },
-  { href: "/bordrolama/engelli", label: "Engelli Çalıştırma", icon: Accessibility },
   { href: "/bordrolama/parametreler", label: "Personel Parametreleri", icon: SlidersHorizontal },
 ];
 

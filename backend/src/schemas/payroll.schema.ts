@@ -571,6 +571,9 @@ const parameterBody = z.object({
     disability2: dec("2. derece sakatlık indirimi"),
     disability3: dec("3. derece sakatlık indirimi"),
     educationAllowanceCeiling: dec("Eğitim tazminatı tavanı"),
+    disabledQuotaPercent: dec("Engelli kontenjan oranı").default("3"),
+    disabledQuotaThreshold: z.string().trim().regex(/^\d{1,6}$/, "Engelli kontenjan işçi sayısı tam sayı olmalı.").default("50"),
+    disabledPenalty: dec("Engelli eksik idari para cezası").default("37748"),
   }),
   social: z.object({
     mealSgkDaily: dec("Yemek parası SSK muafiyeti"),

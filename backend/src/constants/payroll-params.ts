@@ -168,7 +168,14 @@ export type AllowanceValues = {
   disability2: string;
   disability3: string;
   educationAllowanceCeiling: string;
+  /** Engelli çalıştırma (İş K. md. 30): kontenjan %, işçi eşiği, eksik kişi başı aylık ceza */
+  disabledQuotaPercent: string;
+  disabledQuotaThreshold: string;
+  disabledPenalty: string;
 };
+
+/** Eski tanımlarda olmayan engelli çalıştırma alanları için 2026 değerleri */
+export const DISABLED_QUOTA_DEFAULTS = { disabledQuotaPercent: "3", disabledQuotaThreshold: "50", disabledPenalty: "37748" } as const;
 
 /** 5 Sosyal Yardım Parametreleri */
 export type SocialValues = {

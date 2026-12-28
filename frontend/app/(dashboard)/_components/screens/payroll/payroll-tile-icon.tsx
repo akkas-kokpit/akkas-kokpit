@@ -18,8 +18,7 @@ export type PayrollTileKind =
   | "rapor"
   | "muhasebe"
   | "parametre"
-  | "ucret"
-  | "engelli";
+  | "ucret";
 
 /** 24×24 çizgi simgeler */
 const GLYPHS: Record<PayrollTileKind, string[]> = {
@@ -36,8 +35,6 @@ const GLYPHS: Record<PayrollTileKind, string[]> = {
   parametre: ["M4 7h16M4 12h16M4 17h16", "M8 5v4M15 10v4M10 15v4"],
   ucret: ["M3 6h18v13H3z", "M7 11.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M6 16c.6-1.6 5.4-1.6 6 0", "M14.5 10.5H18M14.5 14H18"],
   muhasebe: ["M4 4h16v16H4z", "M12 4v16", "M6.5 8h3.5M6.5 11h3.5M14 8h3.5M14 11h3.5", "M6.5 16h11"],
-  // Erişilebilirlik: baş, kol, tekerlek
-  engelli: ["M10 5.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0", "M11.5 8v6h5l2 4", "M8 11h7", "M10.5 13.5a4.5 4.5 0 1 0 5.6 5.4"],
 };
 
 const RADIUS = 24;

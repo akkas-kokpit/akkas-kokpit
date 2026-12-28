@@ -49,6 +49,9 @@ test("kontenjan: 50 işçiden itibaren %3, yarım ve üzeri tama", () => {
   assert.equal(requiredDisabled(83), 2);
   assert.equal(requiredDisabled(84), 3);
   assert.equal(requiredDisabled(140), 4);
+  // Parametreden: %4, 30 işçi eşiği
+  assert.equal(requiredDisabled(29, { percent: 4, threshold: 30 }), 0);
+  assert.equal(requiredDisabled(40, { percent: 4, threshold: 30 }), 2);
 });
 
 test("sicil numarasından il", () => {

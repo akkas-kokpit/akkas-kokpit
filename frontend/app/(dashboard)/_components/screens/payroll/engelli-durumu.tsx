@@ -5,17 +5,17 @@ import Link from "next/link";
 
 import { fetchDisabilityStatus, formatAmount, type DisabilityStatus } from "@/lib/payroll";
 
-import { errorText, Notice, PayrollHeader } from "./payroll-shared";
+import { errorText, Notice } from "./payroll-shared";
 
 const DEGREE = ["—", "1. derece (%80+)", "2. derece (%60–79)", "3. derece (%40–59)"];
 const trDay = (iso: string | null) => (iso ? iso.split("-").reverse().join(".") : "—");
 
 /**
- * Engelli çalıştırma durumu: il ve firma bazında kontenjan (İş K. md. 30),
- * engelli çalışanların rapor, indirim ve teşvik bilgileri, bakmakla yükümlü
- * olunan engelli yakını için indirim alanlar.
+ * Personel Parametreleri (GENEL tanım) → AGİ, Sakatlık sekmesinin altında: bugünkü
+ * engelli çalıştırma durumu. Oran, eşik ve ceza kayıtlı parametreden okunur;
+ * parametre değiştirilip kaydedilince tablo yenilenir.
  */
-export function EngelliScreen() {
+export function EngelliDurumu() {
   const [data, setData] = useState<DisabilityStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,11 +29,8 @@ export function EngelliScreen() {
   const warned = data?.people.filter((p) => p.warnings.length > 0).length ?? 0;
 
   return (
-    <div className="flex min-h-full flex-1 flex-col gap-3">
-      <PayrollHeader
-        title="Engelli Çalıştırma"
-        description="İl ve firma bazında engelli kontenjanı, engelli çalışanların rapor, vergi indirimi ve SGK teşviki durumu."
-      />
+    <div className="flex flex-col gap-3">
+      <h3 className="text-[13px] font-medium">Engelli çalıştırma durumu (bugün, kayıtlı parametreye göre)</h3>
 
       {error && <Notice tone="error">{error}</Notice>}
       {data && missingTotal > 0 && (
@@ -46,11 +43,12 @@ export function EngelliScreen() {
       )}
       {data && warned > 0 && <Notice tone="info">{warned} engelli çalışanda kontrol edilmesi gereken bilgi var (aşağıda).</Notice>}
 
-      <section className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4">
-        <h2 className="text-sm font-semibold">Kontenjan (İş Kanunu md. 30)</h2>
+      <section className="flex flex-col gap-2 rounded-md border border-border p-3">
+        <h4 className="text-[13px] font-medium">Kontenjan (İş Kanunu md. 30)</h4>
         <p className="text-xs text-muted-foreground">
           Aynı ilde {data?.threshold ?? 50} ve daha fazla işçi çalıştıran özel sektör işvereni, işçilerinin %
-          {((data?.rate ?? 0.03) * 100).toFixed(0)}&apos;ü kadar engelli çalıştırır. Yarımdan az kesir atılır, yarım ve fazlası tama
+          {String(Math.round((data?.rate ?? 0.03) * 10000) / 100).replace(".", ",")} kadar engelli çalıştırır (oran, eşik ve ceza yukarıdaki
+          alanlardan; firmaya özel tanım varsa o firmada onunki geçerli). Yarımdan az kesir atılır, yarım ve fazlası tama
           yuvarlanır. İl, kişinin SGK işyeri sicil numarasından bulunur; süreli raporu bitmiş olanlar sayılmaz.
         </p>
         <div className="overflow-auto rounded-xl border border-border">
@@ -79,7 +77,7 @@ export function EngelliScreen() {
                   <td className="px-3 py-1.5">{q.company ?? "Firması girilmemiş"}</td>
                   <td className="px-3 py-1.5">{q.province ?? (q.provinceCode ? `İl ${q.provinceCode}` : "SGK işyeri yok")}</td>
                   <td className="px-3 py-1.5 text-right">{q.workers}</td>
-                  <td className="px-3 py-1.5 text-right">{q.required || "—"}</td>
+                  <td className="px-3 py-1.5 text-right" title={`%${q.percent}, ${q.threshold}+ işçi`}>{q.workers < q.threshold ? `— (${q.threshold} altı)` : q.required}</td>
                   <td className="px-3 py-1.5 text-right">{q.disabled}</td>
                   <td className={`px-3 py-1.5 text-right ${q.missing > 0 ? "font-semibold text-red-600 dark:text-red-400" : ""}`}>
                     {q.missing || "—"}
@@ -92,8 +90,8 @@ export function EngelliScreen() {
         </div>
       </section>
 
-      <section className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4">
-        <h2 className="text-sm font-semibold">Engelli çalışanlar</h2>
+      <section className="flex flex-col gap-2 rounded-md border border-border p-3">
+        <h4 className="text-[13px] font-medium">Engelli çalışanlar</h4>
         <p className="text-xs text-muted-foreground">
           Oran, rapor tarihleri ve yakın bilgisi <b>Personel Kartı</b>&apos;ndan; kanun no <b>Ücret Kartları</b>&apos;ndan girilir. Engellilik
           indirimi gelir vergisi matrahından düşer (2026: 1. derece 12.000, 2. derece 7.000, 3. derece 3.000 TL/ay; Personel
@@ -159,8 +157,8 @@ export function EngelliScreen() {
       </section>
 
       {data && data.dependents.length > 0 && (
-        <section className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4">
-          <h2 className="text-sm font-semibold">Engelli yakını için indirim alanlar</h2>
+        <section className="flex flex-col gap-2 rounded-md border border-border p-3">
+          <h4 className="text-[13px] font-medium">Engelli yakını için indirim alanlar</h4>
           <p className="text-xs text-muted-foreground">
             Bakmakla yükümlü olduğu engelli yakını bulunan çalışanın ücretinden de o yakının derecesine göre engellilik indirimi
             düşülür. Belge (sağlık kurulu raporu ve bakmakla yükümlülük) çalışanın dosyasında bulunmalı.
@@ -177,8 +175,8 @@ export function EngelliScreen() {
         </section>
       )}
 
-      <section className="flex flex-col gap-1 rounded-2xl border border-border bg-card p-4 text-xs text-muted-foreground">
-        <h2 className="text-sm font-semibold text-foreground">Çalışma koşulları</h2>
+      <section className="flex flex-col gap-1 rounded-md border border-border p-3 text-xs text-muted-foreground">
+        <h4 className="text-[13px] font-medium text-foreground">Çalışma koşulları</h4>
         <p>
           Engelli çalışanlar için İş Kanunu&apos;nda ayrı bir çalışma süresi yoktur; günlük ve haftalık süreler diğer çalışanlarla aynıdır.
           İşe alım, ücret, çalışma süreleri ve koşullarında engelliliğe dayalı ayrımcılık yapılamaz; işe ve işyerine uygun düzenleme

@@ -1,4 +1,5 @@
 import { prisma } from "../../config/env.js";
+import { DISABLED_QUOTA_DEFAULTS, findParameterSet } from "../../constants/payroll-params.js";
 import { resolveSgkWorkplaces } from "./payroll-sgk-workplace.service.js";
 import { disabilityDegreeOf, sicilNo } from "./payroll.service.js";
 
@@ -20,15 +21,18 @@ import { disabilityDegreeOf, sicilNo } from "./payroll.service.js";
  *   gibi ayrıntılar hesaba katılmaz
  */
 
-/** Özel sektör kontenjan oranı ve 2026 aylık idari para cezası (kişi başı) */
-export const QUOTA_RATE = 0.03;
-export const QUOTA_THRESHOLD = 50;
-const PENALTY_BY_YEAR: Record<number, string> = { 2026: "37748.00" };
+/** Kontenjan oranı, işçi eşiği ve ceza Personel Parametreleri'nden (AGİ, Sakatlık sekmesi) gelir */
+export type QuotaRule = { percent: number; threshold: number; penalty: string | null };
+
+export function quotaRule(year: number, companyId: number | null): QuotaRule {
+  const a = { ...DISABLED_QUOTA_DEFAULTS, ...(findParameterSet(year, { companyId })?.allowances ?? {}) };
+  return { percent: Number(a.disabledQuotaPercent), threshold: Number(a.disabledQuotaThreshold), penalty: Number(a.disabledPenalty) > 0 ? Number(a.disabledPenalty).toFixed(2) : null };
+}
 
 /** Yarımdan az kesir atılır, yarım ve fazlası tama yuvarlanır */
-export function requiredDisabled(workers: number) {
-  if (workers < QUOTA_THRESHOLD) return 0;
-  return Math.floor(workers * QUOTA_RATE + 0.5);
+export function requiredDisabled(workers: number, rule: Pick<QuotaRule, "percent" | "threshold"> = { percent: 3, threshold: 50 }) {
+  if (workers < rule.threshold || rule.percent <= 0) return 0;
+  return Math.floor((workers * rule.percent) / 100 + 0.5);
 }
 
 /** Sicil numarasından il kodu (3 hane, ör. "034") */
@@ -89,7 +93,7 @@ export async function getDisabilityStatus(today = new Date()) {
   const soon = new Date(today.getTime() + 60 * 86_400_000);
   const groups = new Map<
     string,
-    { company: string | null; provinceCode: string | null; workers: number; disabled: number }
+    { companyId: number | null; company: string | null; provinceCode: string | null; workers: number; disabled: number }
   >();
   const people: Array<{
     userId: number;
@@ -112,7 +116,7 @@ export async function getDisabilityStatus(today = new Date()) {
     const workplaceId = workplaceOf.get(user.id) ?? null;
     const provinceCode = provinceCodeOf(workplaceId ? sicilOf.get(workplaceId) : null);
     const key = `${company?.id ?? "none"}|${provinceCode ?? "?"}`;
-    const group = groups.get(key) ?? { company: company?.name ?? null, provinceCode, workers: 0, disabled: 0 };
+    const group = groups.get(key) ?? { companyId: company?.id ?? null, company: company?.name ?? null, provinceCode, workers: 0, disabled: 0 };
     group.workers += 1;
 
     const card = user.payrollPersonnelCard;
@@ -157,16 +161,21 @@ export async function getDisabilityStatus(today = new Date()) {
     groups.set(key, group);
   }
 
-  const penalty = PENALTY_BY_YEAR[today.getUTCFullYear()] ?? null;
+  const year = today.getUTCFullYear();
+  const general = quotaRule(year, null);
   const quota = [...groups.values()]
     .map((g) => {
-      const required = requiredDisabled(g.workers);
+      const rule = quotaRule(year, g.companyId);
+      const penalty = rule.penalty;
+      const required = requiredDisabled(g.workers, rule);
       const missing = Math.max(0, required - g.disabled);
       return {
         company: g.company,
         provinceCode: g.provinceCode,
         province: provinceName(g.provinceCode),
         workers: g.workers,
+        threshold: rule.threshold,
+        percent: rule.percent,
         disabled: g.disabled,
         required,
         missing,
@@ -178,9 +187,9 @@ export async function getDisabilityStatus(today = new Date()) {
 
   return {
     asOf: day(today),
-    rate: QUOTA_RATE,
-    threshold: QUOTA_THRESHOLD,
-    penaltyPerPerson: penalty,
+    rate: general.percent / 100,
+    threshold: general.threshold,
+    penaltyPerPerson: general.penalty,
     quota,
     people: people.sort((a, b) => a.name.localeCompare(b.name, "tr")),
     dependents: dependents.sort((a, b) => a.name.localeCompare(b.name, "tr")),

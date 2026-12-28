@@ -1170,6 +1170,9 @@ export type AllowanceValues = {
   disability2: string;
   disability3: string;
   educationAllowanceCeiling: string;
+  disabledQuotaPercent: string;
+  disabledQuotaThreshold: string;
+  disabledPenalty: string;
 };
 export type SocialValues = {
   mealSgkDaily: string;
@@ -1729,6 +1732,8 @@ export type DisabilityStatus = {
     provinceCode: string | null;
     province: string | null;
     workers: number;
+    threshold: number;
+    percent: number;
     disabled: number;
     required: number;
     missing: number;

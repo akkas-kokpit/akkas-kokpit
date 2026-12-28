@@ -20,8 +20,7 @@ import {
   type ParameterScope,
   type ParameterSet,
   type ParameterValues,
-  type SocialValues,
-} from "../../constants/payroll-params.js";
+  type SocialValues, DISABLED_QUOTA_DEFAULTS } from "../../constants/payroll-params.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { auditJoin, writeAudit } from "../../utils/audit.js";
 import { AppError } from "../../errors/app-error.js";
@@ -57,7 +56,7 @@ function toSet(row: Pick<Row, "id" | "year" | "companyId" | "workplaceId" | "dep
     incomeTax: row.incomeTax as unknown as IncomeTaxRow[],
     insurance: row.insurance as unknown as InsuranceRow[],
     notice: row.notice as unknown as NoticePeriod[],
-    allowances: row.allowances as unknown as AllowanceValues,
+    allowances: { ...DISABLED_QUOTA_DEFAULTS, ...(row.allowances as object) } as AllowanceValues,
     social: row.social as unknown as SocialValues,
     updatedAt: row.updatedAt,
   };

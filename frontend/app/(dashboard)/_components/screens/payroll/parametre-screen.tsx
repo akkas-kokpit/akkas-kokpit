@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
+import { EngelliDurumu } from "./engelli-durumu";
 
 /* ------------------------------------------------------------------------ */
 /* Sayı alanı: ekranda Türkçe (33.030,00 / 0,00759), kayıtta "33030.00"      */
@@ -179,6 +180,14 @@ const ALLOWANCES: { title: string; fields: [keyof AllowanceValues, string, boole
     ],
   },
   { title: "Eğitim Tazminatı", fields: [["educationAllowanceCeiling", "Tavan"]] },
+  {
+    title: "Engelli Çalıştırma (İş K. md. 30)",
+    fields: [
+      ["disabledQuotaPercent", "Kontenjan Oranı %", true],
+      ["disabledQuotaThreshold", "Zorunlu Olduğu İşçi Sayısı (aynı il)", true],
+      ["disabledPenalty", "Eksik Kişi Başı Aylık İdari Para Cezası", true],
+    ],
+  },
 ];
 
 const SOCIAL: [keyof SocialValues, string, string?][][] = [
@@ -200,7 +209,9 @@ const SOCIAL: [keyof SocialValues, string, string?][][] = [
   ],
 ];
 
-const TABS = ["Gelir Vergisi Dilimleri", "Sigorta Matrah ve Oranları", "İhbar Tazminat Süreleri", "AGİ, Sakatlık İnd, Eğitim Tazm.", "Sosyal Yardım Parametreleri"];
+const TABS = ["Gelir Vergisi Dilimleri", "Sigorta Matrah ve Oranları", "İhbar Tazminat Süreleri", "AGİ, Sakatlık İnd, Engelli, Eğitim Tazm.", "Sosyal Yardım Parametreleri"];
+
+const DISABLED_DEFAULTS = { disabledQuotaPercent: "3", disabledQuotaThreshold: "50", disabledPenalty: "37748" };
 
 function fromSet(set: ParameterSet, copy: boolean, year?: number): Form {
   return {
@@ -229,7 +240,7 @@ function fromSet(set: ParameterSet, copy: boolean, year?: number): Form {
         },
     ),
     notice: set.notice,
-    allowances: set.allowances,
+    allowances: { ...DISABLED_DEFAULTS, ...set.allowances },
     social: set.social,
   };
 }
@@ -450,7 +461,8 @@ export function ParametreScreen() {
     }
     if (index === 3) {
       return (
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="flex flex-col gap-3">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           {ALLOWANCES.map((box) => (
             <fieldset key={box.title} className="flex flex-col gap-1.5 rounded-md border border-border p-3">
               <legend className="px-1 text-[13px]">{box.title}</legend>
@@ -460,11 +472,13 @@ export function ParametreScreen() {
                     {text}
                     {used && <Used />}
                   </span>
-                  <NumField label={text} value={form.allowances[key]} disabled={readOnly} onChange={(v) => set({ allowances: { ...form.allowances, [key]: v ?? "0" } })} />
+                  <NumField label={text} money={key === "disabledPenalty"} value={form.allowances[key] ?? ""} disabled={readOnly} onChange={(v) => set({ allowances: { ...form.allowances, [key]: v ?? "0" } })} />
                 </div>
               ))}
             </fieldset>
           ))}
+        </div>
+        {form.companyId === null && !form.workplaceId && !form.department && <EngelliDurumu />}
         </div>
       );
     }

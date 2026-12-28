@@ -185,7 +185,6 @@ export function PayrollHubScreen() {
       status: c ? `${c.wageCards} ücret kartı` : undefined,
     },
     { title: "Personel Parametreleri", kind: "parametre", href: "/bordrolama/parametreler", status: "Yasal rakam ve oranlar" },
-    { title: "Engelli Çalıştırma", kind: "engelli", href: "/bordrolama/engelli", status: "Kontenjan, rapor ve teşvik" },
   ];
 
   return (
