@@ -12,7 +12,7 @@ export const LEAVE_CODES: Record<
   { code: string | null; label: string; halfDay: boolean; legacy?: boolean }
 > = {
   ANNUAL: { code: "00", label: "Senelik İzin", halfDay: true },
-  SICK: { code: "01", label: "İstirahat", halfDay: false },
+  SICK: { code: "01", label: "Rapor-İstirahat", halfDay: false },
   UNPAID: { code: "02", label: "Ücretsiz İzin", halfDay: true },
   PART_TIME: { code: "06", label: "Kısmi istihdam", halfDay: false },
   MULTIPLE: { code: "12", label: "Birden fazla", halfDay: false },

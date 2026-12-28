@@ -29,7 +29,7 @@ export const LEAVE_TYPES: {
   legacy?: boolean;
 }[] = [
   { value: "ANNUAL", code: "00", label: "00 – Senelik İzin", halfDay: true },
-  { value: "SICK", code: "01", label: "01 – İstirahat" },
+  { value: "SICK", code: "01", label: "01 – Rapor-İstirahat" },
   { value: "UNPAID", code: "02", label: "02 – Ücretsiz İzin", halfDay: true },
   { value: "PART_TIME", code: "06", label: "06 – Kısmi istihdam" },
   { value: "MULTIPLE", code: "12", label: "12 – Birden fazla" },

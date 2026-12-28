@@ -367,12 +367,12 @@ export function RaporSorgulamaScreen() {
         <Button
           variant="secondary"
           disabled={!single || !!single.leaveId || busy}
-          title="Raporu onaylı İstirahat izni olarak açar"
+          title="Raporu onaylı Rapor-İstirahat izni olarak açar"
           onClick={() =>
             single &&
             void run(async () => {
               const result = await createLeaveFromReport(single.id);
-              return `${personName(single.person)} için ${trDate(single.startDate)} – ${trDate(single.endDate)} İstirahat izni oluşturuldu. ${refreshText(result.timesheets)}`;
+              return `${personName(single.person)} için ${trDate(single.startDate)} – ${trDate(single.endDate)} Rapor-İstirahat izni oluşturuldu. ${refreshText(result.timesheets)}`;
             })
           }
         >
