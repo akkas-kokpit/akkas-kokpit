@@ -1684,6 +1684,8 @@ export type ViziteWorkplace = {
   connected: boolean;
   minutesLeft: number | null;
   kullaniciAdi: string | null;
+  /** Otomatik çekim (şifre hiçbir zaman gelmez) */
+  auto: { enabled: boolean; since: string | null; kullaniciAdi: string | null; lastAt: string | null; lastResult: string | null; lastError: string | null };
 };
 export type ViziteFetchResult = { found: number; created: number; updated: number; missing: string[]; skipped: string[]; limitReached: boolean };
 export const fetchViziteStatus = () => apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite");
@@ -1691,6 +1693,12 @@ export const connectVizite = (body: { workplaceId: number; kullaniciAdi: string;
   apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/baglan", post(body));
 export const disconnectVizite = (workplaceId: number) =>
   apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/baglantiyi-kes", post({ workplaceId }));
+export const enableViziteAuto = (body: { workplaceId: number; kullaniciAdi: string; isyeriKodu: string; sifre: string }) =>
+  apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/otomatik", post(body));
+export const disableViziteAuto = (workplaceId: number) =>
+  apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/otomatik-kapat", post({ workplaceId }));
+export const runViziteAutoNow = (workplaceId: number) =>
+  apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/otomatik-simdi", post({ workplaceId }));
 export const fetchFromVizite = (body: { workplaceId: number; mode: "DATE" | "TC"; date?: string; tcNo?: string }) =>
   apiFetch<ViziteFetchResult>("/payroll/vizite/raporlar", post(body));
 export const fetchViziteContact = (workplaceId: number) =>

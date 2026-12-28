@@ -729,7 +729,7 @@ export const workplaceSchema = z.object({
   }),
 });
 
-// SGK Vizite bağlantısı (Rapor Sorgulama). Şifre yalnız bağlanırken gelir, saklanmaz.
+// SGK Vizite bağlantısı (Rapor Sorgulama). Elle bağlanmada şifre saklanmaz; otomatik çekimde şifreli saklanır.
 export const viziteConnectSchema = z.object({
   body: z.object({
     workplaceId: id,
