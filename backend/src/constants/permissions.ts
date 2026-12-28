@@ -37,7 +37,6 @@ export const PERMISSIONS = [
   "sales-visits:view-all",
   "isg:view-all",
   "isg-firms:manage",
-  "isg-firms:assign",
   "isg-calendar:manage",
   "kvk:manage",
   "checkup:manage",
@@ -62,6 +61,7 @@ export const PERMISSIONS = [
   "permissions:manage",
   "pdks:locations",
   "disclosure:view",
+  "isg-firms:assign",
   "isg-tracking:manage",
   "legal:view-all",
   "legal:manage",
@@ -104,7 +104,8 @@ export const PERMISSIONS = [
   "offers:view-all",
   "offers:manage-areas",
   "offers:deactivate",
-  "companies:suggest"
+  "companies:suggest",
+  "payroll:report-alerts"
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

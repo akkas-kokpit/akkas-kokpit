@@ -168,7 +168,7 @@ export async function listReports(query: ReportQuery) {
 }
 
 /** Ekrandaki süzgeçten bağımsız: son günü yaklaşan ve geçen onaylanmamış raporlar */
-async function reminders(today: string) {
+export async function reminders(today: string) {
   const pending = await prisma.payrollSickReport.findMany({
     where: { status: "PENDING" },
     select: { caseType: true, startDate: true, endDate: true, user: { select: { firstName: true, lastName: true } } },
