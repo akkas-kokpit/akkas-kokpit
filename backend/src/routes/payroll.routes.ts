@@ -92,6 +92,9 @@ import {
   saveViziteContact,
   viziteContact,
   viziteStatus,
+  enableViziteAuto,
+  disableViziteAuto,
+  runViziteAutoNow,
   type ViziteConnectInput,
   type ViziteFetchInput,
 } from "../services/payroll/payroll-vizite.service.js";
@@ -617,6 +620,16 @@ payrollRouter.post("/vizite/baglantiyi-kes", manage, validate(viziteWorkplaceSch
 ));
 payrollRouter.post("/vizite/raporlar", manage, validate(viziteFetchSchema), handle((req) =>
   fetchFromVizite(req.body as ViziteFetchInput, req.user!.id),
+));
+// Otomatik çekim: şifre şifreli saklanır, sunucu her sabah raporları kendisi çeker
+payrollRouter.post("/vizite/otomatik", manage, validate(viziteConnectSchema), handle((req) =>
+  enableViziteAuto(req.body as ViziteConnectInput, req.user!.id),
+));
+payrollRouter.post("/vizite/otomatik-kapat", manage, validate(viziteWorkplaceSchema), handle((req) =>
+  disableViziteAuto((req.body as { workplaceId: number }).workplaceId, req.user!.id),
+));
+payrollRouter.post("/vizite/otomatik-simdi", manage, validate(viziteWorkplaceSchema), handle((req) =>
+  runViziteAutoNow((req.body as { workplaceId: number }).workplaceId, req.user!.id),
 ));
 payrollRouter.get("/vizite/iletisim", manage, validate(viziteWorkplaceQuerySchema), handle((req) =>
   viziteContact(Number((req.query as Record<string, string>).workplaceId), req.user!.id),

@@ -5413,8 +5413,20 @@ model PayrollSgkWorkplace {
   /// SGK belgesine yazılan adres (en fazla 50 karakter)
   adres       String
   vergiNo     String?
-  /// SGK Vizite işyeri kodu (4 hane). Şifre saklanmaz: bağlanırken sorulur.
+  /// SGK Vizite işyeri kodu (4 hane)
   viziteIsyeriKodu String?
+  /// Otomatik rapor çekimi: Vizite kullanıcı kodu ve şifreli web servis şifresi (utils/crypto).
+  /// Şifre ekrana hiç geri verilmez; boşsa otomatik çekim yapılmaz, bağlanırken sorulur.
+  viziteKullaniciAdi String?
+  viziteSifreEnc     String?
+  viziteOtomatik     Boolean   @default(false)
+  /// Otomatik çekimi açan kullanıcı; çekilen raporlar onun adına kaydedilir
+  viziteOtomatikAcanId Int?
+  /// Otomatik çekimin açıldığı an: ilk çekim ertesi sabah yapılır (açıldığı gün çekilmez)
+  viziteOtomatikAcilis DateTime?
+  viziteSonCekim     DateTime?
+  viziteSonSonuc     String?
+  viziteSonHata      String?
   isActive    Boolean  @default(true)
   updatedById Int?
   createdAt   DateTime @default(now())
