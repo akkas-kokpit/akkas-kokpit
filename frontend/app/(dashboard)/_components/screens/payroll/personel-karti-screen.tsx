@@ -85,6 +85,9 @@ const EXIT_REASONS: [string, string][] = [
 
 const DISABILITY = ["Sağlam", "1. derece (%80+)", "2. derece (%60–79)", "3. derece (%40–59)"];
 
+/** Çalışma gücü kaybı oranından engellilik derecesi (GVK md. 31) */
+const degreeOfRate = (rate: number) => (rate >= 80 ? 1 : rate >= 60 ? 2 : rate >= 40 ? 3 : 0);
+
 const GENDER = { FEMALE: "Kadın", MALE: "Erkek" } as const;
 const MARITAL = { SINGLE: "Bekar", MARRIED: "Evli" } as const;
 const BLOOD: Record<string, string> = {
@@ -494,10 +497,26 @@ export function PersonelKartiScreen() {
                 <div className="flex flex-col gap-2">
                   <Row label="Askerlik Durumu"><Select value={form.militaryStatus} onChange={set("militaryStatus")} empty="" options={MILITARY.map((v) => [v, v])} /></Row>
                   <Row label="Öğrenim Durumu"><Select value={form.educationLevel} onChange={set("educationLevel")} empty="" options={EDUCATION.map((v) => [v, v])} /></Row>
+                  <Row label="Engellilik Oranı (%)">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={form.disabilityRate ?? ""}
+                      placeholder="Sağlık kurulu raporundaki oran"
+                      onChange={(e) => {
+                        const value = e.target.value === "" ? null : Math.max(0, Math.min(100, Math.round(Number(e.target.value))));
+                        set("disabilityRate")(value);
+                        // Derece orandan: ≥80 1., 60–79 2., 40–59 3.
+                        if (value != null && (data.wageCard || wageDirty)) setW({ disability: degreeOfRate(value) });
+                      }}
+                      className="h-8 min-w-0 flex-1"
+                    />
+                  </Row>
                   <Row label="Sakatlık Derecesi">
                     {data.wageCard || wageDirty ? (
                       <Select
-                        value={String(wage.disability)}
+                        value={String(form.disabilityRate != null ? degreeOfRate(form.disabilityRate) : wage.disability)}
                         onChange={(v) => setW({ disability: Number(v ?? 0) })}
                         options={DISABILITY.map((label, index) => [String(index), label])}
                       />
@@ -505,6 +524,32 @@ export function PersonelKartiScreen() {
                       <ReadOnly value="Sağlam" hint="Önce B sekmesinden ücret girin" />
                     )}
                   </Row>
+                  {(form.disabilityRate ?? 0) > 0 || wage.disability > 0 ? (
+                    <>
+                      <Row label="Rapor Tarihi"><DateBox value={form.disabilityReportDate} onChange={set("disabilityReportDate")} /></Row>
+                      <Row label="Rapor Geçerlilik Sonu"><DateBox value={form.disabilityReportUntil} onChange={set("disabilityReportUntil")} /></Row>
+                      <p className="ml-[11rem] text-xs text-muted-foreground">
+                        Süresiz raporda boş bırakın. Süreli rapor bitince bordroda engellilik indirimi uygulanmaz. Engelli çalışanda Ücret
+                        Kartı&apos;nda kanun no 14857 seçilirse SGK işveren payı teşviki de hesaplanır.
+                      </p>
+                    </>
+                  ) : null}
+                  <Row label="Engelli Yakını (bakmakla yükümlü)">
+                    <Select
+                      value={String(form.dependentDisabilityDegree ?? 0)}
+                      onChange={(v) => set("dependentDisabilityDegree")(Number(v ?? 0))}
+                      options={[["0", "Yok"], ...DISABILITY.slice(1).map((label, index) => [String(index + 1), label] as [string, string])]}
+                    />
+                  </Row>
+                  <Row label="Engelli / Süreğen Hastalıklı Çocuk (%70+)">
+                    <YesNo value={form.disabledChildCare ?? false} onChange={set("disabledChildCare")} />
+                  </Row>
+                  {form.disabledChildCare && (
+                    <p className="ml-[11rem] text-xs text-muted-foreground">
+                      Hastalık raporuyla yılda 10 güne kadar ücretli izin (İş K. ek md. 2); ebeveynlerden yalnız biri kullanır. İzin,
+                      İzinler&apos;de &quot;Engelli / Süreğen Hastalıklı Çocuk İzni&quot; türüyle girilir, puantajda ayrı sayılır.
+                    </p>
+                  )}
                   <Row label="Sakatlık indirimi uygulansın mı?"><YesNo value={form.applyDisabilityDeduction} onChange={set("applyDisabilityDeduction")} /></Row>
                   <Row label="Eski Hükümlü"><YesNo value={form.exConvict} onChange={set("exConvict")} /></Row>
                   <Row label="Terör Mağduru"><YesNo value={form.terrorVictim} onChange={set("terrorVictim")} /></Row>

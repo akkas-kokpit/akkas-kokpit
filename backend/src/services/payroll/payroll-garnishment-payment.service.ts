@@ -17,7 +17,9 @@ import { prisma } from "../../config/env.js";
 import { AppError } from "../../errors/app-error.js";
 import { HTTP_STATUS } from "../../utils/http-status.js";
 import { money, toFixed2, ZERO } from "./money.js";
+import { decryptOrNull } from "../../utils/crypto.js";
 import { bankText, normalizeIban, payerForPeriod } from "./payroll-bank.service.js";
+import { employerResolver } from "./payroll-workplace.service.js";
 import { sicilNo } from "./payroll.service.js";
 
 const MONTHS = ["OCAK", "ŞUBAT", "MART", "NİSAN", "MAYIS", "HAZİRAN", "TEMMUZ", "AĞUSTOS", "EYLÜL", "EKİM", "KASIM", "ARALIK"];
@@ -127,5 +129,106 @@ export async function createGarnishmentPaymentList(input: GarnishmentPaymentInpu
     excluded,
     count: payable.length,
     total: toFixed2(total),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Aylık kesinti bildirimi: icra müdürlüğüne (nafakada alacaklıya) yazı
+// ---------------------------------------------------------------------------
+
+export type GarnishmentNoticeInput = { year: number; month: number; ids: number[] };
+
+/**
+ * Seçilen kesintiler için icra dairesine gönderilecek aylık kesinti bildirim
+ * yazısının bilgileri (PDF ekranda çizilir). Resmî bir şablonu yok: işveren
+ * antetli kâğıda dosya no, borçlu, dönem, kesilen tutar ve ödeme bilgisini
+ * yazıp imzalar; UYAP'tan ya da elden gönderir.
+ *
+ * - Borçlunun TC kimlik no'su yazıya girer; çözülen her TC EXPORT olarak loglanır
+ * - Toplam ödenen = dosyadaki "önceden ödenen" + bu aya kadar Kokpit'te kesilenler
+ * - Ödeme tarihi: dönemin maaş ödeme tarihi, yoksa listeye alındığı gün
+ */
+export async function getGarnishmentNotices(input: GarnishmentNoticeInput, actorId: number) {
+  const period = await prisma.payrollPeriod.findUnique({ where: { year_month: { year: input.year, month: input.month } } });
+  if (!period) badRequest("Bu ay için bordro yok.", "PAYROLL_NO_SLIPS");
+
+  const chosen = (await deductionsOf(period.id)).filter((row) => input.ids.includes(row.id));
+  if (chosen.length === 0) badRequest("Bildirim yazısı için kesinti seçin.", "PAYROLL_GARNISHMENT_EMPTY");
+
+  const userIds = [...new Set(chosen.map((row) => row.userId))];
+  const garnishmentIds = [...new Set(chosen.map((row) => row.garnishmentId))];
+  const [users, slips, files, history, resolveEmployer] = await Promise.all([
+    prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        profile: { select: { tcNoEnc: true, company: { select: { id: true, name: true } }, jobTitle: { select: { nameTr: true } } } },
+      },
+    }),
+    prisma.payrollSlip.findMany({ where: { periodId: period.id, userId: { in: userIds } }, select: { userId: true, netPay: true } }),
+    prisma.payrollGarnishment.findMany({
+      where: { id: { in: garnishmentIds } },
+      select: { id: true, totalAmount: true, previouslyPaid: true, monthlyAmount: true, ratio: true, date: true },
+    }),
+    // Bu aya kadar (bu ay dahil) Kokpit'te kesilenler
+    prisma.payrollGarnishmentDeduction.findMany({
+      where: {
+        garnishmentId: { in: garnishmentIds },
+        period: { OR: [{ year: { lt: input.year } }, { year: input.year, month: { lte: input.month } }] },
+      },
+      select: { garnishmentId: true, amount: true },
+    }),
+    employerResolver(userIds),
+  ]);
+  const userOf = new Map(users.map((user) => [user.id, user]));
+  const netOf = new Map(slips.map((slip) => [slip.userId, slip.netPay]));
+  const fileOf = new Map(files.map((file) => [file.id, file]));
+  const deductedOf = new Map<number, ReturnType<typeof money>>();
+  for (const row of history) deductedOf.set(row.garnishmentId, (deductedOf.get(row.garnishmentId) ?? ZERO) + money(row.amount.toFixed(2)));
+
+  // TC kimlik no: yazıya girer, her çözülen loglanır
+  const tcOf = new Map(userIds.map((userId) => [userId, decryptOrNull(userOf.get(userId)?.profile?.tcNoEnc)]));
+  const withTc = userIds.filter((userId) => tcOf.get(userId));
+  if (withTc.length > 0) {
+    await prisma.sensitiveAccessLog.createMany({
+      data: withTc.map((userId) => ({ viewerId: actorId, targetUserId: userId, field: "TC_NO" as const, action: "EXPORT" as const })),
+    });
+  }
+
+  const names = new Map(users.map((user) => [user.id, `${user.firstName} ${user.lastName}`]));
+  return {
+    year: input.year,
+    month: input.month,
+    notices: chosen.map((row) => {
+      const base = serialize(row, names, input.year, input.month);
+      const user = userOf.get(row.userId);
+      const file = fileOf.get(row.garnishmentId)!;
+      const paid = money(file.previouslyPaid.toFixed(2)) + (deductedOf.get(row.garnishmentId) ?? ZERO);
+      const total = money(file.totalAmount.toFixed(2));
+      const employer = resolveEmployer(row.userId, user?.profile?.company ?? null);
+      return {
+        ...base,
+        tcNo: tcOf.get(row.userId) ?? null,
+        jobTitle: user?.profile?.jobTitle?.nameTr ?? null,
+        fileDate: day(file.date),
+        /** Kesinti kuralı: aylık sabit tutar (varsa) ya da netin oranı (ör. 1/4) */
+        ratio: file.ratio,
+        monthlyAmount: Number(file.monthlyAmount) > 0 ? file.monthlyAmount.toFixed(2) : null,
+        netPay: netOf.get(row.userId)?.toFixed(2) ?? null,
+        totalDebt: toFixed2(total),
+        paidToDate: toFixed2(paid),
+        remaining: total > ZERO ? toFixed2(total > paid ? total - paid : ZERO) : null,
+        paymentDate: day(period.paymentDate) ?? day(row.listedAt),
+        employer: {
+          tradeName: employer.tradeName,
+          address: employer.address,
+          taxOffice: employer.taxOffice,
+          taxNumber: employer.taxNumber,
+          sgkWorkplaceNo: employer.sgkWorkplaceNo,
+        },
+      };
+    }),
   };
 }

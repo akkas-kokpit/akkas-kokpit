@@ -69,6 +69,11 @@ export type MonthlyPayrollInput = {
   besEnrolled: boolean;
   /** Engellilik derecesi (0: yok) */
   disabilityDegree?: 0 | 1 | 2 | 3;
+  /**
+   * Bakmakla yükümlü olunan engelli yakının derecesi (GVK md. 31, 0: yok).
+   * İndirimi çalışanın kendi engellilik indirimine eklenir.
+   */
+  dependentDisabilityDegree?: 0 | 1 | 2 | 3;
   /** 5510 Hazine indirimi: "none" | "standard" (2 puan) | "manufacturing" (5 puan) */
   treasuryDiscount?: "none" | "standard" | "manufacturing";
   /** Emekli çalışan: SGDP (sosyal güvenlik destek primi) kesilir */
@@ -77,7 +82,26 @@ export type MonthlyPayrollInput = {
   params?: PayrollYearParams;
   /** 3308 sayılı Kanun kapsamında çırak / stajyer */
   trainee?: boolean;
+  /**
+   * SGK teşviki (Ücret Kartı → kanun no). Hazine indiriminden sonra kalan
+   * işveren SGK hissesinden düşer:
+   * - 06111 (4447 geçici 10): kalan işveren hissesinin tamamı (gerçek PEK üzerinden)
+   * - 14857 (4857 md. 30, engelli): kalan işveren hissesi, en fazla prime esas
+   *   kazanç alt sınırı (günlük alt sınır × prim günü) üzerinden
+   * İşsizlik işveren payı teşvike girmez. SGDP'li ve 3308'lilerde uygulanmaz.
+   */
+  incentive?: string | null;
+  /**
+   * Brüte dahil olup SGK / gelir vergisi / damga vergisi matrahına girmeyen kısımlar
+   * (yemek, çocuk, aile yardımlarının Personel Parametreleri'ndeki muafiyet tutarları)
+   */
+  sgkExcluded?: Money;
+  taxExcluded?: Money;
+  stampExcluded?: Money;
 };
+
+/** Bordroda tutarı hesaplanan teşvikler */
+export const INCENTIVE_CODES = ["06111", "14857"] as const;
 
 export type MonthlyPayrollResult = {
   grossEarnings: Money;
@@ -102,6 +126,9 @@ export type MonthlyPayrollResult = {
   employerSgk: Money;
   employerUnemployment: Money;
   treasuryDiscount: Money;
+  /** Teşvik kanunu (06111 / 14857) ve indirimi; teşvik yoksa null / 0 */
+  incentiveCode: string | null;
+  incentiveDiscount: Money;
   employerCost: Money;
 };
 
@@ -118,17 +145,21 @@ function computeMonth(input: MonthlyPayrollInput) {
   const floor = ratio(money(p.sgkDailyFloor), days, 1);
   const ceiling = ratio(money(p.sgkDailyCeiling), days, 1);
   const trainee = input.trainee === true;
-  const sgkBase = gross <= ZERO || trainee ? ZERO : max(min(gross, ceiling), floor);
+  const sgkGross = max(ZERO, gross - (input.sgkExcluded ?? ZERO));
+  const taxGross = max(ZERO, gross - (input.taxExcluded ?? ZERO));
+  const stampGross = max(ZERO, gross - (input.stampExcluded ?? ZERO));
+  const sgkBase = sgkGross <= ZERO || trainee ? ZERO : max(min(sgkGross, ceiling), floor);
   // Çırak / stajyer: brüt asgari ücreti (gün oranında) aşmayan ücret vergiden istisna
-  const traineeExempt = trainee && gross <= ratio(money(p.minimumWageGross), days, 30);
+  const traineeExempt = trainee && taxGross <= ratio(money(p.minimumWageGross), days, 30);
 
   const sgdp = input.sgdp === true;
   const employeeSgk = round2(mul(sgkBase, money(sgdp ? p.sgdpEmployeeRate : p.employeeSgkRate)));
   const employeeUnemployment = sgdp ? ZERO : round2(mul(sgkBase, money(p.employeeUnemploymentRate)));
 
   const disabilityDeduction =
-    input.disabilityDegree ? money(p.disabilityDeduction[input.disabilityDegree]) : ZERO;
-  const incomeTaxBase = max(ZERO, gross - employeeSgk - employeeUnemployment - disabilityDeduction);
+    (input.disabilityDegree ? money(p.disabilityDeduction[input.disabilityDegree]) : ZERO) +
+    (input.dependentDisabilityDegree ? money(p.disabilityDeduction[input.dependentDisabilityDegree]) : ZERO);
+  const incomeTaxBase = max(ZERO, taxGross - employeeSgk - employeeUnemployment - disabilityDeduction);
 
   // Kümülatif gelir vergisi
   const before = input.cumulativeTaxBaseBefore;
@@ -145,7 +176,7 @@ function computeMonth(input: MonthlyPayrollInput) {
   const incomeTaxPayableRaw = traineeExempt ? ZERO : max(ZERO, taxRaw - exemptionRaw);
 
   // Damga vergisi
-  const stampRaw = mul(gross, money(p.stampTaxRate));
+  const stampRaw = mul(stampGross, money(p.stampTaxRate));
   const stampExemptionRaw = ratio(money(p.minimumWageStampExemption), days, 30);
   const stampPayableRaw = traineeExempt ? ZERO : max(ZERO, stampRaw - stampExemptionRaw);
 
@@ -166,6 +197,21 @@ function computeMonth(input: MonthlyPayrollInput) {
         ? ZERO
         : money(p.treasuryDiscountRate);
   const treasuryDiscount = round2(mul(sgkBase, discountRate));
+
+  // SGK teşviki: hazine indiriminden sonra kalan işveren SGK hissesinden
+  const incentiveCode =
+    !sgdp && !trainee && sgkBase > ZERO && (INCENTIVE_CODES as readonly string[]).includes(input.incentive ?? "")
+      ? (input.incentive as string)
+      : null;
+  const remainingEmployerSgk = max(ZERO, employerSgk - treasuryDiscount);
+  let incentiveDiscount = ZERO;
+  if (incentiveCode === "06111") {
+    incentiveDiscount = remainingEmployerSgk;
+  } else if (incentiveCode === "14857") {
+    // Prime esas kazanç alt sınırı (günlük alt sınır × prim günü)
+    const floorBase = min(sgkBase, floor);
+    incentiveDiscount = min(remainingEmployerSgk, round2(mul(floorBase, money(p.employerSgkRate) - discountRate)));
+  }
 
   const netBeforeBes = round2(netBeforeBesRaw);
   const result: MonthlyPayrollResult = {
@@ -189,7 +235,9 @@ function computeMonth(input: MonthlyPayrollInput) {
     employerSgk,
     employerUnemployment,
     treasuryDiscount,
-    employerCost: gross + employerSgk + employerUnemployment - treasuryDiscount,
+    incentiveCode,
+    incentiveDiscount,
+    employerCost: gross + employerSgk + employerUnemployment - treasuryDiscount - incentiveDiscount,
   };
   return { result, netBeforeBesRaw };
 }
