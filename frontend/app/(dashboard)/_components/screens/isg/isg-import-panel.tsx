@@ -279,7 +279,13 @@ export function IsgImportPanel({
               <ColorSummary names={preview.names} />
 
               {preview.warnings.length > 0 && (
-                <details className="rounded-lg border border-border px-3 py-2 text-sm">
+                <details
+                  // Atlanan firma varsa kapalı kalıp gözden kaçmasın
+                  open={preview.warnings.some((item) =>
+                    item.includes("tarih yazmıyor"),
+                  )}
+                  className="rounded-lg border border-border px-3 py-2 text-sm"
+                >
                   <summary className="cursor-pointer font-medium">
                     Dosyayla ilgili notlar ({preview.warnings.length})
                   </summary>
