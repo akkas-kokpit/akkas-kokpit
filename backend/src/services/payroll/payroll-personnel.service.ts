@@ -321,18 +321,39 @@ export async function savePersonnelCard(userId: number, input: PersonnelCardInpu
     update: data,
   });
   // Sigorta grubu değişti (ör. Emekli/SGDP): açık aylardaki bordrolar yeniden hesaplanır
-  if ((previous?.insuranceGroup ?? "SIGORTALI") !== input.insuranceGroup) {
-    const open = await prisma.payrollSlip.findMany({
-      where: { userId, period: { status: { not: "CLOSED" } } },
-      select: { period: { select: { year: true, month: true } } },
-    });
-    const firstMonth = new Map<number, number>();
-    for (const { period } of open) firstMonth.set(period.year, Math.min(firstMonth.get(period.year) ?? 12, period.month));
-    for (const [year, month] of [...firstMonth.entries()].sort(([a], [b]) => a - b)) {
-      await recalculateUsers(year, month, [userId]);
-    }
-  }
+  if ((previous?.insuranceGroup ?? "SIGORTALI") !== input.insuranceGroup) await recalculateOpenMonths(userId);
   return getPersonnelCard(userId);
+}
+
+export const INSURANCE_GROUP_CODES = ["SIGORTALI", "EMEKLI", "CIRAK", "STAJYER", "YABANCI", "KISMI"] as const;
+export type InsuranceGroupCode = (typeof INSURANCE_GROUP_CODES)[number];
+
+/**
+ * Ücret Kartları'ndan sigorta grubu (Personel Kartı'ndaki "Sigorta Grubu" ile aynı alan).
+ * Değiştiyse açık aylardaki bordrolar yeniden hesaplanır.
+ */
+export async function setInsuranceGroup(userId: number, group: InsuranceGroupCode, actorId: number) {
+  const previous = await prisma.payrollPersonnelCard.findUnique({ where: { userId }, select: { insuranceGroup: true } });
+  if ((previous?.insuranceGroup ?? "SIGORTALI") === group) return;
+  await prisma.payrollPersonnelCard.upsert({
+    where: { userId },
+    create: { userId, insuranceGroup: group, updatedById: actorId },
+    update: { insuranceGroup: group, updatedById: actorId },
+  });
+  await recalculateOpenMonths(userId);
+}
+
+/** Kişinin kapanmamış aylardaki bordrolarını, her yılın ilk açık ayından başlayarak yeniden hesaplar */
+async function recalculateOpenMonths(userId: number) {
+  const open = await prisma.payrollSlip.findMany({
+    where: { userId, period: { status: { not: "CLOSED" } } },
+    select: { period: { select: { year: true, month: true } } },
+  });
+  const firstMonth = new Map<number, number>();
+  for (const { period } of open) firstMonth.set(period.year, Math.min(firstMonth.get(period.year) ?? 12, period.month));
+  for (const [year, month] of [...firstMonth.entries()].sort(([a], [b]) => a - b)) {
+    await recalculateUsers(year, month, [userId]);
+  }
 }
 
 // ---------------------------------------------------------------------------

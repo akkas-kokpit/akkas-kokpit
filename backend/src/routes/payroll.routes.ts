@@ -2,6 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 
 import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
+import { SGK_KANUNLAR } from "../constants/sgk-codes.js";
 import {
   adjustmentCreateSchema,
   slipDetailsSchema,
@@ -163,6 +164,8 @@ import {
   deleteRecurring,
   getPersonnelCard,
   savePersonnelCard,
+  setInsuranceGroup,
+  type InsuranceGroupCode,
   type PersonnelCardInput,
   type RecurringInput,
 } from "../services/payroll/payroll-personnel.service.js";
@@ -272,11 +275,17 @@ payrollRouter.put("/workplaces", manage, validate(workplaceSchema), handle((req)
   saveWorkplace(req.body as WorkplaceInput, req.user!.id),
 ));
 
-payrollRouter.get("/wage-cards", manage, handle(() => listWageCards().then((cards) => ({ cards }))));
+payrollRouter.get("/wage-cards", manage, handle(() => listWageCards().then((cards) => ({ cards, kanunlar: SGK_KANUNLAR }))));
 
-payrollRouter.put("/wage-cards/:userId", manage, validate(wageCardSchema), handle(async (req) => ({
-  card: await saveWageCard(Number(req.params.userId), req.body as WageCardInput, req.user!.id),
-})));
+payrollRouter.put("/wage-cards/:userId", manage, validate(wageCardSchema), handle(async (req) => {
+  const body = req.body as WageCardInput;
+  const card = await saveWageCard(Number(req.params.userId), body, req.user!.id);
+  // Sigorta grubu Personel Kartı'na yazılır; değiştiyse açık aylar yeniden hesaplanır
+  if (body.insuranceGroup) {
+    await setInsuranceGroup(Number(req.params.userId), body.insuranceGroup as InsuranceGroupCode, req.user!.id);
+  }
+  return { card };
+}));
 
 payrollRouter.get("/timesheets", manage, validate(periodQuerySchema), handle((req) => {
   const { year, month } = period(req);
