@@ -438,6 +438,15 @@ export class IsgPlanService {
     sheet.columns = [...Array.from({ length: COLS }, () => ({ width: 30 })), { width: 2 }, { width: 36 }, { width: 8 }];
 
     const solid = (argb: string) => ({ type: "pattern" as const, pattern: "solid" as const, fgColor: { argb } });
+    /**
+     * Firma birden çok tablodaysa hücre tek renk alır: en önemlisi. Mükerrer en
+     * sondadır, çünkü tekrar sayısı adın yanında ayrıca yazar ("2 kez").
+     */
+    const RANK: CheckCategory[] = ["IPTAL", "OP_FARKLI_UZMANDA", "GIDEN_VE_ATALI", "OP_BULUNAMAYAN", "OP_OLAN_BURADA_OLMAYAN", "MUKERRER"];
+    const checkColor = (categories: CheckCategory[]) => {
+      const first = RANK.find((category) => categories.includes(category));
+      return first ? CHECK_TABLES.find((table) => table.category === first)!.fill : null;
+    };
     const line = { style: "thin" as const, color: { argb: "FFCBD5E1" } };
     const box = { top: line, left: line, bottom: line, right: line };
     const center = { horizontal: "center" as const, vertical: "middle" as const, shrinkToFit: true };
@@ -462,20 +471,19 @@ export class IsgPlanService {
     const monthFirms = new Map(
       entries.filter((entry) => entry.firm).map((entry) => [entry.firm!.id, entry.firm!]),
     );
-    const manualByFirm = new Map<number, CheckCategory>();
+    const manualByFirm = new Map<number, CheckCategory[]>();
     for (const row of checkNotes) {
       const firmId =
         row.firmId ??
         [...monthFirms.values()].find(
           (firm) => key(firmLabel(firm)) === key(row.text) || key(firm.name) === key(row.text),
         )?.id;
-      if (firmId && !manualByFirm.has(firmId)) manualByFirm.set(firmId, row.category);
+      if (firmId) manualByFirm.set(firmId, [...(manualByFirm.get(firmId) ?? []), row.category]);
     }
-    const categoryOf = (entry: (typeof entries)[number]): CheckCategory | null => {
-      if (entry.kind !== "VISIT" || !entry.firmId || entry.status === "MISSED") return null;
-      if ((perFirm.get(entry.firmId)?.length ?? 0) > 1) return "MUKERRER";
-      return manualByFirm.get(entry.firmId) ?? null;
-    };
+    const firmCategories = (firmId: number): CheckCategory[] => [
+      ...((perFirm.get(firmId)?.length ?? 0) > 1 ? (["MUKERRER"] as const) : []),
+      ...(manualByFirm.get(firmId) ?? []),
+    ];
 
     const noteByDate = new Map(notes.map((note) => [fromDateOnly(note.date), note]));
     const byDate = new Map<string, typeof entries>();
@@ -586,8 +594,18 @@ export class IsgPlanService {
           } else {
             cell.value = label;
             cell.font = { size: 10, color: { argb: "FF0F172A" } };
-            const category = categoryOf(entry);
-            if (category) cell.fill = solid(CHECK_TABLES.find((table) => table.category === category)!.fill);
+            const categories = entry.firmId ? firmCategories(entry.firmId) : [];
+            const color = checkColor(categories);
+            if (color) cell.fill = solid(color);
+            const times = entry.firmId ? (perFirm.get(entry.firmId)?.length ?? 0) : 0;
+            if (times > 1) {
+              cell.value = {
+                richText: [
+                  { text: label, font: { size: 10, color: { argb: "FF0F172A" } } },
+                  { text: `  (${times} kez)`, font: { size: 8, color: { argb: "FF334155" } } },
+                ],
+              };
+            }
           }
         });
       }
@@ -597,14 +615,6 @@ export class IsgPlanService {
 
     /* ---------- Firma listem: takvimin sağında, Kokpit'teki gibi ---------- */
     const LIST_COL = COLS + 2;
-    const rank: CheckCategory[] = ["IPTAL", "OP_FARKLI_UZMANDA", "GIDEN_VE_ATALI", "OP_BULUNAMAYAN", "OP_OLAN_BURADA_OLMAYAN", "MUKERRER"];
-    const firmCategory = (firmId: number): CheckCategory | null => {
-      const found = [
-        manualByFirm.get(firmId),
-        (perFirm.get(firmId)?.length ?? 0) > 1 ? ("MUKERRER" as const) : undefined,
-      ].filter((item): item is CheckCategory => !!item);
-      return found.sort((a, b) => rank.indexOf(a) - rank.indexOf(b))[0] ?? null;
-    };
     const listed = [...firms].sort((a, b) =>
       displayFirmName(a).localeCompare(displayFirmName(b), "tr", { numeric: true }),
     );
@@ -631,6 +641,7 @@ export class IsgPlanService {
       const nameCell = sheet.getCell(at, LIST_COL);
       const planCell = sheet.getCell(at, LIST_COL + 1);
       const doctor = firm.physicianName?.trim();
+      const color = checkColor(firmCategories(firm.id));
       nameCell.value = {
         richText: [
           { text: displayFirmName(firm), font: { bold: true, size: 10, color: { argb: "FF0F172A" } } },
@@ -640,8 +651,7 @@ export class IsgPlanService {
         ],
       };
       nameCell.alignment = { horizontal: "left", vertical: "middle", indent: 1, shrinkToFit: true };
-      const category = firmCategory(firm.id);
-      if (category) nameCell.fill = solid(CHECK_TABLES.find((table) => table.category === category)!.fill);
+      if (color) nameCell.fill = solid(color);
       planCell.value = `${planned}/${firm.monthlyVisits}`;
       planCell.alignment = center;
       // Bu ay eksik planlanan: turuncu, tamam: yeşil
