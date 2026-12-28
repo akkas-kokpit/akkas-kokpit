@@ -321,7 +321,10 @@ export async function savePersonnelCard(userId: number, input: PersonnelCardInpu
     update: data,
   });
   // Sigorta grubu değişti (ör. Emekli/SGDP): açık aylardaki bordrolar yeniden hesaplanır
-  if ((previous?.insuranceGroup ?? "SIGORTALI") !== input.insuranceGroup) await recalculateOpenMonths(userId);
+  if ((previous?.insuranceGroup ?? "SIGORTALI") !== input.insuranceGroup) {
+    await syncPartTimeReason(userId, input.insuranceGroup === "KISMI");
+    await recalculateOpenMonths(userId);
+  }
   return getPersonnelCard(userId);
 }
 
@@ -340,7 +343,24 @@ export async function setInsuranceGroup(userId: number, group: InsuranceGroupCod
     create: { userId, insuranceGroup: group, updatedById: actorId },
     update: { insuranceGroup: group, updatedById: actorId },
   });
+  await syncPartTimeReason(userId, group === "KISMI");
   await recalculateOpenMonths(userId);
+}
+
+/**
+ * Kısmi süreliye geçince (ya da çıkınca) açık aylardaki puantajlarda
+ * devamsızlık nedeni 15 ↔ 06 Kısmi istihdam çevrilir. Elle seçilmiş başka
+ * nedenlere dokunulmaz.
+ */
+async function syncPartTimeReason(userId: number, partTime: boolean) {
+  await prisma.payrollTimesheet.updateMany({
+    where: {
+      userId,
+      period: { status: { not: "CLOSED" } },
+      missingDayReason: partTime ? "15" : "06",
+    },
+    data: { missingDayReason: partTime ? "06" : "15" },
+  });
 }
 
 /** Kişinin kapanmamış aylardaki bordrolarını, her yılın ilk açık ayından başlayarak yeniden hesaplar */

@@ -451,13 +451,30 @@ function serializeTimesheet(row: TimesheetRow) {
 }
 
 /** SGK eksik gün nedeni önerisi (puantajdaki eksik günlere göre) */
-export function suggestMissingDayReason(sheet: { sickDays: number; unpaidLeaveDays: number; absentDays: number }) {
+/**
+ * SGK eksik gün nedeni önerisi. Kısmi süreli çalışanda (Personel Kartı / Ücret
+ * Kartı → Sigorta grubu "Kısmi süreli") çalışılmayan günler 06 Kısmi istihdam;
+ * diğerlerinde 15 Devamsızlık. Birden fazla neden varsa 12.
+ */
+export function suggestMissingDayReason(
+  sheet: { sickDays: number; unpaidLeaveDays: number; absentDays: number },
+  partTime = false,
+) {
   const kinds = [sheet.sickDays > 0, sheet.unpaidLeaveDays > 0, sheet.absentDays > 0].filter(Boolean).length;
   if (kinds === 0) return null;
   if (kinds > 1) return "12";
   if (sheet.sickDays > 0) return "01";
   if (sheet.unpaidLeaveDays > 0) return "21";
-  return "15";
+  return partTime ? "06" : "15";
+}
+
+/** Sigorta grubu "Kısmi süreli" olanlar */
+export async function partTimeUsers(userIds: number[]) {
+  const rows = await prisma.payrollPersonnelCard.findMany({
+    where: { userId: { in: userIds }, insuranceGroup: "KISMI" },
+    select: { userId: true },
+  });
+  return new Set(rows.map((row) => row.userId));
 }
 
 export async function listTimesheets(year: number, month: number) {
@@ -486,6 +503,7 @@ async function writeGeneratedTimesheets(
   includeRecurring = true,
 ) {
   const figures = await computeTimesheets(year, month, userIds);
+  const partTime = await partTimeUsers(userIds);
   const cards = await prisma.payrollWageCard.findMany({ where: { userId: { in: userIds } } });
   const cardOf = new Map(cards.map((card) => [card.userId, card]));
   const generatedAt = new Date();
@@ -497,7 +515,8 @@ async function writeGeneratedTimesheets(
       const custom = customize ? customize(values) : { ...values };
       const fill = {
         ...custom,
-        missingDayReason: custom.missingDayReason === undefined ? suggestMissingDayReason(custom) : custom.missingDayReason,
+        missingDayReason:
+          custom.missingDayReason === undefined ? suggestMissingDayReason(custom, partTime.has(userId)) : custom.missingDayReason,
         generatedAt,
       };
       return prisma.payrollTimesheet.upsert({
@@ -1288,6 +1307,8 @@ type CardForPay = NonNullable<Awaited<ReturnType<typeof prisma.payrollWageCard.f
   /** Personel Parametreleri'nde kişiye uyan tanım için firma / şube / departman */
   paramsScope?: ParameterScope;
   trainee?: boolean;
+  /** SGK teşvik kanunu (Ücret Kartı → kanun no) */
+  incentive?: string | null;
 };
 
 /**
@@ -1295,18 +1316,27 @@ type CardForPay = NonNullable<Awaited<ReturnType<typeof prisma.payrollWageCard.f
  * "Emekli (SGDP)" → sgdp, "Çırak" ve "Stajyer" (3308 sayılı Kanun) → trainee
  */
 async function insuranceFlags(userIds: number[]) {
-  const rows = await prisma.payrollPersonnelCard.findMany({
-    where: { userId: { in: userIds }, insuranceGroup: { in: ["EMEKLI", "CIRAK", "STAJYER"] } },
-    select: { userId: true, insuranceGroup: true },
-  });
-  const flags = new Map<number, { sgdp: boolean; trainee: boolean }>();
-  for (const row of rows) {
-    flags.set(row.userId, {
-      sgdp: row.insuranceGroup === "EMEKLI",
-      trainee: row.insuranceGroup === "CIRAK" || row.insuranceGroup === "STAJYER",
-    });
-  }
-  return (userId: number) => flags.get(userId) ?? { sgdp: false, trainee: false };
+  const [rows, sgkPeople] = await Promise.all([
+    prisma.payrollPersonnelCard.findMany({
+      where: { userId: { in: userIds }, insuranceGroup: { in: ["EMEKLI", "CIRAK", "STAJYER"] } },
+      select: { userId: true, insuranceGroup: true },
+    }),
+    // SGK teşvik kanunu (Ücret Kartı / E-Bildirge → Personel SGK Bilgileri)
+    prisma.payrollSgkPerson.findMany({
+      where: { userId: { in: userIds }, kanunNo: { not: null } },
+      select: { userId: true, kanunNo: true },
+    }),
+  ]);
+  const groupOf = new Map(rows.map((row) => [row.userId, row.insuranceGroup]));
+  const kanunOf = new Map(sgkPeople.map((row) => [row.userId, row.kanunNo]));
+  return (userId: number) => {
+    const group = groupOf.get(userId);
+    return {
+      sgdp: group === "EMEKLI",
+      trainee: group === "CIRAK" || group === "STAJYER",
+      incentive: kanunOf.get(userId) ?? null,
+    };
+  };
 }
 type SheetRow = NonNullable<Awaited<ReturnType<typeof prisma.payrollTimesheet.findUnique>>>;
 type AdjustmentRow = Awaited<ReturnType<typeof prisma.payrollAdjustment.findMany>>[number];
@@ -1322,6 +1352,7 @@ function engineOptions(card: CardForPay) {
         : "standard") as "none" | "standard" | "manufacturing",
     sgdp: card.sgdp === true,
     trainee: card.trainee === true,
+    incentive: card.incentive ?? null,
   };
 }
 
@@ -1442,6 +1473,8 @@ function computeSlip(
       employerSgk: s(result.employerSgk),
       employerUnemployment: s(result.employerUnemployment),
       treasuryDiscount: s(result.treasuryDiscount),
+      incentiveCode: result.incentiveCode,
+      incentiveDiscount: s(result.incentiveDiscount),
       employerCost: s(result.employerCost),
     },
   };
@@ -1750,6 +1783,7 @@ const MONEY_FIELDS = [
   "employerSgk",
   "employerUnemployment",
   "treasuryDiscount",
+  "incentiveDiscount",
   "employerCost",
 ] as const;
 
@@ -1775,6 +1809,8 @@ function serializeSlip(row: SlipRow) {
     sgdp: m(row.sgkBase) > ZERO && m(row.employeeUnemployment) === ZERO && m(row.employeeSgk) > ZERO,
     // Çırak / stajyer: kazanç var ama SGK matrahı yok
     trainee: m(row.sgkBase) === ZERO && m(row.grossEarnings) > ZERO,
+    /** SGK teşvik kanunu (06111 / 14857); yoksa null */
+    incentiveCode: row.incentiveCode,
     ...amounts,
   };
 }

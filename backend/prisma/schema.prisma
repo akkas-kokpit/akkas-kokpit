@@ -5152,6 +5152,10 @@ model PayrollSlip {
   employerSgk                   Decimal              @db.Decimal(14, 2)
   employerUnemployment          Decimal              @db.Decimal(14, 2)
   treasuryDiscount              Decimal              @db.Decimal(14, 2)
+  /// SGK teşvik kanunu (Ücret Kartı → kanun no): 06111, 14857; diğerlerinde boş
+  incentiveCode                 String?
+  /// Teşvik indirimi: işveren SGK hissesinden Hazine/İşsizlik Fonu'nca karşılanan (hazine indirimi hariç)
+  incentiveDiscount             Decimal              @default(0) @db.Decimal(14, 2)
   employerCost                  Decimal              @db.Decimal(14, 2)
   calculatedAt                  DateTime             @default(now())
   /// Banka maaş ödeme listesine aktarıldığı dosya (Personel Puantaj Listesi "B")

@@ -179,7 +179,7 @@ const COLUMNS: Column[] = [
     key: "costNoIncentive",
     label: "İşv. Maliyeti (Teşviksiz)",
     group: "isveren",
-    money: fromSlip((s) => add(s.employerCost, s.treasuryDiscount)),
+    money: fromSlip((s) => add(add(s.employerCost, s.treasuryDiscount), s.incentiveDiscount ?? "0")),
   },
   { key: "cost", label: "İşv. Maliyeti (Teşvikli)", group: "isveren", money: fromSlip((s) => s.employerCost) },
   { key: "health", label: "İşv. Sağlık Sigortası (Tutar)", group: "isveren", money: (r) => r.extras.healthInsurance },
@@ -200,6 +200,13 @@ const COLUMNS: Column[] = [
   { key: "garnish", label: "İcra/Nafaka", group: "kokpit", money: fromSlip((s) => s.garnishmentDeduction ?? "0") },
   { key: "payable", label: "Ödenecek", group: "kokpit", money: fromSlip((s) => s.payable) },
   { key: "discount", label: "Hazine İndirimi", group: "kokpit", money: fromSlip((s) => s.treasuryDiscount) },
+  {
+    key: "incentive",
+    label: "Teşvik İndirimi",
+    group: "kokpit",
+    title: "SGK teşviki (Ücret Kartı → kanun no 06111 / 14857)",
+    money: fromSlip((s) => s.incentiveDiscount ?? "0"),
+  },
 ];
 
 function moneyText(raw: string | null | undefined) {

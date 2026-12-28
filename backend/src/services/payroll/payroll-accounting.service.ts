@@ -56,6 +56,7 @@ export const ACCOUNT_KEYS = [
   "SGK_PAYABLE",
   "UNEMPLOYMENT_PAYABLE",
   "TREASURY_DISCOUNT",
+  "INCENTIVE_DISCOUNT",
   "INCOME_TAX_PAYABLE",
   "STAMP_TAX_PAYABLE",
   "BES_PAYABLE",
@@ -78,6 +79,7 @@ const DEFAULTS: Record<AccountKey, { code: string; name: string; label: string }
   SGK_PAYABLE: { code: "361.01", name: "Ödenecek SGK Primleri", label: "SGK işçi + işveren payı − Hazine indirimi" },
   UNEMPLOYMENT_PAYABLE: { code: "361.02", name: "Ödenecek İşsizlik Sigortası Primleri", label: "İşsizlik işçi + işveren payı" },
   TREASURY_DISCOUNT: { code: "602.01", name: "SGK Hazine Prim İndirimi", label: "5510 Hazine indirimi" },
+  INCENTIVE_DISCOUNT: { code: "602.02", name: "SGK Teşvik İndirimleri", label: "SGK teşviki (06111, 14857)" },
   INCOME_TAX_PAYABLE: { code: "360.01", name: "Ödenecek Gelir Vergisi Stopajı", label: "Gelir vergisi" },
   STAMP_TAX_PAYABLE: { code: "360.02", name: "Ödenecek Damga Vergisi", label: "Damga vergisi" },
   BES_PAYABLE: { code: "369.01", name: "Ödenecek BES Kesintileri", label: "BES kesintisi" },
@@ -154,6 +156,7 @@ type Sums = Record<
   | "employerSgk"
   | "employerUnemployment"
   | "treasury"
+  | "incentive"
   | "incomeTax"
   | "stampTax"
   | "bes"
@@ -172,6 +175,7 @@ function sumsOf(slips: SlipRow[]): Sums {
     employerSgk: ZERO,
     employerUnemployment: ZERO,
     treasury: ZERO,
+    incentive: ZERO,
     incomeTax: ZERO,
     stampTax: ZERO,
     bes: ZERO,
@@ -189,6 +193,7 @@ function sumsOf(slips: SlipRow[]): Sums {
       employerSgk: t.employerSgk + m(s.employerSgk),
       employerUnemployment: t.employerUnemployment + m(s.employerUnemployment),
       treasury: t.treasury + m(s.treasuryDiscount),
+      incentive: t.incentive + m(s.incentiveDiscount),
       incomeTax: t.incomeTax + m(s.incomeTaxPayable),
       stampTax: t.stampTax + m(s.stampTaxPayable),
       bes: t.bes + m(s.besDeduction),
@@ -240,9 +245,15 @@ function linesOf(slips: SlipRow[], accounts: Map<AccountKey, { code: string; nam
     ...expense("GROSS_EXPENSE", "brüt ücretler", (s) => s.gross + s.netEarnings),
     ...expense("EMPLOYER_SGK_EXPENSE", "SGK işveren payı", (s) => s.employerSgk),
     ...expense("EMPLOYER_UNEMPLOYMENT_EXPENSE", "işsizlik işveren payı", (s) => s.employerUnemployment),
-    { key: "SGK_PAYABLE", side: "C", amount: sums.employeeSgk + sums.employerSgk - sums.treasury, what: "SGK primleri" },
+    {
+      key: "SGK_PAYABLE",
+      side: "C",
+      amount: sums.employeeSgk + sums.employerSgk - sums.treasury - sums.incentive,
+      what: "SGK primleri",
+    },
     { key: "UNEMPLOYMENT_PAYABLE", side: "C", amount: sums.employeeUnemployment + sums.employerUnemployment, what: "işsizlik primleri" },
     { key: "TREASURY_DISCOUNT", side: "C", amount: sums.treasury, what: "Hazine prim indirimi" },
+    { key: "INCENTIVE_DISCOUNT", side: "C", amount: sums.incentive, what: "SGK teşvik indirimi" },
     { key: "INCOME_TAX_PAYABLE", side: "C", amount: sums.incomeTax, what: "gelir vergisi" },
     { key: "STAMP_TAX_PAYABLE", side: "C", amount: sums.stampTax, what: "damga vergisi" },
     { key: "BES_PAYABLE", side: "C", amount: sums.bes, what: "BES kesintisi" },
@@ -270,7 +281,7 @@ function costCenterSummary(slips: SlipRow[]) {
         employerSgk: toFixed2(s.employerSgk),
         employerUnemployment: toFixed2(s.employerUnemployment),
         treasury: toFixed2(s.treasury),
-        employerCost: toFixed2(s.gross + s.netEarnings + s.employerSgk + s.employerUnemployment - s.treasury),
+        employerCost: toFixed2(s.gross + s.netEarnings + s.employerSgk + s.employerUnemployment - s.treasury - s.incentive),
       };
     });
 }
@@ -395,6 +406,7 @@ export async function buildAccountingVoucher(year: number, month: number, markEx
         employerSgk: toFixed2(m(s.employerSgk)),
         employerUnemployment: toFixed2(m(s.employerUnemployment)),
         treasury: toFixed2(m(s.treasuryDiscount)),
+        incentive: toFixed2(m(s.incentiveDiscount)),
       })),
     };
   });
@@ -427,6 +439,7 @@ export async function buildAccountingVoucher(year: number, month: number, markEx
         employerSgk: "0.00",
         employerUnemployment: "0.00",
         treasury: "0.00",
+        incentive: "0.00",
       })),
     };
   });

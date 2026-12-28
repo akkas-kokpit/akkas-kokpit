@@ -286,6 +286,9 @@ export type Slip = {
   employerSgk: string;
   employerUnemployment: string;
   treasuryDiscount: string;
+  /** SGK teşvik indirimi (06111 / 14857); eski bordrolarda yok */
+  incentiveDiscount?: string;
+  incentiveCode?: string | null;
   employerCost: string;
 };
 
@@ -873,6 +876,7 @@ export type AccountingVoucher = {
       employerSgk: string;
       employerUnemployment: string;
       treasury: string;
+      incentive?: string;
     }[];
   }[];
 };

@@ -77,7 +77,19 @@ export type MonthlyPayrollInput = {
   params?: PayrollYearParams;
   /** 3308 sayılı Kanun kapsamında çırak / stajyer */
   trainee?: boolean;
+  /**
+   * SGK teşviki (Ücret Kartı → kanun no). Hazine indiriminden sonra kalan
+   * işveren SGK hissesinden düşer:
+   * - 06111 (4447 geçici 10): kalan işveren hissesinin tamamı (gerçek PEK üzerinden)
+   * - 14857 (4857 md. 30, engelli): kalan işveren hissesi, en fazla prime esas
+   *   kazanç alt sınırı (günlük alt sınır × prim günü) üzerinden
+   * İşsizlik işveren payı teşvike girmez. SGDP'li ve 3308'lilerde uygulanmaz.
+   */
+  incentive?: string | null;
 };
+
+/** Bordroda tutarı hesaplanan teşvikler */
+export const INCENTIVE_CODES = ["06111", "14857"] as const;
 
 export type MonthlyPayrollResult = {
   grossEarnings: Money;
@@ -102,6 +114,9 @@ export type MonthlyPayrollResult = {
   employerSgk: Money;
   employerUnemployment: Money;
   treasuryDiscount: Money;
+  /** Teşvik kanunu (06111 / 14857) ve indirimi; teşvik yoksa null / 0 */
+  incentiveCode: string | null;
+  incentiveDiscount: Money;
   employerCost: Money;
 };
 
@@ -167,6 +182,21 @@ function computeMonth(input: MonthlyPayrollInput) {
         : money(p.treasuryDiscountRate);
   const treasuryDiscount = round2(mul(sgkBase, discountRate));
 
+  // SGK teşviki: hazine indiriminden sonra kalan işveren SGK hissesinden
+  const incentiveCode =
+    !sgdp && !trainee && sgkBase > ZERO && (INCENTIVE_CODES as readonly string[]).includes(input.incentive ?? "")
+      ? (input.incentive as string)
+      : null;
+  const remainingEmployerSgk = max(ZERO, employerSgk - treasuryDiscount);
+  let incentiveDiscount = ZERO;
+  if (incentiveCode === "06111") {
+    incentiveDiscount = remainingEmployerSgk;
+  } else if (incentiveCode === "14857") {
+    // Prime esas kazanç alt sınırı (günlük alt sınır × prim günü)
+    const floorBase = min(sgkBase, floor);
+    incentiveDiscount = min(remainingEmployerSgk, round2(mul(floorBase, money(p.employerSgkRate) - discountRate)));
+  }
+
   const netBeforeBes = round2(netBeforeBesRaw);
   const result: MonthlyPayrollResult = {
     grossEarnings: gross,
@@ -189,7 +219,9 @@ function computeMonth(input: MonthlyPayrollInput) {
     employerSgk,
     employerUnemployment,
     treasuryDiscount,
-    employerCost: gross + employerSgk + employerUnemployment - treasuryDiscount,
+    incentiveCode,
+    incentiveDiscount,
+    employerCost: gross + employerSgk + employerUnemployment - treasuryDiscount - incentiveDiscount,
   };
   return { result, netBeforeBesRaw };
 }

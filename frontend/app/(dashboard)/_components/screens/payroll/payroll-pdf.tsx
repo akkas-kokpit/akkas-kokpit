@@ -220,6 +220,9 @@ function PayslipPage({ detail, printedAt, font }: { detail: SlipDetail; printedA
             { label: slip.sgdp ? "SGDP işveren payı (%24,75)" : slip.trainee ? "SGK primi (3308: okul / MEB öder)" : "SGK işveren payı", value: slip.employerSgk },
             { label: "İşsizlik işveren payı", value: slip.employerUnemployment },
             { label: "Hazine yardımı (indirim)", value: slip.treasuryDiscount, minus: true },
+            ...(Number(slip.incentiveDiscount ?? 0) > 0
+              ? [{ label: `SGK teşviki (${slip.incentiveCode ?? ""})`, value: slip.incentiveDiscount ?? "0", minus: true }]
+              : []),
             { label: "Toplam işveren maliyeti", value: slip.employerCost, strong: true },
           ]}
         />

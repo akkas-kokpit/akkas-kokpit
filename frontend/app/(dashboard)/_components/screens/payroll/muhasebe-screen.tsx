@@ -131,6 +131,7 @@ async function downloadVoucher(voucher: AccountingVoucher) {
       ["SGK/SGDP işveren", "employerSgk"],
       ["İşsizlik işveren", "employerUnemployment"],
       ["Hazine indirimi", "treasury"],
+      ["Teşvik indirimi", "incentive"],
     ];
     people.columns = cols.map(([, key]) => ({ width: key === "name" ? 26 : key === "sicilNo" ? 11 : key === "costCenter" ? 18 : 15 }));
     const headRow = people.getRow(1);
