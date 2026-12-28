@@ -89,6 +89,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { useIsgHistory, type IsgHistoryInput } from "./isg-history";
+import { IsgImportBulk } from "./isg-import-bulk";
 import { IsgImportPanel } from "./isg-import-panel";
 import {
   ISG_ZOOM_CLASS,
@@ -362,6 +363,19 @@ const FLAG_ORDER: EntryFlag[] = [
 ];
 
 /**
+ * Firma birden çok tablodaysa hücre tek renk alır: en önemlisi. Mükerrer en
+ * sondadır, çünkü tekrar sayısı hücrede ayrıca yazar ("2 kez").
+ */
+const FLAG_RANK: EntryFlag[] = [
+  "ENDED",
+  "FOREIGN",
+  "ASSIGNED",
+  "UNREGISTERED",
+  "ABSENT",
+  "EXTRA",
+];
+
+/**
  * "Kontrolleri vurgula" açıkken işaretli kartlar ve firmalar renkli zeminle
  * öne çıkar, sorunsuz ziyaretler soluklaşır. Kapalıyken yalnız ince şerit.
  */
@@ -380,7 +394,7 @@ const CATEGORY_FLAG: Partial<Record<IsgCheckCategory, EntryFlag>> = {
   IPTAL: "ENDED",
 };
 
-/** Her ziyaretin işareti (en önemlisi): iptal > başka uzman > op. bulunamayan > mükerrer */
+/** Kendiliğinden bulunan işaret: mükerrer. Tablolardan gelenler sonra eklenir */
 function computeFlags(
   entries: IsgEntry[],
   firmById: Map<number, IsgCalendarFirm>,
@@ -653,6 +667,8 @@ export function IsgCalendarScreen() {
   const [downloading, setDownloading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [importing, setImporting] = useState(false);
+  // Birden çok uzmanın dosyası bir arada seçildi
+  const [bulkFiles, setBulkFiles] = useState<File[] | null>(null);
   const scrollRef = useDragAutoScroll();
   // Görünüm: bütün ay ya da tek hafta (geniş kutular)
   const [view, setView] = useState<"month" | "week">("month");
@@ -858,8 +874,8 @@ export function IsgCalendarScreen() {
       ]),
     ) as Record<EntryFlag, IsgEntry[]>;
 
-    // Takvimdeki renk: otomatik işaret yoksa, firmanın elle eklendiği tablo
-    const manualByFirm = new Map<number, EntryFlag>();
+    // Firmanın eklendiği tablolar; firma birden çok tabloda olabilir
+    const manualByFirm = new Map<number, Set<EntryFlag>>();
     for (const note of data?.checkNotes ?? []) {
       const flag = CATEGORY_FLAG[note.category];
       // Eski notlarda firma bağı yoksa yazılan ad firmayla eşleştirilir
@@ -871,37 +887,37 @@ export function IsgCalendarScreen() {
             firm.displayName.toLocaleLowerCase("tr-TR") === text ||
             firm.name.toLocaleLowerCase("tr-TR") === text,
         )?.id;
-      if (firmId && flag && !manualByFirm.has(firmId))
-        manualByFirm.set(firmId, flag);
+      if (firmId && flag)
+        manualByFirm.set(
+          firmId,
+          (manualByFirm.get(firmId) ?? new Set()).add(flag),
+        );
     }
-    const flags = new Map(autoFlags);
-    for (const entry of entries) {
-      if (flags.has(entry.id) || entry.kind !== "VISIT" || !entry.firmId)
-        continue;
-      const manual = manualByFirm.get(entry.firmId);
-      if (manual) flags.set(entry.id, manual);
-    }
+    const sorted = (set: Set<EntryFlag>) =>
+      FLAG_RANK.filter((flag) => set.has(flag));
 
-    // Sağdaki listede firmanın bu ayki rengi (en önemli işaret)
-    const rank: EntryFlag[] = [
-      "ENDED",
-      "FOREIGN",
-      "ASSIGNED",
-      "UNREGISTERED",
-      "ABSENT",
-      "EXTRA",
-    ];
-    const firmFlags = new Map<number, EntryFlag>();
-    const mark = (firmId: number, flag: EntryFlag) => {
-      const current = firmFlags.get(firmId);
-      if (!current || rank.indexOf(flag) < rank.indexOf(current))
-        firmFlags.set(firmId, flag);
-    };
+    // Takvimdeki işaretler, en önemlisi başta: rengi ilki verir
+    const flags = new Map<number, EntryFlag[]>();
+    const byFirm = new Map(
+      [...manualByFirm].map(([firmId, set]) => [firmId, new Set(set)]),
+    );
     for (const entry of entries) {
-      const flag = flags.get(entry.id);
-      if (flag && entry.firmId) mark(entry.firmId, flag);
+      if (entry.kind !== "VISIT" || !entry.firmId) continue;
+      const auto = autoFlags.get(entry.id);
+      const found = new Set(manualByFirm.get(entry.firmId));
+      if (auto) found.add(auto);
+      if (!found.size) continue;
+      flags.set(entry.id, sorted(found));
+      if (auto)
+        byFirm.set(
+          entry.firmId,
+          (byFirm.get(entry.firmId) ?? new Set()).add(auto),
+        );
     }
-    for (const [firmId, flag] of manualByFirm) mark(firmId, flag);
+    // Sağdaki listede firmanın bu ayki işaretleri
+    const firmFlags = new Map(
+      [...byFirm].map(([firmId, set]) => [firmId, sorted(set)]),
+    );
 
     return { missing, flags, flagged, firmFlags };
   }, [firms, entries, counts, firmById, data?.checkNotes]);
@@ -1946,6 +1962,29 @@ export function IsgCalendarScreen() {
             expertId={expertParam}
             onClose={() => setImporting(false)}
             onImported={onImported}
+            onFiles={
+              expert.canViewAll
+                ? (files) => {
+                    setImporting(false);
+                    setBulkFiles(files);
+                  }
+                : undefined
+            }
+          />
+        )}
+
+        {bulkFiles && (
+          <IsgImportBulk
+            files={bulkFiles}
+            month={month}
+            experts={expert.experts}
+            onSaved={(expertId, undo) =>
+              saveBulkUndo(expertId, month, undo && { kind: "excel", undo })
+            }
+            onClose={() => {
+              setBulkFiles(null);
+              load();
+            }}
           />
         )}
 
@@ -2088,6 +2127,7 @@ export function IsgCalendarScreen() {
                               entries={entriesByDay.get(date) ?? []}
                               firmById={firmById}
                               flags={checks.flags}
+                              counts={counts}
                               note={notes.get(date) ?? ""}
                               selecting={!!selected}
                               isDropTarget={dropTarget === date}
@@ -2908,6 +2948,7 @@ function DayCell({
   entries,
   firmById,
   flags,
+  counts,
   note,
   selecting,
   isDropTarget,
@@ -2935,7 +2976,8 @@ function DayCell({
   tall?: boolean;
   entries: IsgEntry[];
   firmById: Map<number, IsgCalendarFirm>;
-  flags: Map<number, EntryFlag>;
+  flags: Map<number, EntryFlag[]>;
+  counts: Map<number, { planned: number; done: number }>;
   note: string;
   selecting: boolean;
   isDropTarget: boolean;
@@ -3065,7 +3107,10 @@ function DayCell({
             <li key={entry.id}>
               <EntryChip
                 entry={entry}
-                flag={flags.get(entry.id)}
+                marks={flags.get(entry.id)}
+                times={
+                  entry.firmId ? (counts.get(entry.firmId)?.planned ?? 0) : 0
+                }
                 firm={entry.firmId ? firmById.get(entry.firmId) : undefined}
                 onOpen={() => onOpenEntry(entry)}
                 disabled={selecting}
@@ -3525,13 +3570,17 @@ function KindIcon({ kind }: { kind: IsgEntryKind }) {
 function EntryChip({
   entry,
   firm,
-  flag,
+  marks = [],
+  times,
   onOpen,
   disabled,
 }: {
   entry: IsgEntry;
   firm: IsgCalendarFirm | undefined;
-  flag?: EntryFlag;
+  /** Kontrol işaretleri, en önemlisi başta: hücre onun rengini alır */
+  marks?: EntryFlag[];
+  /** Firmanın bu ay kaç kez yazıldığı */
+  times: number;
   onOpen: () => void;
   disabled: boolean;
 }) {
@@ -3543,11 +3592,15 @@ function EntryChip({
       : ISG_KIND_LABEL[entry.kind];
   const highlight = useContext(HighlightContext);
   const compact = useContext(CompactContext);
-  const flagText = flag
-    ? flag === "FOREIGN" && firm?.expertName
-      ? `${FLAG_INFO[flag].hint} (${firm.expertName})`
-      : FLAG_INFO[flag].hint
-    : null;
+  const [flag] = marks;
+  const repeated = isVisit && times > 1 && entry.status !== "MISSED";
+  const flagText = marks
+    .map((mark) =>
+      mark === "FOREIGN" && firm?.expertName
+        ? `${FLAG_INFO[mark].hint} (${firm.expertName})`
+        : FLAG_INFO[mark].hint,
+    )
+    .join(" · ");
 
   return (
     <button
@@ -3625,13 +3678,25 @@ function EntryChip({
         <KindIcon kind={entry.kind} />
       )}
       <span
-        className={cn("min-w-0", compact ? "truncate" : "flex-1 break-words")}
+        className={cn(
+          "min-w-0",
+          compact ? "truncate" : "flex-1 break-words",
+          compact && repeated && "flex-1",
+        )}
       >
         {label}
       </span>
       {entry.withPhysician && (
         <span className="shrink-0 rounded bg-teal-100 px-1 text-[10px] leading-[14px] font-semibold text-teal-800 no-underline dark:bg-teal-900 dark:text-teal-100">
           DR
+        </span>
+      )}
+      {repeated && (
+        <span
+          className="shrink-0 rounded bg-white/80 px-1 text-[10px] leading-[14px] font-semibold text-slate-800 ring-1 ring-black/5 dark:bg-slate-900/80 dark:text-slate-100"
+          title={`Bu ay ${times} kez yazılmış`}
+        >
+          {times} kez
         </span>
       )}
     </button>
@@ -3659,7 +3724,7 @@ function FirmSidebar({
   firms: IsgCalendarFirm[];
   counts: Map<number, { planned: number; done: number }>;
   /** Firmanın bu ayki kontrol işareti: listede aynı renkle gösterilir */
-  firmFlags: Map<number, EntryFlag>;
+  firmFlags: Map<number, EntryFlag[]>;
   selected: Payload | null;
   onSelect: (payload: Payload | null) => void;
   expertParam: number | null;
@@ -3919,7 +3984,8 @@ function FirmSidebar({
           const count = counts.get(firm.id) ?? { planned: 0, done: 0 };
           const complete = count.planned >= firm.monthlyVisits;
           const active = isSelected({ type: "firm", firmId: firm.id });
-          const flag = firmFlags.get(firm.id);
+          const marks = firmFlags.get(firm.id) ?? [];
+          const [flag] = marks;
           return (
             <li key={firm.id} className="group/firm relative">
               {editing?.id === firm.id ? (
@@ -3993,7 +4059,7 @@ function FirmSidebar({
                       title={[
                         firm.name,
                         firm.district,
-                        flag ? FLAG_INFO[flag].title : null,
+                        ...marks.map((mark) => FLAG_INFO[mark].title),
                       ]
                         .filter(Boolean)
                         .join(" · ")}

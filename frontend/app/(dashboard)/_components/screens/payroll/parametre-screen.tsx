@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
+import { EngelliDurumu } from "./engelli-durumu";
 
 /* ------------------------------------------------------------------------ */
 /* Sayı alanı: ekranda Türkçe (33.030,00 / 0,00759), kayıtta "33030.00"      */
@@ -103,7 +104,20 @@ const USED = new Set<keyof ParameterValues>([
   "besRate",
   "treasuryDiscountRate",
   "treasuryDiscountRateManufacturing",
+  // Puantaj ve ek ödeme (gün/saat) hesabı
+  "dailyWorkHours",
+  "monthDays",
+  "overtime1Factor",
+  "overtime2Factor",
+  "nightOvertimeFactor",
+  "weekendOvertimeFactor",
+  "holidayOvertimeFactor",
+  // Puantajda girilmemişse rapor gününden işverenin ödeyeceği gün
+  "employerPaidSickDays",
 ]);
+
+/** Sosyal yardımlardan hesapta kullanılanlar (Ek Ödeme → Yardım: 71 Yemek, 73 Çocuk, 74 Aile; muhtasar özel sağlık sigortası) */
+const USED_SOCIAL = new Set<keyof SocialValues>(["mealSgkDaily", "mealGvDaily", "mealDvDaily", "childSgkMonthly", "familySgkMonthly", "employerHealthInsuranceGvPercent"]);
 
 type NumKey = { [K in keyof ParameterValues]: ParameterValues[K] extends string ? K : never }[keyof ParameterValues];
 type FlagKey = { [K in keyof ParameterValues]: ParameterValues[K] extends boolean ? K : never }[keyof ParameterValues];
@@ -179,6 +193,14 @@ const ALLOWANCES: { title: string; fields: [keyof AllowanceValues, string, boole
     ],
   },
   { title: "Eğitim Tazminatı", fields: [["educationAllowanceCeiling", "Tavan"]] },
+  {
+    title: "Engelli Çalıştırma (İş K. md. 30)",
+    fields: [
+      ["disabledQuotaPercent", "Kontenjan Oranı %", true],
+      ["disabledQuotaThreshold", "Zorunlu Olduğu İşçi Sayısı (aynı il)", true],
+      ["disabledPenalty", "Eksik Kişi Başı Aylık İdari Para Cezası", true],
+    ],
+  },
 ];
 
 const SOCIAL: [keyof SocialValues, string, string?][][] = [
@@ -200,7 +222,9 @@ const SOCIAL: [keyof SocialValues, string, string?][][] = [
   ],
 ];
 
-const TABS = ["Gelir Vergisi Dilimleri", "Sigorta Matrah ve Oranları", "İhbar Tazminat Süreleri", "AGİ, Sakatlık İnd, Eğitim Tazm.", "Sosyal Yardım Parametreleri"];
+const TABS = ["Gelir Vergisi Dilimleri", "Sigorta Matrah ve Oranları", "İhbar Tazminat Süreleri", "AGİ, Sakatlık İnd, Engelli, Eğitim Tazm.", "Sosyal Yardım Parametreleri"];
+
+const DISABLED_DEFAULTS = { disabledQuotaPercent: "3", disabledQuotaThreshold: "50", disabledPenalty: "37748" };
 
 function fromSet(set: ParameterSet, copy: boolean, year?: number): Form {
   return {
@@ -229,7 +253,7 @@ function fromSet(set: ParameterSet, copy: boolean, year?: number): Form {
         },
     ),
     notice: set.notice,
-    allowances: set.allowances,
+    allowances: { ...DISABLED_DEFAULTS, ...set.allowances },
     social: set.social,
   };
 }
@@ -450,7 +474,8 @@ export function ParametreScreen() {
     }
     if (index === 3) {
       return (
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="flex flex-col gap-3">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           {ALLOWANCES.map((box) => (
             <fieldset key={box.title} className="flex flex-col gap-1.5 rounded-md border border-border p-3">
               <legend className="px-1 text-[13px]">{box.title}</legend>
@@ -460,11 +485,13 @@ export function ParametreScreen() {
                     {text}
                     {used && <Used />}
                   </span>
-                  <NumField label={text} value={form.allowances[key]} disabled={readOnly} onChange={(v) => set({ allowances: { ...form.allowances, [key]: v ?? "0" } })} />
+                  <NumField label={text} money={key === "disabledPenalty"} value={form.allowances[key] ?? ""} disabled={readOnly} onChange={(v) => set({ allowances: { ...form.allowances, [key]: v ?? "0" } })} />
                 </div>
               ))}
             </fieldset>
           ))}
+        </div>
+        {form.companyId === null && !form.workplaceId && !form.department && <EngelliDurumu />}
         </div>
       );
     }
@@ -475,7 +502,10 @@ export function ParametreScreen() {
             {column.map(([key, text, note]) => (
               <div key={key} className="flex flex-col">
                 <div className="grid grid-cols-[1fr_9rem] items-center gap-1">
-                  <span className={label}>{text}</span>
+                  <span className={label}>
+                    {text}
+                    {USED_SOCIAL.has(key) && <Used />}
+                  </span>
                   <NumField label={text} value={form.social[key]} disabled={readOnly} onChange={(v) => set({ social: { ...form.social, [key]: v ?? "0" } })} />
                 </div>
                 {note && <span className="text-xs italic text-muted-foreground md:pr-36 md:text-right">{note}</span>}
@@ -585,7 +615,7 @@ export function ParametreScreen() {
                 className={cn("shrink-0 border-r border-border px-3 py-1.5 whitespace-nowrap", tab === index ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/50")}
               >
                 <span className="underline">{index + 1}</span> {title}
-                {(index === 0 || index === 2) && <Used />}
+                <Used />
               </button>
             ))}
           </div>

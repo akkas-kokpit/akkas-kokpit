@@ -55,6 +55,7 @@ export class KpiLeavePolicyService {
         "UNPAID",
         "UNPAID_MATERNITY",
         "OTHER_UNPAID",
+        "DISABLED_CHILD",
         "EXCUSE",
       ].includes(input.type)
     ) {

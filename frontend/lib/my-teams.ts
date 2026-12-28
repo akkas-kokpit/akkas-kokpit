@@ -11,6 +11,7 @@ export type LeaveType =
   | "ABSENCE"
   | "UNPAID_MATERNITY"
   | "OTHER_UNPAID"
+  | "DISABLED_CHILD"
   | "EXCUSE"
   | "DUTY"
   | "OTHER";
@@ -29,7 +30,7 @@ export const LEAVE_TYPES: {
   legacy?: boolean;
 }[] = [
   { value: "ANNUAL", code: "00", label: "00 – Senelik İzin", halfDay: true },
-  { value: "SICK", code: "01", label: "01 – İstirahat" },
+  { value: "SICK", code: "01", label: "01 – Rapor-İstirahat" },
   { value: "UNPAID", code: "02", label: "02 – Ücretsiz İzin", halfDay: true },
   { value: "PART_TIME", code: "06", label: "06 – Kısmi istihdam" },
   { value: "MULTIPLE", code: "12", label: "12 – Birden fazla" },
@@ -37,6 +38,7 @@ export const LEAVE_TYPES: {
   { value: "ABSENCE", code: "15", label: "15 – Devamsızlık" },
   { value: "UNPAID_MATERNITY", code: "19", label: "19 – Ücretsiz Doğum İzni" },
   { value: "OTHER_UNPAID", code: "21", label: "21 – Diğer Ücretsiz İzin" },
+  { value: "DISABLED_CHILD", code: null, label: "Engelli / Süreğen Hastalıklı Çocuk İzni (ücretli, yılda 10 gün)" },
   { value: "EXCUSE", code: null, label: "Mazeret izni (eski)", legacy: true },
   { value: "DUTY", code: null, label: "Görevli (eski)", legacy: true },
   { value: "OTHER", code: null, label: "Diğer (eski)", legacy: true },

@@ -62,6 +62,8 @@ type NameRow = {
   /** Dosyadaki, aynı firmanın başka yazımı olabilecek adlar */
   sameAs: { key: string; name: string }[];
   canCreate: boolean;
+  /** Bu adı taşıyan ama listeden kesin seçilemeyen firma (hizmeti bitmiş, aynı adlı ikinci firma) */
+  sameNameId: number | null;
 };
 
 /** İçe aktarmayı geri almak için: yalnız bu yüklemede yazılanlar */
@@ -82,6 +84,8 @@ const invalid = (message: string, code = "ISG_IMPORT_INVALID") =>
   new AppError(message, { statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY, code });
 
 const MAX_OPTIONS = 6;
+/** Önceki yüklemede elle bağlanmış firma */
+const ALREADY_PLANNED = "Takvimde bu günde bu firma var";
 const SHORT_NAME_MAX = 60;
 
 function monthLabel(month: string): string {
@@ -161,7 +165,7 @@ export class IsgImportService {
   private async read(buffer: Buffer, month: string) {
     let calendar: ExcelCalendar | null;
     try {
-      calendar = await readIsgCalendarExcel(buffer);
+      calendar = await readIsgCalendarExcel(buffer, month);
     } catch {
       throw invalid("Dosya açılamadı. Bozuk ya da şifreli olabilir; Excel'de açıp yeniden .xlsx olarak kaydedin.");
     }
@@ -318,7 +322,7 @@ export class IsgImportService {
       const picked = similar.length === 1 ? similar[0] : null;
       row.state = picked ? "CHECK" : "CHOOSE";
       row.reason = picked
-        ? "Takvimde bu günde bu firma var"
+        ? ALREADY_PLANNED
         : "Takvimde bu günde kayıt var; daha önce yüklediyseniz aynı firmayı seçin";
       row.choice = picked ? { key: row.key, action: "firm", firmId: picked.id } : null;
       const ids = new Set(found.map((firm) => firm.id));
@@ -370,6 +374,7 @@ export class IsgImportService {
         choice: single ? { key, action: "firm", firmId: best[0].id } : null,
         options: active.slice(0, MAX_OPTIONS).map(option),
         canCreate,
+        sameNameId: taken?.id ?? null,
       };
     }
 
@@ -394,10 +399,11 @@ export class IsgImportService {
         choice: null,
         options,
         canCreate: false,
+        sameNameId: (exact[0] ?? (taken && visible(taken) ? taken : undefined))?.id ?? null,
       };
     }
     if (!similar.length) {
-      return { ...base, state: "NEW", choice: { key, action: "new" }, options: [], canCreate };
+      return { ...base, state: "NEW", choice: { key, action: "new" }, options: [], canCreate, sameNameId: null };
     }
 
     // Tek benzer firma ya da uzmanın kendi listesinde tek benzer: önerilir, kullanıcı bakar.
@@ -418,6 +424,7 @@ export class IsgImportService {
       choice: suggested ? { key, action: "firm", firmId: suggested.id } : null,
       options,
       canCreate,
+      sameNameId: taken?.id ?? null,
     };
   }
 
@@ -425,7 +432,7 @@ export class IsgImportService {
 
   async run(
     actor: IsgActor,
-    input: { expertId?: number; month: string; buffer: Buffer; choices: IsgImportChoice[]; list?: boolean },
+    input: { expertId?: number; month: string; buffer: Buffer; choices: IsgImportChoice[]; list?: boolean; quick?: boolean },
   ) {
     const expertId = await this.isg.resolveExpert(actor, input.expertId);
     const manager = this.isg.canViewAll(actor);
@@ -434,7 +441,10 @@ export class IsgImportService {
     const rowByKey = new Map(names.map((row) => [row.key, row]));
 
     const choices = new Map<string, IsgImportChoice>();
-    for (const row of names) if (row.choice) choices.set(row.key, row.choice);
+    for (const row of names) {
+      const choice = input.quick ? quickChoice(row) : row.choice;
+      if (choice) choices.set(row.key, choice);
+    }
     for (const choice of input.choices) if (rowByKey.has(choice.key)) choices.set(choice.key, choice);
 
     const undecided = names.filter((row) => !choices.has(row.key));
@@ -486,7 +496,7 @@ export class IsgImportService {
         const chosen = await tx.isgFirm.findMany({
           where: {
             id: { in: [...chosenIds] },
-            status: "ACTIVE",
+            ...(input.quick ? {} : { status: "ACTIVE" as const }),
             ...(manager ? {} : { OR: [{ isPrivate: false }, { expertId }] }),
           },
           select: { id: true, name: true, shortName: true, expertId: true, physicianName: true },
@@ -506,10 +516,11 @@ export class IsgImportService {
           if (clash) throw invalid(`"${clash.name}" listede zaten var; yeni firma yerine listeden seçin.`);
           const created = await tx.isgFirm.createManyAndReturn({
             data: [...newFirms.entries()].map(([matchKey, firm]) => ({
-              expertId: manager ? null : expertId,
+              // Eşleştirmeden yüklemede ad, uzmanın kendi listesine yazılır; ortak liste kalabalıklaşmaz
+              expertId: manager && !input.quick ? null : expertId,
               name: firm.name,
               matchKey,
-              isPrivate: !manager,
+              isPrivate: !manager || !!input.quick,
               createdById: actor.id,
             })),
             select: { id: true, matchKey: true },
@@ -530,7 +541,7 @@ export class IsgImportService {
             (firm) => firm.id,
           ),
           // Yöneticinin yüklemesinde açılan yeni firma atanmamıştır; listede görünsün
-          ...(manager ? createdFirmIds : []),
+          ...(manager && !input.quick ? createdFirmIds : []),
         ];
         const listedFirmIds = (
           await tx.isgListedFirm.createManyAndReturn({
@@ -651,7 +662,7 @@ export class IsgImportService {
 
     if (result.undo.entryIds.length) await IsgPlanService.touch(expertId, [toDateOnly(`${input.month}-01`)]);
     // Uzmanın eklediği yeni firmalar Kokpit'ten gelenlere benziyorsa uzmana sorulur
-    if (!manager && result.undo.createdFirmIds.length) await this.isg.suggestMatches(result.undo.createdFirmIds);
+    if ((!manager || input.quick) && result.undo.createdFirmIds.length) await this.isg.suggestMatches(result.undo.createdFirmIds);
     return result;
   }
 
@@ -745,9 +756,13 @@ export class IsgImportService {
     const manager = this.isg.canViewAll(actor);
     const mine = { expertId, createdById: actor.id };
     const deleted = await prisma.$transaction(async (tx) => {
-      const entries = await tx.isgCalendarEntry.deleteMany({
-        where: { ...mine, id: { in: undo.entryIds }, status: "PLANNED" },
+      const removable = { ...mine, id: { in: undo.entryIds }, status: "PLANNED" as const };
+      const visited = await tx.isgCalendarEntry.findMany({
+        where: { ...removable, firmId: { not: null } },
+        select: { firmId: true },
+        distinct: ["firmId"],
       });
+      const entries = await tx.isgCalendarEntry.deleteMany({ where: removable });
       await tx.isgCheckNote.deleteMany({ where: { ...mine, id: { in: undo.checkNoteIds }, month: input.month } });
       await tx.isgDayNote.deleteMany({
         where: {
@@ -757,6 +772,18 @@ export class IsgImportService {
       });
       await tx.isgFirm.deleteMany({
         where: { createdById: actor.id, id: { in: undo.createdFirmIds }, customerId: null, entries: { none: {} } },
+      });
+      // Toplu yüklemede iki uzmanın ortak firması ilkinin listesine açılır; ikisi de
+      // geri alınınca orada boş kalmasın
+      await tx.isgFirm.deleteMany({
+        where: {
+          createdById: actor.id,
+          id: { in: visited.map((entry) => entry.firmId!) },
+          isPrivate: true,
+          expertId: { not: expertId },
+          customerId: null,
+          entries: { none: {} },
+        },
       });
       // Kısa ad sonradan elle değiştirildiyse kalır
       for (const { firmId, shortName } of undo.shortNames ?? []) {
@@ -777,6 +804,21 @@ export class IsgImportService {
     await IsgPlanService.touch(expertId, [toDateOnly(`${input.month}-01`)]);
     return { deleted };
   }
+}
+
+/**
+ * Eşleştirmeden yükleme: soru sorulmaz. Yalnız kesin olan firma bağlanır; kalanlar
+ * Excel'deki adıyla uzmanın kendi listesine girer, uzman sonra kendisi eşleştirir.
+ */
+function quickChoice(row: NameRow): IsgImportChoice {
+  const { key, choice } = row;
+  if (choice?.action === "firm") {
+    const own = row.options.some((option) => option.id === choice.firmId && option.own);
+    if (row.state === "MATCHED" || own || row.reason === ALREADY_PLANNED) return choice;
+  }
+  if (row.canCreate) return { key, action: "new" };
+  // Aynı adda firma var (hizmeti bitmiş de olabilir): ikincisi açılmaz, ona bağlanır
+  return row.sameNameId ? { key, action: "firm", firmId: row.sameNameId } : { key, action: "skip" };
 }
 
 /** "EKOPACAK" ~ "EKOPACK AMBALAJ A.Ş.": unvanın başının hatalı yazımı, kısa ad olmaz */

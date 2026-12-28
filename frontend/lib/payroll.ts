@@ -163,6 +163,8 @@ export type Timesheet = {
   holidayDays: number;
   annualLeaveDays: number;
   paidLeaveDays: number;
+  /** Ücretli izinlerin içinden engelli / süreğen hastalıklı çocuk izni */
+  childCareLeaveDays: number;
   sickDays: number;
   unpaidLeaveDays: number;
   absentDays: number;
@@ -199,6 +201,7 @@ export type TimesheetInput = Pick<
   | "note"
 > & {
   premiumDays?: number;
+  childCareLeaveDays?: number;
   wageAmount?: string;
   paymentMethod?: PaymentMethod;
   overtime2Minutes?: number;
@@ -286,6 +289,9 @@ export type Slip = {
   employerSgk: string;
   employerUnemployment: string;
   treasuryDiscount: string;
+  /** SGK teşvik indirimi (06111 / 14857); eski bordrolarda yok */
+  incentiveDiscount?: string;
+  incentiveCode?: string | null;
   employerCost: string;
 };
 
@@ -397,6 +403,10 @@ export type TimesheetCard = {
   monthlyHours: number;
   /** Personel Parametreleri: ücret gün sayısı ve katsayılar */
   rates?: { monthDays: number; overtime1: number; overtime2: number; night: number; weekend: number; holiday: number };
+  /** Engelli / süreğen hastalıklı çocuk izni: bu yıl puantajlara giren gün ve hak */
+  childCare?: { eligible: boolean; used: number; limit: number; remaining: number; warnings: string[] };
+  /** Kişi bu ay engelli (raporu geçerli) */
+  disabled?: boolean;
   wageCard: WageCard | null;
   adjustments: { id: number; kind: AdjustmentKind; title: string; amount: string; note: string | null; recurringId: number | null }[];
   /** Yalnız Ek Ödeme ve Kesinti Fişleri'nden düzenlenen kalemler (net ek kazanç, brüt kesinti, bordroya aktarılmayan) */
@@ -636,6 +646,14 @@ export type PersonnelCardFields = {
   militaryStatus: string | null;
   educationLevel: string | null;
   applyDisabilityDeduction: boolean;
+  /** Sağlık kurulu raporundaki çalışma gücü kaybı oranı (%) */
+  disabilityRate: number | null;
+  disabilityReportDate: string | null;
+  /** Süreli raporun bitişi (boş: süresiz) */
+  disabilityReportUntil: string | null;
+  /** Bakmakla yükümlü olunan engelli yakının derecesi (0 = yok) */
+  dependentDisabilityDegree: number;
+  disabledChildCare: boolean;
   exConvict: boolean;
   terrorVictim: boolean;
   contractType: string;
@@ -835,12 +853,32 @@ export type AccountingVoucher = {
     date: string;
     description: string;
     personCount: number;
-    lines: { key: string; code: string; name: string; description: string; debit: string; credit: string }[];
+    lines: {
+      key: string;
+      code: string;
+      name: string;
+      /** Gider satırlarında masraf merkezi (puantajdan) */
+      costCenter?: string | null;
+      description: string;
+      debit: string;
+      credit: string;
+    }[];
+    /** Masraf merkezi özeti (maaş fişinde) */
+    costCenters?: {
+      costCenter: string;
+      personCount: number;
+      gross: string;
+      employerSgk: string;
+      employerUnemployment: string;
+      treasury: string;
+      employerCost: string;
+    }[];
     totalDebit: string;
     totalCredit: string;
     people: {
       sicilNo: string;
       name: string;
+      costCenter?: string | null;
       gross: string;
       employeeSgk: string;
       employeeUnemployment: string;
@@ -853,6 +891,7 @@ export type AccountingVoucher = {
       employerSgk: string;
       employerUnemployment: string;
       treasury: string;
+      incentive?: string;
     }[];
   }[];
 };
@@ -1041,6 +1080,34 @@ export const fetchGarnishmentPayments = (year: number, month: number) =>
 export const createGarnishmentPaymentList = (body: { year: number; month: number; ids: number[]; paymentDate: string }) =>
   apiFetch<GarnishmentPaymentResult>("/payroll/icra/payments", post(body));
 
+/** İcra müdürlüğüne aylık kesinti bildirim yazısı (bir kesinti = bir yazı) */
+export type GarnishmentNotice = GarnishmentPayment & {
+  tcNo: string | null;
+  jobTitle: string | null;
+  fileDate: string | null;
+  /** Netin oranı, ör. "1/4" */
+  ratio: string;
+  /** Aylık sabit tutar (varsa oran yerine) */
+  monthlyAmount: string | null;
+  netPay: string | null;
+  totalDebt: string;
+  paidToDate: string;
+  /** Toplam borç girilmemişse null */
+  remaining: string | null;
+  paymentDate: string | null;
+  employer: {
+    tradeName: string | null;
+    address: string | null;
+    taxOffice: string | null;
+    taxNumber: string | null;
+    sgkWorkplaceNo: string | null;
+  };
+};
+
+/** TC kimlik no içerir; backend EXPORT olarak loglar */
+export const fetchGarnishmentNotices = (body: { year: number; month: number; ids: number[] }) =>
+  apiFetch<{ year: number; month: number; notices: GarnishmentNotice[] }>("/payroll/icra/notices", post(body));
+
 // ---------------------------------------------------------------------------
 // Personel Parametreleri (DİA PER3000 / PER3001; backend: payroll-parameters.service.ts)
 // Sayılar metin: tutarlar "33030.00", yüzdeler "3" (yüzde 3), oranlar "0.00759"
@@ -1111,6 +1178,9 @@ export type AllowanceValues = {
   disability2: string;
   disability3: string;
   educationAllowanceCeiling: string;
+  disabledQuotaPercent: string;
+  disabledQuotaThreshold: string;
+  disabledPenalty: string;
 };
 export type SocialValues = {
   mealSgkDaily: string;
@@ -1614,6 +1684,8 @@ export type ViziteWorkplace = {
   connected: boolean;
   minutesLeft: number | null;
   kullaniciAdi: string | null;
+  /** Otomatik çekim (şifre hiçbir zaman gelmez) */
+  auto: { enabled: boolean; since: string | null; kullaniciAdi: string | null; lastAt: string | null; lastResult: string | null; lastError: string | null };
 };
 export type ViziteFetchResult = { found: number; created: number; updated: number; missing: string[]; skipped: string[]; limitReached: boolean };
 export const fetchViziteStatus = () => apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite");
@@ -1621,6 +1693,12 @@ export const connectVizite = (body: { workplaceId: number; kullaniciAdi: string;
   apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/baglan", post(body));
 export const disconnectVizite = (workplaceId: number) =>
   apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/baglantiyi-kes", post({ workplaceId }));
+export const enableViziteAuto = (body: { workplaceId: number; kullaniciAdi: string; isyeriKodu: string; sifre: string }) =>
+  apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/otomatik", post(body));
+export const disableViziteAuto = (workplaceId: number) =>
+  apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/otomatik-kapat", post({ workplaceId }));
+export const runViziteAutoNow = (workplaceId: number) =>
+  apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/otomatik-simdi", post({ workplaceId }));
 export const fetchFromVizite = (body: { workplaceId: number; mode: "DATE" | "TC"; date?: string; tcNo?: string }) =>
   apiFetch<ViziteFetchResult>("/payroll/vizite/raporlar", post(body));
 export const fetchViziteContact = (workplaceId: number) =>
@@ -1658,3 +1736,42 @@ export async function fetchReportFileBlob(reportId: number, fileId: number): Pro
   }
   return response.blob();
 }
+
+/** Engelli çalıştırma durumu: il ve firma bazında kontenjan */
+export type DisabilityStatus = {
+  asOf: string;
+  rate: number;
+  threshold: number;
+  penaltyPerPerson: string | null;
+  quota: {
+    company: string | null;
+    provinceCode: string | null;
+    province: string | null;
+    workers: number;
+    threshold: number;
+    percent: number;
+    disabled: number;
+    required: number;
+    missing: number;
+    monthlyPenalty: string | null;
+  }[];
+  people: {
+    userId: number;
+    sicilNo: string;
+    name: string;
+    company: string | null;
+    province: string | null;
+    degree: number;
+    rate: number | null;
+    reportDate: string | null;
+    reportUntil: string | null;
+    applyDeduction: boolean;
+    kanunNo: string | null;
+    warnings: string[];
+  }[];
+  dependents: { userId: number; sicilNo: string; name: string; degree: number }[];
+  childCare: { userId: number; sicilNo: string; name: string; eligible: boolean; used: number; remaining: number; warnings: string[] }[];
+  childCareLimit: number;
+};
+
+export const fetchDisabilityStatus = () => apiFetch<DisabilityStatus>("/payroll/disability");

@@ -5,6 +5,7 @@ import { loadPayrollParameters } from "./services/payroll/payroll-parameters.ser
 import { startRequestJobs } from "./modules/request/request.module.js";
 import { startProjectJobs } from "./modules/project/project.module.js";
 import { startDailyReportJobs } from "./modules/daily-report/daily-report.module.js";
+import { startViziteAutoFetch } from "./services/payroll/payroll-vizite.service.js";
 import { startDailyEntryJobs } from "./modules/daily-entry/daily-entry.module.js";
 
 import { startPdksJobs } from "./modules/pdks/pdks.module.js";
@@ -38,6 +39,7 @@ async function startServer() {
 
   // İzinler: gün sonu PDKS kontrolü ve "yıllık izninizden düşüldü" bildirimi
   startDailyReportJobs();
+  startViziteAutoFetch();
 
   // Araçlar: sabah "bugünkü planınızı girin" bildirimi
   startDailyEntryJobs();

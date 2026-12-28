@@ -3,6 +3,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { SGK_KANUNLAR } from "../constants/sgk-codes.js";
+import { getDisabilityStatus } from "../services/payroll/payroll-disability.service.js";
 import {
   adjustmentCreateSchema,
   slipDetailsSchema,
@@ -35,6 +36,7 @@ import {
   garnishmentCreateSchema,
   garnishmentDeleteSchema,
   garnishmentListSchema,
+  garnishmentNoticeSchema,
   garnishmentPaymentSchema,
   garnishmentUpdateSchema,
   adjustmentTypeSchema,
@@ -74,7 +76,9 @@ import {
 } from "../schemas/payroll.schema.js";
 import {
   createGarnishmentPaymentList,
+  getGarnishmentNotices,
   getGarnishmentPayments,
+  type GarnishmentNoticeInput,
   type GarnishmentPaymentInput,
 } from "../services/payroll/payroll-garnishment-payment.service.js";
 import {
@@ -92,6 +96,9 @@ import {
   saveViziteContact,
   viziteContact,
   viziteStatus,
+  enableViziteAuto,
+  disableViziteAuto,
+  runViziteAutoNow,
   type ViziteConnectInput,
   type ViziteFetchInput,
 } from "../services/payroll/payroll-vizite.service.js";
@@ -466,6 +473,14 @@ payrollRouter.post("/icra/payments", manage, validate(garnishmentPaymentSchema),
   createGarnishmentPaymentList(req.body as GarnishmentPaymentInput, req.user!.id),
 ));
 
+// Engelli çalıştırma durumu: il ve firma bazında kontenjan, engelli çalışanlar
+payrollRouter.get("/disability", manage, handle(() => getDisabilityStatus()));
+
+// Aylık kesinti bildirim yazısı (icra müdürlüğüne); TC içerir, EXPORT loglanır
+payrollRouter.post("/icra/notices", manage, validate(garnishmentNoticeSchema), handle((req) =>
+  getGarnishmentNotices(req.body as GarnishmentNoticeInput, req.user!.id),
+));
+
 payrollRouter.get("/icra", manage, validate(garnishmentListSchema), handle((req) =>
   listGarnishments((req.query.status as "active" | "closed" | "all" | undefined) ?? "active"),
 ));
@@ -617,6 +632,16 @@ payrollRouter.post("/vizite/baglantiyi-kes", manage, validate(viziteWorkplaceSch
 ));
 payrollRouter.post("/vizite/raporlar", manage, validate(viziteFetchSchema), handle((req) =>
   fetchFromVizite(req.body as ViziteFetchInput, req.user!.id),
+));
+// Otomatik çekim: şifre şifreli saklanır, sunucu her sabah raporları kendisi çeker
+payrollRouter.post("/vizite/otomatik", manage, validate(viziteConnectSchema), handle((req) =>
+  enableViziteAuto(req.body as ViziteConnectInput, req.user!.id),
+));
+payrollRouter.post("/vizite/otomatik-kapat", manage, validate(viziteWorkplaceSchema), handle((req) =>
+  disableViziteAuto((req.body as { workplaceId: number }).workplaceId, req.user!.id),
+));
+payrollRouter.post("/vizite/otomatik-simdi", manage, validate(viziteWorkplaceSchema), handle((req) =>
+  runViziteAutoNow((req.body as { workplaceId: number }).workplaceId, req.user!.id),
 ));
 payrollRouter.get("/vizite/iletisim", manage, validate(viziteWorkplaceQuerySchema), handle((req) =>
   viziteContact(Number((req.query as Record<string, string>).workplaceId), req.user!.id),

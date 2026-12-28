@@ -109,6 +109,7 @@ export const timesheetUpdateSchema = z.object({
     holidayDays: wholeDays("Resmi tatil"),
     annualLeaveDays: dayCount("Yıllık izin"),
     paidLeaveDays: dayCount("Ücretli izin"),
+    childCareLeaveDays: dayCount("Engelli çocuk izni").optional(),
     sickDays: dayCount("İstirahat"),
     unpaidLeaveDays: dayCount("Ücretsiz izin"),
     absentDays: dayCount("Devamsızlık"),
@@ -271,6 +272,11 @@ export const personnelCardSchema = z.object({
     militaryStatus: text60,
     educationLevel: text60,
     applyDisabilityDeduction: z.boolean().default(true),
+    disabilityRate: z.number().int().min(0).max(100).nullish().transform((v) => v ?? null),
+    disabilityReportDate: optionalDate,
+    disabilityReportUntil: optionalDate,
+    dependentDisabilityDegree: z.number().int().min(0).max(3).default(0),
+    disabledChildCare: z.boolean().default(false),
     exConvict: z.boolean().default(false),
     terrorVictim: z.boolean().default(false),
     contractType: z.enum(["INDEFINITE", "FIXED"]).default("INDEFINITE"),
@@ -425,6 +431,13 @@ export const garnishmentPaymentSchema = z.object({
     paymentDate: date("Ödeme tarihi"),
   }),
 });
+export const garnishmentNoticeSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    ids: z.array(id).min(1, "Bildirim yazısı için kesinti seçin.").max(1000),
+  }),
+});
 export const garnishmentUpdateSchema = z.object({ params: z.object({ id }), body: garnishmentBody });
 export const garnishmentDeleteSchema = z.object({
   body: z.object({ ids: z.array(id).min(1, "Silinecek dosyayı seçin.").max(500) }),
@@ -560,6 +573,9 @@ const parameterBody = z.object({
     disability2: dec("2. derece sakatlık indirimi"),
     disability3: dec("3. derece sakatlık indirimi"),
     educationAllowanceCeiling: dec("Eğitim tazminatı tavanı"),
+    disabledQuotaPercent: dec("Engelli kontenjan oranı").default("3"),
+    disabledQuotaThreshold: z.string().trim().regex(/^\d{1,6}$/, "Engelli kontenjan işçi sayısı tam sayı olmalı.").default("50"),
+    disabledPenalty: dec("Engelli eksik idari para cezası").default("37748"),
   }),
   social: z.object({
     mealSgkDaily: dec("Yemek parası SSK muafiyeti"),
@@ -713,7 +729,7 @@ export const workplaceSchema = z.object({
   }),
 });
 
-// SGK Vizite bağlantısı (Rapor Sorgulama). Şifre yalnız bağlanırken gelir, saklanmaz.
+// SGK Vizite bağlantısı (Rapor Sorgulama). Elle bağlanmada şifre saklanmaz; otomatik çekimde şifreli saklanır.
 export const viziteConnectSchema = z.object({
   body: z.object({
     workplaceId: id,
@@ -747,6 +763,7 @@ const accountKey = z.enum([
   "SGK_PAYABLE",
   "UNEMPLOYMENT_PAYABLE",
   "TREASURY_DISCOUNT",
+  "INCENTIVE_DISCOUNT",
   "INCOME_TAX_PAYABLE",
   "STAMP_TAX_PAYABLE",
   "BES_PAYABLE",

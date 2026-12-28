@@ -42,6 +42,7 @@ type DayKey =
   | "holidayDays"
   | "annualLeaveDays"
   | "paidLeaveDays"
+  | "childCareLeaveDays"
   | "unpaidLeaveDays"
   | "sickDays"
   | "absentDays"
@@ -99,6 +100,7 @@ function formFrom(card: TimesheetCard): Form {
       holidayDays: text(t.holidayDays),
       annualLeaveDays: text(t.annualLeaveDays),
       paidLeaveDays: text(t.paidLeaveDays),
+      childCareLeaveDays: text(t.childCareLeaveDays ?? 0),
       unpaidLeaveDays: text(t.unpaidLeaveDays),
       sickDays: text(t.sickDays),
       absentDays: text(t.absentDays),
@@ -154,6 +156,7 @@ function toInput(form: Form): TimesheetInput | string {
   if ([...Object.values(days), ...Object.values(hours)].some((value) => Number.isNaN(value))) {
     return "Gün ve saatlerden biri geçersiz. 0 ya da daha büyük sayı yazın.";
   }
+  if (days.childCareLeaveDays > days.paidLeaveDays) return "Engelli çocuk izni, diğer ücretli izin gününden fazla olamaz (onun içinden sayılır).";
   const late = Number(form.lateDeductionMinutes || "0");
   if (!Number.isInteger(late) || late < 0) return "Geç kalma kesintisi dakika olarak tam sayı olmalı.";
   const premium = form.premiumOverride.trim() ? Number(form.premiumOverride) : undefined;
@@ -467,6 +470,13 @@ export function PuantajKartiScreen() {
 
       {error && <Notice tone="error">{error}</Notice>}
       {notice && <Notice tone="success">{notice}</Notice>}
+      {card.disabled &&
+        (Object.values(form.hours).some((value) => num(value) > 0) || num(form.days.holidayWorkDays) > 0) && (
+          <Notice tone="error">
+            Engelli çalışan: bu ay fazla mesai, gece, hafta sonu ya da resmi tatil çalışması girildi. Engelli çalışana sağlığına uygun
+            olmayan fazla çalışma yaptırılmamalı; çalışmanın kişinin onayıyla ve sağlık durumuna uygun yapıldığını kontrol edin.
+          </Notice>
+        )}
       {t.noAttendanceData && (
         <Notice tone="info">Bu kişinin ÇSYS kaydı yok; iş günleri çalışılmış kabul edildi. İzin ve raporlar yine de işlendi.</Notice>
       )}
@@ -757,6 +767,21 @@ export function PuantajKartiScreen() {
                   </Field>
                   <Field label="Diğer ücretli izin (gün)">
                     <NumberInput label="Diğer ücretli izin" value={form.days.paidLeaveDays} onChange={setDay("paidLeaveDays")} />
+                  </Field>
+                  <Field label="Bunun engelli / süreğen hastalıklı çocuk izni (gün)">
+                    <NumberInput label="Engelli çocuk izni" value={form.days.childCareLeaveDays} onChange={setDay("childCareLeaveDays")} />
+                    <span>
+                      Ücretli, yılda en çok {card.childCare?.limit ?? 10} gün (İş K. ek md. 2). İzinlerde bu türle girilen günlerden kendiliğinden dolar.
+                      {card.childCare && (
+                        <>
+                          <br />
+                          {t.year} yılında puantajlara giren: {card.childCare.used.toLocaleString("tr-TR")} gün · kalan {card.childCare.remaining.toLocaleString("tr-TR")} gün
+                        </>
+                      )}
+                      {card.childCare?.warnings.map((w) => (
+                        <span key={w} className="block text-amber-700 dark:text-amber-300">{w}</span>
+                      ))}
+                    </span>
                   </Field>
                   <Field label="Kapsam dışı gün (giriş öncesi / çıkış sonrası)">
                     <NumberInput label="Kapsam dışı gün" value={form.days.outOfEmploymentDays} onChange={setDay("outOfEmploymentDays")} />

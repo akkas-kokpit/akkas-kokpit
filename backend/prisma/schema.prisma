@@ -1930,6 +1930,7 @@ enum LeaveType {
   ABSENCE // 15 Devamsızlık
   UNPAID_MATERNITY // 19 Ücretsiz Doğum İzni
   OTHER_UNPAID // 21 Diğer Ücretsiz İzin
+  DISABLED_CHILD // Engelli / süreğen hastalıklı çocuk izni (4857 ek md. 2): ücretli, yılda 10 iş günü
   EXCUSE // Eski: Mazeret izni (yeni izinde seçilemez)
   DUTY // Eski: Görevli (yeni izinde seçilemez)
   OTHER // Eski: Diğer (yeni izinde seçilemez)
@@ -5015,6 +5016,8 @@ model PayrollTimesheet {
   annualLeaveDays         Decimal                @default(0) @db.Decimal(5, 1)
   /// Diğer ücretli izinler (mazeret, görevli)
   paidLeaveDays           Decimal                @default(0) @db.Decimal(5, 1)
+  /// Ücretli izinlerin içinden: engelli / süreğen hastalıklı çocuk izni (4857 ek md. 2, yılda 10 gün)
+  childCareLeaveDays      Decimal                @default(0) @db.Decimal(5, 1)
   /// İstirahat (rapor): ücret ödenmez, prim gününden düşer
   sickDays                Decimal                @default(0) @db.Decimal(5, 1)
   unpaidLeaveDays         Decimal                @default(0) @db.Decimal(5, 1)
@@ -5152,6 +5155,10 @@ model PayrollSlip {
   employerSgk                   Decimal              @db.Decimal(14, 2)
   employerUnemployment          Decimal              @db.Decimal(14, 2)
   treasuryDiscount              Decimal              @db.Decimal(14, 2)
+  /// SGK teşvik kanunu (Ücret Kartı → kanun no): 06111, 14857; diğerlerinde boş
+  incentiveCode                 String?
+  /// Teşvik indirimi: işveren SGK hissesinden Hazine/İşsizlik Fonu'nca karşılanan (hazine indirimi hariç)
+  incentiveDiscount             Decimal              @default(0) @db.Decimal(14, 2)
   employerCost                  Decimal              @db.Decimal(14, 2)
   calculatedAt                  DateTime             @default(now())
   /// Banka maaş ödeme listesine aktarıldığı dosya (Personel Puantaj Listesi "B")
@@ -5204,6 +5211,15 @@ model PayrollPersonnelCard {
   militaryStatus           String?
   educationLevel           String?
   applyDisabilityDeduction Boolean   @default(true)
+  /// Sağlık kurulu raporundaki çalışma gücü kaybı oranı (%); derece buradan: ≥80 1., 60–79 2., 40–59 3.
+  disabilityRate           Int?
+  disabilityReportDate     DateTime? @db.Date
+  /// Süreli raporun bitişi (boş: süresiz). Bitince engellilik indirimi uygulanmaz.
+  disabilityReportUntil    DateTime? @db.Date
+  /// Bakmakla yükümlü olunan engelli yakının derecesi (GVK md. 31; 0 = yok)
+  dependentDisabilityDegree Int      @default(0)
+  /// En az %70 engelli ya da süreğen hastalığı olan çocuk (hastalık raporu): yılda 10 gün ücretli izin hakkı
+  disabledChildCare         Boolean   @default(false)
   exConvict                Boolean   @default(false)
   terrorVictim             Boolean   @default(false)
   /// INDEFINITE (belirsiz süreli), FIXED (belirli süreli)
@@ -5413,8 +5429,20 @@ model PayrollSgkWorkplace {
   /// SGK belgesine yazılan adres (en fazla 50 karakter)
   adres       String
   vergiNo     String?
-  /// SGK Vizite işyeri kodu (4 hane). Şifre saklanmaz: bağlanırken sorulur.
+  /// SGK Vizite işyeri kodu (4 hane)
   viziteIsyeriKodu String?
+  /// Otomatik rapor çekimi: Vizite kullanıcı kodu ve şifreli web servis şifresi (utils/crypto).
+  /// Şifre ekrana hiç geri verilmez; boşsa otomatik çekim yapılmaz, bağlanırken sorulur.
+  viziteKullaniciAdi String?
+  viziteSifreEnc     String?
+  viziteOtomatik     Boolean   @default(false)
+  /// Otomatik çekimi açan kullanıcı; çekilen raporlar onun adına kaydedilir
+  viziteOtomatikAcanId Int?
+  /// Otomatik çekimin açıldığı an: ilk çekim ertesi sabah yapılır (açıldığı gün çekilmez)
+  viziteOtomatikAcilis DateTime?
+  viziteSonCekim     DateTime?
+  viziteSonSonuc     String?
+  viziteSonHata      String?
   isActive    Boolean  @default(true)
   updatedById Int?
   createdAt   DateTime @default(now())
