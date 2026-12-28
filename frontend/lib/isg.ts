@@ -297,6 +297,17 @@ export function setIsgVisitor(firmIds: number[], expertId: number | null) {
   });
 }
 
+/** Firmaların işyeri hekimi (null = boşalt) */
+export function setIsgPhysician(
+  firmIds: number[],
+  physicianName: string | null,
+) {
+  return apiFetch<{ updated: number }>("/isg/firms/physician", {
+    method: "POST",
+    body: JSON.stringify({ firmIds, physicianName }),
+  });
+}
+
 /** Yönetici: seçilen firmaları uzmana atar (null = atamayı kaldır) */
 export function assignIsgFirms(firmIds: number[], expertId: number | null) {
   return apiFetch<{ updated: number }>("/isg/firms/assign", {

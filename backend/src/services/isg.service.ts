@@ -986,6 +986,23 @@ export class IsgService {
   }
 
   /**
+   * Firmaların işyeri hekimi. Atama izni olan her firmada, diğerleri yalnız
+   * düzenleyebildiği firmada değiştirir. Takvimdeki eski ziyaretler değişmez.
+   */
+  async setPhysician(actor: IsgActor, input: { firmIds: number[]; physicianName?: string | null }) {
+    const ids = [...new Set(input.firmIds)];
+    if (!this.canAssign(actor)) {
+      const firms = await prisma.isgFirm.findMany({ where: { id: { in: ids } }, select: { expertId: true } });
+      for (const firm of firms) this.assertFirmEditor(actor, firm.expertId);
+    }
+    const { count } = await prisma.isgFirm.updateMany({
+      where: { id: { in: ids } },
+      data: { physicianName: cleanText(input.physicianName) },
+    });
+    return { updated: count };
+  }
+
+  /**
    * Firmaya giden uzmanı seçer (atama izni). Firma o uzmanın listesine eklenir,
    * önceki giden uzman firmaya atalı değilse onun listesinden çıkar. Atama ve
    * takvimdeki ziyaretler değişmez.

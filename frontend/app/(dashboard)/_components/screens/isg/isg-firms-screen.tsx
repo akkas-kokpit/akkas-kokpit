@@ -28,6 +28,7 @@ import { registryIdOf } from "@/lib/customers";
 import {
   assignIsgFirms,
   listIsgFirm,
+  setIsgPhysician,
   setIsgVisitor,
   unlistIsgFirm,
   releaseIsgFirm,
@@ -239,6 +240,22 @@ export function IsgFirmsScreen() {
     }
   };
 
+  const setPhysician = async (ids: number[], name: string | null) => {
+    try {
+      const result = await setIsgPhysician(ids, name);
+      showToast({
+        kind: "success",
+        title: name
+          ? `${result.updated} firmanın işyeri hekimi ${name}.`
+          : `${result.updated} firmanın işyeri hekimi kaldırıldı.`,
+      });
+      setSelected(new Set());
+      reload();
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    }
+  };
+
   const setVisitor = async (ids: number[], expertId: number | null) => {
     try {
       const result = await setIsgVisitor(ids, expertId);
@@ -356,7 +373,7 @@ export function IsgFirmsScreen() {
                 setSelecting(!selecting);
                 setSelected(new Set());
               }}
-              title="Birden çok firmanın atalı ya da giden uzmanını birlikte değiştirin"
+              title="Birden çok firmanın atalı uzmanını, giden uzmanını ya da hekimini birlikte değiştirin"
             >
               {selecting ? <X aria-hidden /> : <ListChecks aria-hidden />}
               {selecting ? "Seçimi kapat" : "Seç"}
@@ -450,7 +467,7 @@ export function IsgFirmsScreen() {
         </div>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-          <table className="w-full min-w-[960px] text-sm">
+          <table className="w-full min-w-[1040px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted-foreground">
                 {bulk && (
@@ -616,7 +633,39 @@ export function IsgFirmsScreen() {
                       onChange={(expertId) => setVisitor([firm.id], expertId)}
                     />
                   </td>
-                  <td className="px-3 py-1.5">{firm.physicianName ?? "–"}</td>
+                  <td className="px-3 py-1.5">
+                    {canAssign || firm.canEdit ? (
+                      <select
+                        value={firm.physicianName ?? ""}
+                        onChange={(event) =>
+                          setPhysician([firm.id], event.target.value || null)
+                        }
+                        aria-label={`${firm.name} işyeri hekimi`}
+                        className={cn(
+                          ISG_SELECT_CLASS,
+                          "h-7 w-40 text-sm",
+                          !firm.physicianName && "text-muted-foreground",
+                        )}
+                      >
+                        <option value="">Seçilmemiş</option>
+                        {firm.physicianName &&
+                          !physicianSuggestions.includes(
+                            firm.physicianName,
+                          ) && (
+                            <option value={firm.physicianName}>
+                              {firm.physicianName}
+                            </option>
+                          )}
+                        {physicianSuggestions.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      (firm.physicianName ?? "–")
+                    )}
+                  </td>
                   <td className="px-3 py-1.5 text-center tabular-nums">
                     {firm.monthlyVisits}
                   </td>
@@ -657,6 +706,8 @@ export function IsgFirmsScreen() {
           experts={expert.experts}
           onAssign={(expertId) => assign([...selected], expertId)}
           onSetVisitor={(expertId) => setVisitor([...selected], expertId)}
+          physicians={physicianSuggestions}
+          onSetPhysician={(name) => setPhysician([...selected], name)}
           onClear={() => setSelected(new Set())}
         />
       )}
@@ -811,21 +862,27 @@ function VisitorCell({
   );
 }
 
-/** Seçili firmalar için alt çubuk: atalı ya da giden uzmanı birlikte değiştir */
+/** Seçili firmalar için alt çubuk: atalı uzmanı, giden uzmanı ya da hekimi birlikte değiştir */
 function BulkAssignBar({
   count,
   experts,
   onAssign,
   onSetVisitor,
+  physicians,
+  onSetPhysician,
   onClear,
 }: {
   count: number;
   experts: IsgExpert[];
   onAssign: (expertId: number | null) => Promise<void>;
   onSetVisitor: (expertId: number | null) => Promise<void>;
+  physicians: string[];
+  onSetPhysician: (name: string | null) => Promise<void>;
   onClear: () => void;
 }) {
-  const [role, setRole] = useState<"assigned" | "visitor">("assigned");
+  const [role, setRole] = useState<"assigned" | "visitor" | "physician">(
+    "assigned",
+  );
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -835,27 +892,39 @@ function BulkAssignBar({
         <span className="text-sm font-medium">{count} firma seçildi</span>
         <select
           value={role}
-          onChange={(event) =>
-            setRole(event.target.value as "assigned" | "visitor")
-          }
+          onChange={(event) => {
+            setRole(event.target.value as typeof role);
+            setTarget("");
+          }}
           aria-label="Ne değişecek"
           className={cn(ISG_SELECT_CLASS, "h-8 w-36")}
         >
           <option value="assigned">Atalı uzman</option>
           <option value="visitor">Giden uzman</option>
+          <option value="physician">İşyeri hekimi</option>
         </select>
         <select
           value={target}
           onChange={(event) => setTarget(event.target.value)}
-          aria-label="Atanacak uzman"
+          aria-label={
+            role === "physician" ? "Seçilecek hekim" : "Atanacak uzman"
+          }
           className={cn(ISG_SELECT_CLASS, "h-8 w-56")}
         >
-          <option value="">Uzman seçin…</option>
-          {experts.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
+          <option value="">
+            {role === "physician" ? "Hekim seçin…" : "Uzman seçin…"}
+          </option>
+          {role === "physician"
+            ? physicians.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))
+            : experts.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
           <option value="none">
             {role === "assigned" ? "Atamayı kaldır" : "Seçimi kaldır"}
           </option>
@@ -865,8 +934,13 @@ function BulkAssignBar({
           disabled={!target || busy}
           onClick={async () => {
             setBusy(true);
-            const expertId = target === "none" ? null : Number(target);
-            await (role === "assigned" ? onAssign : onSetVisitor)(expertId);
+            const cleared = target === "none";
+            if (role === "physician")
+              await onSetPhysician(cleared ? null : target);
+            else
+              await (role === "assigned" ? onAssign : onSetVisitor)(
+                cleared ? null : Number(target),
+              );
             setBusy(false);
             setTarget("");
           }}

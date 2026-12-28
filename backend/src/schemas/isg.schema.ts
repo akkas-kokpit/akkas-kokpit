@@ -173,6 +173,13 @@ export const isgMonthQuerySchema = z.object({
   query: z.object({ month, expertId: id("Uzman seçimi geçersiz.").optional() }).loose(),
 });
 
+export const setIsgPhysicianSchema = z.object({
+  body: z.object({
+    firmIds: z.array(id("Firma seçimi geçersiz."), { error: "Firma seçin." }).min(1, "Firma seçin.").max(2000),
+    physicianName: optionalText(120, "İşyeri hekimi"),
+  }),
+});
+
 export const assignIsgFirmsSchema = z.object({
   body: z.object({
     firmIds: z

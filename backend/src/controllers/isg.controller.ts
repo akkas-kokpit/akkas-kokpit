@@ -113,6 +113,10 @@ export class IsgController {
     res.status(HTTP_STATUS.OK).json(await this.service.setVisitor(actorOf(req), req.body));
   });
 
+  setPhysician = handle(async (req, res) => {
+    res.status(HTTP_STATUS.OK).json(await this.service.setPhysician(actorOf(req), req.body));
+  });
+
   osgbImportPreview = handle(async (req, res) => {
     res.status(HTTP_STATUS.OK).json(await this.service.osgbImportPreview(actorOf(req)));
   });

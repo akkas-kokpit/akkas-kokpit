@@ -12,6 +12,7 @@ import {
   addIsgCheckNoteSchema,
   updateIsgCheckNoteSchema,
   assignIsgFirmsSchema,
+  setIsgPhysicianSchema,
   answerIsgFirmMatchSchema,
   linkIsgFirmSchema,
   copyIsgMonthSchema,
@@ -72,6 +73,7 @@ isgRouter.post(
   validate(assignIsgFirmsSchema),
   isgController.setVisitor,
 );
+isgRouter.post("/firms/physician", firms, validate(setIsgPhysicianSchema), isgController.setPhysician);
 isgRouter.get("/firms/osgb-import", requirePermission("isg:view-all"), isgController.osgbImportPreview);
 isgRouter.post("/firms/osgb-import", requirePermission("isg:view-all"), isgController.importOsgbFirms);
 isgRouter.post("/firms", firms, validate(createIsgFirmsSchema), isgController.createFirms);
