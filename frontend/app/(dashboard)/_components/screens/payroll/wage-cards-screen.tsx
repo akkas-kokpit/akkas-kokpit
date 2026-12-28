@@ -344,6 +344,11 @@ function WageCardPanel({
             ))}
           </select>
         </FormField>
+        {disability > 0 && kanun !== "14857" && (
+          <p className="-mt-2 text-xs text-amber-700 dark:text-amber-300">
+            Engelli çalışan: kanun no 14857 seçilirse SGK işveren payı teşvikle karşılanır (e-SGK&apos;da tanımlı olmalı).
+          </p>
+        )}
 
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={bes} onChange={(e) => setBes(e.target.checked)} className="size-4 accent-teal-600" />

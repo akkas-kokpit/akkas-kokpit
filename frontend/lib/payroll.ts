@@ -639,6 +639,13 @@ export type PersonnelCardFields = {
   militaryStatus: string | null;
   educationLevel: string | null;
   applyDisabilityDeduction: boolean;
+  /** Sağlık kurulu raporundaki çalışma gücü kaybı oranı (%) */
+  disabilityRate: number | null;
+  disabilityReportDate: string | null;
+  /** Süreli raporun bitişi (boş: süresiz) */
+  disabilityReportUntil: string | null;
+  /** Bakmakla yükümlü olunan engelli yakının derecesi (0 = yok) */
+  dependentDisabilityDegree: number;
   exConvict: boolean;
   terrorVictim: boolean;
   contractType: string;
@@ -1710,3 +1717,38 @@ export async function fetchReportFileBlob(reportId: number, fileId: number): Pro
   }
   return response.blob();
 }
+
+/** Engelli çalıştırma durumu: il ve firma bazında kontenjan */
+export type DisabilityStatus = {
+  asOf: string;
+  rate: number;
+  threshold: number;
+  penaltyPerPerson: string | null;
+  quota: {
+    company: string | null;
+    provinceCode: string | null;
+    province: string | null;
+    workers: number;
+    disabled: number;
+    required: number;
+    missing: number;
+    monthlyPenalty: string | null;
+  }[];
+  people: {
+    userId: number;
+    sicilNo: string;
+    name: string;
+    company: string | null;
+    province: string | null;
+    degree: number;
+    rate: number | null;
+    reportDate: string | null;
+    reportUntil: string | null;
+    applyDeduction: boolean;
+    kanunNo: string | null;
+    warnings: string[];
+  }[];
+  dependents: { userId: number; sicilNo: string; name: string; degree: number }[];
+};
+
+export const fetchDisabilityStatus = () => apiFetch<DisabilityStatus>("/payroll/disability");

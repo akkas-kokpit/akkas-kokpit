@@ -3,6 +3,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { SGK_KANUNLAR } from "../constants/sgk-codes.js";
+import { getDisabilityStatus } from "../services/payroll/payroll-disability.service.js";
 import {
   adjustmentCreateSchema,
   slipDetailsSchema,
@@ -468,6 +469,9 @@ payrollRouter.get("/icra/payments", manage, validate(periodQuerySchema), handle(
 payrollRouter.post("/icra/payments", manage, validate(garnishmentPaymentSchema), handle((req) =>
   createGarnishmentPaymentList(req.body as GarnishmentPaymentInput, req.user!.id),
 ));
+
+// Engelli çalıştırma durumu: il ve firma bazında kontenjan, engelli çalışanlar
+payrollRouter.get("/disability", manage, handle(() => getDisabilityStatus()));
 
 // Aylık kesinti bildirim yazısı (icra müdürlüğüne); TC içerir, EXPORT loglanır
 payrollRouter.post("/icra/notices", manage, validate(garnishmentNoticeSchema), handle((req) =>

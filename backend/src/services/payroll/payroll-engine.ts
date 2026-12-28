@@ -69,6 +69,11 @@ export type MonthlyPayrollInput = {
   besEnrolled: boolean;
   /** Engellilik derecesi (0: yok) */
   disabilityDegree?: 0 | 1 | 2 | 3;
+  /**
+   * Bakmakla yükümlü olunan engelli yakının derecesi (GVK md. 31, 0: yok).
+   * İndirimi çalışanın kendi engellilik indirimine eklenir.
+   */
+  dependentDisabilityDegree?: 0 | 1 | 2 | 3;
   /** 5510 Hazine indirimi: "none" | "standard" (2 puan) | "manufacturing" (5 puan) */
   treasuryDiscount?: "none" | "standard" | "manufacturing";
   /** Emekli çalışan: SGDP (sosyal güvenlik destek primi) kesilir */
@@ -142,7 +147,8 @@ function computeMonth(input: MonthlyPayrollInput) {
   const employeeUnemployment = sgdp ? ZERO : round2(mul(sgkBase, money(p.employeeUnemploymentRate)));
 
   const disabilityDeduction =
-    input.disabilityDegree ? money(p.disabilityDeduction[input.disabilityDegree]) : ZERO;
+    (input.disabilityDegree ? money(p.disabilityDeduction[input.disabilityDegree]) : ZERO) +
+    (input.dependentDisabilityDegree ? money(p.disabilityDeduction[input.dependentDisabilityDegree]) : ZERO);
   const incomeTaxBase = max(ZERO, gross - employeeSgk - employeeUnemployment - disabilityDeduction);
 
   // Kümülatif gelir vergisi

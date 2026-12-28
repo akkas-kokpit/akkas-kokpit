@@ -11,7 +11,7 @@ import { AppError } from "../../errors/app-error.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { HTTP_STATUS } from "../../utils/http-status.js";
 import { money, toFixed2 } from "./money.js";
-import { recalculateUsers } from "./payroll.service.js";
+import { disabilityDegreeOf, recalculateUsers } from "./payroll.service.js";
 
 function notFound(message: string, code: string): never {
   throw new AppError(message, { statusCode: HTTP_STATUS.NOT_FOUND, code });
@@ -45,6 +45,11 @@ export type PersonnelCardInput = {
   militaryStatus: string | null;
   educationLevel: string | null;
   applyDisabilityDeduction: boolean;
+  /** Rapordaki çalışma gücü kaybı oranı (%) */
+  disabilityRate: number | null;
+  disabilityReportDate: string | null;
+  disabilityReportUntil: string | null;
+  dependentDisabilityDegree: number;
   exConvict: boolean;
   terrorVictim: boolean;
   contractType: string;
@@ -106,6 +111,8 @@ function serializeCard(card: NonNullable<Awaited<ReturnType<typeof prisma.payrol
     ...rest,
     graduationDate: dateOnly(card.graduationDate),
     contractEndDate: dateOnly(card.contractEndDate),
+    disabilityReportDate: dateOnly(card.disabilityReportDate),
+    disabilityReportUntil: dateOnly(card.disabilityReportUntil),
     seniorityDate: dateOnly(card.seniorityDate),
     leaveSeniorityDate: dateOnly(card.leaveSeniorityDate),
     kbs: (card.kbs as ListItem | null) ?? null,
@@ -139,6 +146,10 @@ function emptyCard(defaults: { fatherName: string | null; motherName: string | n
     militaryStatus: null,
     educationLevel: null,
     applyDisabilityDeduction: true,
+    disabilityRate: null,
+    disabilityReportDate: null,
+    disabilityReportUntil: null,
+    dependentDisabilityDegree: 0,
     exConvict: false,
     terrorVictim: false,
     contractType: "INDEFINITE",
@@ -301,6 +312,10 @@ export async function savePersonnelCard(userId: number, input: PersonnelCardInpu
     contractType: input.contractType,
     kvkkConsent: input.kvkkConsent,
     applyDisabilityDeduction: input.applyDisabilityDeduction,
+    disabilityRate: input.disabilityRate,
+    disabilityReportDate: toDate(input.disabilityReportDate),
+    disabilityReportUntil: toDate(input.disabilityReportUntil),
+    dependentDisabilityDegree: input.dependentDisabilityDegree,
     exConvict: input.exConvict,
     terrorVictim: input.terrorVictim,
     spouseWorking: input.spouseWorking,
@@ -314,17 +329,37 @@ export async function savePersonnelCard(userId: number, input: PersonnelCardInpu
     experience: input.experience,
     updatedById: actorId,
   };
-  const previous = await prisma.payrollPersonnelCard.findUnique({ where: { userId }, select: { insuranceGroup: true } });
+  const previous = await prisma.payrollPersonnelCard.findUnique({
+    where: { userId },
+    select: {
+      insuranceGroup: true,
+      applyDisabilityDeduction: true,
+      disabilityRate: true,
+      disabilityReportUntil: true,
+      dependentDisabilityDegree: true,
+    },
+  });
   await prisma.payrollPersonnelCard.upsert({
     where: { userId },
     create: { userId, ...data },
     update: data,
   });
-  // Sigorta grubu değişti (ör. Emekli/SGDP): açık aylardaki bordrolar yeniden hesaplanır
-  if ((previous?.insuranceGroup ?? "SIGORTALI") !== input.insuranceGroup) {
-    await syncPartTimeReason(userId, input.insuranceGroup === "KISMI");
-    await recalculateOpenMonths(userId);
+  // Rapordaki oran girildiyse Ücret Kartı'ndaki derece de ona göre
+  if (input.disabilityRate != null) {
+    await prisma.payrollWageCard.updateMany({
+      where: { userId },
+      data: { disabilityDegree: disabilityDegreeOf(input.disabilityRate) },
+    });
   }
+  const groupChanged = (previous?.insuranceGroup ?? "SIGORTALI") !== input.insuranceGroup;
+  if (groupChanged) await syncPartTimeReason(userId, input.insuranceGroup === "KISMI");
+  const disabilityChanged =
+    (previous?.applyDisabilityDeduction ?? true) !== input.applyDisabilityDeduction ||
+    (previous?.disabilityRate ?? null) !== input.disabilityRate ||
+    (dateOnly(previous?.disabilityReportUntil ?? null) ?? null) !== (input.disabilityReportUntil ?? null) ||
+    (previous?.dependentDisabilityDegree ?? 0) !== input.dependentDisabilityDegree;
+  // Sigorta grubu ya da engellilik değişti: açık aylardaki bordrolar yeniden hesaplanır
+  if (groupChanged || disabilityChanged) await recalculateOpenMonths(userId);
   return getPersonnelCard(userId);
 }
 

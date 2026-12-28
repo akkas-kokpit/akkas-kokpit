@@ -5208,6 +5208,13 @@ model PayrollPersonnelCard {
   militaryStatus           String?
   educationLevel           String?
   applyDisabilityDeduction Boolean   @default(true)
+  /// Sağlık kurulu raporundaki çalışma gücü kaybı oranı (%); derece buradan: ≥80 1., 60–79 2., 40–59 3.
+  disabilityRate           Int?
+  disabilityReportDate     DateTime? @db.Date
+  /// Süreli raporun bitişi (boş: süresiz). Bitince engellilik indirimi uygulanmaz.
+  disabilityReportUntil    DateTime? @db.Date
+  /// Bakmakla yükümlü olunan engelli yakının derecesi (GVK md. 31; 0 = yok)
+  dependentDisabilityDegree Int      @default(0)
   exConvict                Boolean   @default(false)
   terrorVictim             Boolean   @default(false)
   /// INDEFINITE (belirsiz süreli), FIXED (belirli süreli)

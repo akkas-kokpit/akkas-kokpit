@@ -1,0 +1,61 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { setParameterSets } from "../src/constants/payroll-params.js";
+import { money, ZERO } from "../src/services/payroll/money.js";
+import { calculateMonthlyPayroll } from "../src/services/payroll/payroll-engine.js";
+import { disabilityDegreeOf, disabilityDegrees } from "../src/services/payroll/payroll.service.js";
+import { provinceCodeOf, provinceName, requiredDisabled } from "../src/services/payroll/payroll-disability.service.js";
+import { GENEL_2026 } from "./fixtures/payroll-parameters-2026.js";
+
+setParameterSets([GENEL_2026]);
+
+test("derece rapordaki orandan: ≥80 1., 60–79 2., 40–59 3., altı yok", () => {
+  assert.equal(disabilityDegreeOf(85), 1);
+  assert.equal(disabilityDegreeOf(80), 1);
+  assert.equal(disabilityDegreeOf(79), 2);
+  assert.equal(disabilityDegreeOf(60), 2);
+  assert.equal(disabilityDegreeOf(40), 3);
+  assert.equal(disabilityDegreeOf(39), 0);
+  assert.equal(disabilityDegreeOf(null), 0);
+});
+
+test("indirim: oran ücret kartındaki dereceden önce gelir; kapalıysa ya da rapor bittiyse uygulanmaz", () => {
+  const info = (over: object) => ({ apply: true, rate: null, reportUntil: null, dependentDegree: 0, ...over });
+  assert.deepEqual(disabilityDegrees(3, info({ rate: 82 }), 2026, 5), { own: 1, dependent: 0 });
+  assert.deepEqual(disabilityDegrees(2, undefined, 2026, 5), { own: 2, dependent: 0 });
+  assert.deepEqual(disabilityDegrees(2, info({ apply: false, dependentDegree: 1 }), 2026, 5), { own: 0, dependent: 0 });
+  // Rapor 30 Nisan'da bitti: Mayıs'ta yok, Nisan'da var
+  const until = new Date(Date.UTC(2026, 3, 30));
+  assert.equal(disabilityDegrees(2, info({ reportUntil: until }), 2026, 5).own, 0);
+  assert.equal(disabilityDegrees(2, info({ reportUntil: until }), 2026, 4).own, 2);
+  assert.deepEqual(disabilityDegrees(0, info({ dependentDegree: 2 }), 2026, 5), { own: 0, dependent: 2 });
+});
+
+test("bakmakla yükümlü engelli yakın: indirimi çalışanınkine eklenir (2026: 12.000 / 7.000 / 3.000)", () => {
+  const base = { year: 2026, month: 3, grossEarnings: money("60000"), cumulativeTaxBaseBefore: ZERO, besEnrolled: false };
+  assert.equal(calculateMonthlyPayroll({ ...base, disabilityDegree: 2 }).disabilityDeduction, money("7000"));
+  assert.equal(calculateMonthlyPayroll({ ...base, dependentDisabilityDegree: 3 }).disabilityDeduction, money("3000"));
+  assert.equal(
+    calculateMonthlyPayroll({ ...base, disabilityDegree: 1, dependentDisabilityDegree: 3 }).disabilityDeduction,
+    money("15000"),
+  );
+});
+
+test("kontenjan: 50 işçiden itibaren %3, yarım ve üzeri tama", () => {
+  assert.equal(requiredDisabled(49), 0);
+  assert.equal(requiredDisabled(50), 2);
+  assert.equal(requiredDisabled(60), 2);
+  assert.equal(requiredDisabled(83), 2);
+  assert.equal(requiredDisabled(84), 3);
+  assert.equal(requiredDisabled(140), 4);
+});
+
+test("sicil numarasından il", () => {
+  // mahiyet 2 + işkolu 4771 + 01 + 01 + sıra 0123456 + il 034 + ilçe 01 (+ kontrol, aracı)
+  assert.equal(provinceCodeOf("247710101012345603401"), "034");
+  assert.equal(provinceCodeOf("24771010101234560340199000"), "034");
+  assert.equal(provinceName("034"), "İstanbul");
+  assert.equal(provinceName("006"), "Ankara");
+  assert.equal(provinceCodeOf("123"), null);
+});

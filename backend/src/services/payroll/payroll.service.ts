@@ -1309,7 +1309,47 @@ type CardForPay = NonNullable<Awaited<ReturnType<typeof prisma.payrollWageCard.f
   trainee?: boolean;
   /** SGK teşvik kanunu (Ücret Kartı → kanun no) */
   incentive?: string | null;
+  /** Personel Kartı'ndaki engellilik bilgileri */
+  disability?: DisabilityInfo;
 };
+
+type DisabilityInfo = {
+  /** "Sakatlık indirimi uygulansın mı?" */
+  apply: boolean;
+  /** Rapordaki oran (%); varsa derece buradan */
+  rate: number | null;
+  /** Süreli raporun bitişi (boş: süresiz) */
+  reportUntil: Date | null;
+  dependentDegree: number;
+};
+
+/** Çalışma gücü kaybı oranından engellilik derecesi (GVK md. 31): ≥80 1., 60–79 2., 40–59 3. */
+export function disabilityDegreeOf(rate: number | null | undefined): 0 | 1 | 2 | 3 {
+  if (rate == null) return 0;
+  if (rate >= 80) return 1;
+  if (rate >= 60) return 2;
+  if (rate >= 40) return 3;
+  return 0;
+}
+
+/**
+ * Ayın engellilik indirimi dereceleri. Derece rapordaki orandan, oran yoksa
+ * Ücret Kartı'ndaki dereceden. "İndirim uygulansın mı" hayırsa ya da süreli
+ * rapor ay başından önce bittiyse kendi indirimi uygulanmaz.
+ */
+export function disabilityDegrees(
+  wageDegree: number,
+  info: DisabilityInfo | undefined,
+  year: number,
+  month: number,
+): { own: 0 | 1 | 2 | 3; dependent: 0 | 1 | 2 | 3 } {
+  const clamp = (value: number) => Math.min(3, Math.max(0, value)) as 0 | 1 | 2 | 3;
+  if (info && !info.apply) return { own: 0, dependent: 0 };
+  const monthStart = new Date(Date.UTC(year, month - 1, 1));
+  const expired = Boolean(info?.reportUntil && info.reportUntil < monthStart);
+  const own = expired ? 0 : info?.rate != null ? disabilityDegreeOf(info.rate) : clamp(wageDegree);
+  return { own, dependent: clamp(info?.dependentDegree ?? 0) };
+}
 
 /**
  * Personel Kartı'ndaki sigorta grubundan hesaba giren durum:
@@ -1318,8 +1358,15 @@ type CardForPay = NonNullable<Awaited<ReturnType<typeof prisma.payrollWageCard.f
 async function insuranceFlags(userIds: number[]) {
   const [rows, sgkPeople] = await Promise.all([
     prisma.payrollPersonnelCard.findMany({
-      where: { userId: { in: userIds }, insuranceGroup: { in: ["EMEKLI", "CIRAK", "STAJYER"] } },
-      select: { userId: true, insuranceGroup: true },
+      where: { userId: { in: userIds } },
+      select: {
+        userId: true,
+        insuranceGroup: true,
+        applyDisabilityDeduction: true,
+        disabilityRate: true,
+        disabilityReportUntil: true,
+        dependentDisabilityDegree: true,
+      },
     }),
     // SGK teşvik kanunu (Ücret Kartı / E-Bildirge → Personel SGK Bilgileri)
     prisma.payrollSgkPerson.findMany({
@@ -1327,24 +1374,35 @@ async function insuranceFlags(userIds: number[]) {
       select: { userId: true, kanunNo: true },
     }),
   ]);
-  const groupOf = new Map(rows.map((row) => [row.userId, row.insuranceGroup]));
+  const cardOf = new Map(rows.map((row) => [row.userId, row]));
   const kanunOf = new Map(sgkPeople.map((row) => [row.userId, row.kanunNo]));
   return (userId: number) => {
-    const group = groupOf.get(userId);
+    const card = cardOf.get(userId);
+    const group = card?.insuranceGroup;
     return {
       sgdp: group === "EMEKLI",
       trainee: group === "CIRAK" || group === "STAJYER",
       incentive: kanunOf.get(userId) ?? null,
+      disability: card
+        ? {
+            apply: card.applyDisabilityDeduction,
+            rate: card.disabilityRate,
+            reportUntil: card.disabilityReportUntil,
+            dependentDegree: card.dependentDisabilityDegree,
+          }
+        : undefined,
     };
   };
 }
 type SheetRow = NonNullable<Awaited<ReturnType<typeof prisma.payrollTimesheet.findUnique>>>;
 type AdjustmentRow = Awaited<ReturnType<typeof prisma.payrollAdjustment.findMany>>[number];
 
-function engineOptions(card: CardForPay) {
+function engineOptions(card: CardForPay, year: number, month: number) {
+  const degrees = disabilityDegrees(card.disabilityDegree, card.disability, year, month);
   return {
     besEnrolled: card.besEnrolled,
-    disabilityDegree: Math.min(3, Math.max(0, card.disabilityDegree)) as 0 | 1 | 2 | 3,
+    disabilityDegree: degrees.own,
+    dependentDisabilityDegree: degrees.dependent,
     treasuryDiscount: (card.treasuryDiscount === "NONE"
       ? "none"
       : card.treasuryDiscount === "MANUFACTURING"
@@ -1393,7 +1451,7 @@ function computeSlip(
     month,
     premiumDays: sheet.premiumDays,
     cumulativeTaxBaseBefore: cumulativeBefore,
-    ...engineOptions(card),
+    ...engineOptions(card, year, month),
     params,
   };
 
