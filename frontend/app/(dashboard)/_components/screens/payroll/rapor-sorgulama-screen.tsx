@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CalendarPlus, CheckCheck, ExternalLink, FileText, MailOpen, Paperclip, Pencil, PlugZap, Plus, Search, Trash2, Unplug, X } from "lucide-react";
 
 import { PayrollSidePanel as SidePanel } from "./payroll-side-panel";
+import { ConfirmDialog } from "../../confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -141,6 +142,8 @@ export function RaporSorgulamaScreen() {
   const [rows, setRows] = useState<SickReport[] | null>(null);
   /** Rapor Okundu/Kapat: 2 aşamalı (özet → kontrol ettim → gönder) */
   const [closing, setClosing] = useState(false);
+  /** Sil: tarayıcı penceresi yerine Kokpit onay kutusu */
+  const [askDelete, setAskDelete] = useState(false);
   const [reminders, setReminders] = useState<ReportReminders>({ soon: [], overdue: [] });
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -373,10 +376,7 @@ export function RaporSorgulamaScreen() {
         <Button
           variant="outline"
           disabled={chosen.length === 0 || busy || chosen.some((row) => row.status !== "PENDING")}
-          onClick={() => {
-            if (!window.confirm(`${chosen.length} rapor silinsin mi?`)) return;
-            void run(async () => `${(await deleteReports(chosen.map((row) => row.id))).deleted} rapor silindi.`);
-          }}
+          onClick={() => setAskDelete(true)}
         >
           <Trash2 aria-hidden />
           Sil
@@ -434,6 +434,18 @@ export function RaporSorgulamaScreen() {
           onFilesChanged={() => void search()}
         />
       )}
+      <ConfirmDialog
+        open={askDelete}
+        title={`${chosen.length} rapor silinsin mi?`}
+        confirmLabel="Sil"
+        onCancel={() => setAskDelete(false)}
+        onConfirm={() => {
+          setAskDelete(false);
+          void run(async () => `${(await deleteReports(chosen.map((row) => row.id))).deleted} rapor silindi.`);
+        }}
+      >
+        Seçilen raporlar Kokpit&apos;ten silinir. SGK&apos;ya bir şey gönderilmez.
+      </ConfirmDialog>
       {closing && (
         <ClosePanel
           rows={chosen.filter((row) => row.status !== "CLOSED")}
@@ -639,8 +651,9 @@ function ReportFiles({ reportId, initial, onChanged }: { reportId: number; initi
     }
   }
 
+  const [askFile, setAskFile] = useState<SickReportFile | null>(null);
+
   async function remove(file: SickReportFile) {
-    if (!window.confirm(`"${file.fileName}" silinsin mi?`)) return;
     try {
       await deleteReportFile(reportId, file.id);
       setFiles((current) => current.filter((item) => item.id !== file.id));
@@ -652,6 +665,19 @@ function ReportFiles({ reportId, initial, onChanged }: { reportId: number; initi
 
   return (
     <section className="flex flex-col gap-2 rounded-xl border border-border p-3">
+      <ConfirmDialog
+        open={askFile !== null}
+        title="Belge silinsin mi?"
+        confirmLabel="Sil"
+        onCancel={() => setAskFile(null)}
+        onConfirm={() => {
+          const file = askFile;
+          setAskFile(null);
+          if (file) void remove(file);
+        }}
+      >
+        &quot;{askFile?.fileName}&quot; rapordan silinecek.
+      </ConfirmDialog>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Rapor belgesi</h3>
         <label className={cn("inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-input px-2.5 py-1 text-sm hover:bg-muted", busy && "pointer-events-none opacity-60")}>
@@ -680,7 +706,7 @@ function ReportFiles({ reportId, initial, onChanged }: { reportId: number; initi
                 {file.fileName}
               </button>
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{Math.max(1, Math.round(file.size / 1024))} KB</span>
-              <Button type="button" size="sm" variant="ghost" aria-label="Belgeyi sil" onClick={() => void remove(file)}>
+              <Button type="button" size="sm" variant="ghost" aria-label="Belgeyi sil" onClick={() => setAskFile(file)}>
                 <Trash2 aria-hidden />
               </Button>
             </li>
@@ -975,21 +1001,19 @@ function ViziteConnectPanel({
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Kokpit onay kutuları (tarayıcının "localhost mesajı" penceresi yerine) */
+  const [ask, setAsk] = useState<"enable" | "disable" | "site" | null>(null);
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     if (workplaceId === null) return;
-    if (
-      auto &&
-      !window.confirm(
-        `${chosen?.label ?? "Bu işyeri"} için SGK Vizite otomatik çekimi açılacak.\n\n` +
-          "• Web servis şifresi Kokpit'te şifreli saklanacak.\n" +
-          "• Raporlar hemen çekilmez; yarın sabahtan itibaren her gün 08:00'den sonra çekilir.\n" +
-          "• SGK'ya hiçbir beyan (onay, okundu/kapat) otomatik gönderilmez.\n\n" +
-          "Devam edilsin mi?",
-      )
-    )
-      return;
+    // Otomatik çekim ayrıca sorulur
+    if (auto) return setAsk("enable");
+    void save();
+  }
+
+  async function save() {
+    if (workplaceId === null) return;
     setBusy(true);
     setError(null);
     try {
@@ -1089,10 +1113,7 @@ function ViziteConnectPanel({
                       size="sm"
                       variant="outline"
                       disabled={busy}
-                      onClick={() => {
-                        if (!window.confirm("Otomatik çekim kapatılacak ve saklanan şifre silinecek. Devam edilsin mi?")) return;
-                        void disableViziteAuto(chosen.id).then((r) => onChange(r.workplaces)).catch((err) => setError(errorText(err)));
-                      }}
+                      onClick={() => setAsk("disable")}
                     >
                       Otomatik çekimi kapat
                     </Button>
@@ -1121,9 +1142,7 @@ function ViziteConnectPanel({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => {
-                  if (window.confirm("SGK Vizite sitesi yeni sekmede açılacak. Devam edilsin mi?")) window.open(VIZITE_URL, "_blank", "noopener,noreferrer");
-                }}
+                onClick={() => setAsk("site")}
               >
                 <ExternalLink aria-hidden />
                 Vizite sitesini aç
@@ -1133,6 +1152,48 @@ function ViziteConnectPanel({
           </>
         )}
       </form>
+      <ConfirmDialog
+        open={ask === "enable"}
+        tone="default"
+        title={`${chosen?.label ?? "Bu işyeri"} için otomatik çekim açılsın mı?`}
+        confirmLabel="Otomatik çekimi aç"
+        onCancel={() => setAsk(null)}
+        onConfirm={() => {
+          setAsk(null);
+          void save();
+        }}
+      >
+        <ul className="list-disc space-y-1 pl-4">
+          <li>Web servis şifresi Kokpit&apos;te şifreli saklanacak.</li>
+          <li>Raporlar hemen çekilmez; yarın sabahtan itibaren her gün 08:00&apos;den sonra çekilir.</li>
+          <li>SGK&apos;ya hiçbir beyan (onay, okundu/kapat) otomatik gönderilmez.</li>
+        </ul>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={ask === "disable"}
+        title="Otomatik çekim kapatılsın mı?"
+        confirmLabel="Kapat ve şifreyi sil"
+        onCancel={() => setAsk(null)}
+        onConfirm={() => {
+          setAsk(null);
+          if (chosen) void disableViziteAuto(chosen.id).then((r) => onChange(r.workplaces)).catch((err) => setError(errorText(err)));
+        }}
+      >
+        Saklanan web servis şifresi silinir; raporlar artık kendiliğinden gelmez.
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={ask === "site"}
+        tone="default"
+        title="SGK Vizite sitesi açılsın mı?"
+        confirmLabel="Siteyi aç"
+        onCancel={() => setAsk(null)}
+        onConfirm={() => {
+          setAsk(null);
+          window.open(VIZITE_URL, "_blank", "noopener,noreferrer");
+        }}
+      >
+        SGK Vizite sitesi yeni sekmede açılacak.
+      </ConfirmDialog>
     </SidePanel>
   );
 }
