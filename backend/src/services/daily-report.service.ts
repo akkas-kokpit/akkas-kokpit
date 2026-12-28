@@ -523,6 +523,9 @@ function toReportOffer(offer: DayOffer): ReportOfferItem {
     priceUnit: offer.priceUnit,
     paymentPeriod:
       typeof details?.odeme_donemi === "string" ? details.odeme_donemi : null,
+    number: offer.number,
+    contactName: offer.contactName,
+    contactPhone: offer.contactPhone,
   };
 }
 
