@@ -17,7 +17,7 @@ import { formatSgkWorkplaceNo } from "./workplace-panel";
  * sonra indirilen pusulada "Burak" → "urak").
  */
 let fontCounter = 0;
-function freshFont() {
+export function freshFont() {
   const family = `PayrollNoto${++fontCounter}`;
   Font.register({
     family,
@@ -351,7 +351,7 @@ function RegisterPage({ details, printedAt, font }: { details: SlipDetail[]; pri
   );
 }
 
-function saveBlob(blob: Blob, fileName: string) {
+export function saveBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -364,7 +364,7 @@ function saveBlob(blob: Blob, fileName: string) {
 
 const stamp = () => new Date().toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
 const periodSlug = (d: SlipDetail) => `${d.period.year}-${String(d.period.month).padStart(2, "0")}`;
-const slug = (text: string) =>
+export const slug = (text: string) =>
   text
     .toLocaleLowerCase("tr-TR")
     .replace(/ç/g, "c").replace(/ğ/g, "g").replace(/ı/g, "i").replace(/ö/g, "o").replace(/ş/g, "s").replace(/ü/g, "u")

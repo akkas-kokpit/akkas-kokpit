@@ -1041,6 +1041,34 @@ export const fetchGarnishmentPayments = (year: number, month: number) =>
 export const createGarnishmentPaymentList = (body: { year: number; month: number; ids: number[]; paymentDate: string }) =>
   apiFetch<GarnishmentPaymentResult>("/payroll/icra/payments", post(body));
 
+/** İcra müdürlüğüne aylık kesinti bildirim yazısı (bir kesinti = bir yazı) */
+export type GarnishmentNotice = GarnishmentPayment & {
+  tcNo: string | null;
+  jobTitle: string | null;
+  fileDate: string | null;
+  /** Netin oranı, ör. "1/4" */
+  ratio: string;
+  /** Aylık sabit tutar (varsa oran yerine) */
+  monthlyAmount: string | null;
+  netPay: string | null;
+  totalDebt: string;
+  paidToDate: string;
+  /** Toplam borç girilmemişse null */
+  remaining: string | null;
+  paymentDate: string | null;
+  employer: {
+    tradeName: string | null;
+    address: string | null;
+    taxOffice: string | null;
+    taxNumber: string | null;
+    sgkWorkplaceNo: string | null;
+  };
+};
+
+/** TC kimlik no içerir; backend EXPORT olarak loglar */
+export const fetchGarnishmentNotices = (body: { year: number; month: number; ids: number[] }) =>
+  apiFetch<{ year: number; month: number; notices: GarnishmentNotice[] }>("/payroll/icra/notices", post(body));
+
 // ---------------------------------------------------------------------------
 // Personel Parametreleri (DİA PER3000 / PER3001; backend: payroll-parameters.service.ts)
 // Sayılar metin: tutarlar "33030.00", yüzdeler "3" (yüzde 3), oranlar "0.00759"

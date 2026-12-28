@@ -425,6 +425,13 @@ export const garnishmentPaymentSchema = z.object({
     paymentDate: date("Ödeme tarihi"),
   }),
 });
+export const garnishmentNoticeSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    ids: z.array(id).min(1, "Bildirim yazısı için kesinti seçin.").max(1000),
+  }),
+});
 export const garnishmentUpdateSchema = z.object({ params: z.object({ id }), body: garnishmentBody });
 export const garnishmentDeleteSchema = z.object({
   body: z.object({ ids: z.array(id).min(1, "Silinecek dosyayı seçin.").max(500) }),

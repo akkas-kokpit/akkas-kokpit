@@ -35,6 +35,7 @@ import {
   garnishmentCreateSchema,
   garnishmentDeleteSchema,
   garnishmentListSchema,
+  garnishmentNoticeSchema,
   garnishmentPaymentSchema,
   garnishmentUpdateSchema,
   adjustmentTypeSchema,
@@ -74,7 +75,9 @@ import {
 } from "../schemas/payroll.schema.js";
 import {
   createGarnishmentPaymentList,
+  getGarnishmentNotices,
   getGarnishmentPayments,
+  type GarnishmentNoticeInput,
   type GarnishmentPaymentInput,
 } from "../services/payroll/payroll-garnishment-payment.service.js";
 import {
@@ -464,6 +467,11 @@ payrollRouter.get("/icra/payments", manage, validate(periodQuerySchema), handle(
 
 payrollRouter.post("/icra/payments", manage, validate(garnishmentPaymentSchema), handle((req) =>
   createGarnishmentPaymentList(req.body as GarnishmentPaymentInput, req.user!.id),
+));
+
+// Aylık kesinti bildirim yazısı (icra müdürlüğüne); TC içerir, EXPORT loglanır
+payrollRouter.post("/icra/notices", manage, validate(garnishmentNoticeSchema), handle((req) =>
+  getGarnishmentNotices(req.body as GarnishmentNoticeInput, req.user!.id),
 ));
 
 payrollRouter.get("/icra", manage, validate(garnishmentListSchema), handle((req) =>
