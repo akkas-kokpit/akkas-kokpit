@@ -115,10 +115,25 @@ export type WageCardRow = {
   card: WageCard | null;
   /** SGK kanun no (E-Bildirge "Personel SGK Bilgileri" ile aynı); null: hazine indiriminden */
   kanunNo?: string | null;
+  /** Sigorta grubu (Personel Kartı ile aynı): SIGORTALI, EMEKLI, CIRAK, STAJYER, YABANCI, KISMI */
+  insuranceGroup?: string;
 };
 
-/** kanunNo: null = boş (hazine indiriminden 05510 / 00000); verilmezse değişmez */
-export type WageCardInput = Omit<WageCard, "updatedAt"> & { kanunNo?: string | null };
+/**
+ * kanunNo: null = boş (hazine indiriminden 05510 / 00000); verilmezse değişmez.
+ * insuranceGroup: Personel Kartı'na yazılır; verilmezse değişmez.
+ */
+export type WageCardInput = Omit<WageCard, "updatedAt"> & { kanunNo?: string | null; insuranceGroup?: string };
+
+/** Sigorta grubu seçenekleri (Personel Kartı → Sigorta Grubu ile aynı) */
+export const INSURANCE_GROUP_OPTIONS: [string, string][] = [
+  ["SIGORTALI", "Sürekli (tüm sigorta kolları)"],
+  ["KISMI", "Kısmi süreli"],
+  ["EMEKLI", "Emekli (SGDP)"],
+  ["CIRAK", "Çırak (MESEM)"],
+  ["STAJYER", "Stajyer (3308)"],
+  ["YABANCI", "Yabancı"],
+];
 
 export type Timesheet = {
   id: number;

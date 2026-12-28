@@ -316,7 +316,12 @@ function cardWage(card: { paymentMethod: Method; monthlyGross: Decimalish; month
 export async function listWageCards() {
   const users = await prisma.user.findMany({
     where: { OR: [{ isActive: true }, { payrollWageCard: { isNot: null } }] },
-    select: { ...personSelect, payrollWageCard: true, payrollSgkPerson: { select: { kanunNo: true } } },
+    select: {
+      ...personSelect,
+      payrollWageCard: true,
+      payrollSgkPerson: { select: { kanunNo: true } },
+      payrollPersonnelCard: { select: { insuranceGroup: true } },
+    },
   });
   return users
     .map((user) => ({
@@ -324,6 +329,8 @@ export async function listWageCards() {
       card: user.payrollWageCard ? serializeCard(user.payrollWageCard) : null,
       /** SGK kanun no (E-Bildirge "Personel SGK Bilgileri" ile aynı alan); boşsa hazine indiriminden */
       kanunNo: user.payrollSgkPerson?.kanunNo ?? null,
+      /** Sigorta grubu (Personel Kartı ile aynı alan): SIGORTALI, EMEKLI, KISMI … */
+      insuranceGroup: user.payrollPersonnelCard?.insuranceGroup ?? "SIGORTALI",
     }))
     .sort((a, b) => byName(a.person, b.person));
 }
@@ -346,12 +353,14 @@ export type WageCardInput = {
    * gönderilmezse dokunulmaz.
    */
   kanunNo?: string | null;
+  /** Sigorta grubu: rotada Personel Kartı'na yazılır (payroll-personnel.service setInsuranceGroup) */
+  insuranceGroup?: string;
 };
 
 export async function saveWageCard(userId: number, input: WageCardInput, actorId: number) {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
   if (!user) notFound("Personel bulunamadı.", "EMPLOYEE_NOT_FOUND");
-  const { kanunNo, ...cardInput } = input;
+  const { kanunNo, insuranceGroup: _group, ...cardInput } = input;
   const data = { ...cardInput, updatedById: actorId };
   const card = await prisma.$transaction(async (tx) => {
     const saved = await tx.payrollWageCard.upsert({

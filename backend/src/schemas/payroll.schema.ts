@@ -77,6 +77,8 @@ export const wageCardSchema = z.object({
         .nullish()
         .transform((v) => (v === undefined ? undefined : v || null))
         .refine((v) => v == null || isKanun(v), "Geçersiz kanun no."),
+      /** Sigorta grubu (Personel Kartı ile aynı); gönderilmezse değişmez */
+      insuranceGroup: z.enum(["SIGORTALI", "EMEKLI", "CIRAK", "STAJYER", "YABANCI", "KISMI"]).optional(),
     })
     .refine((body) => body.paymentMethod === "GROSS" || (body.monthlyNet && Number(body.monthlyNet) > 0), {
       message: "Net'ten brüte için aylık net ücreti yazın.",

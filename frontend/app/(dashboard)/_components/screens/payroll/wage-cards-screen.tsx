@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import {
   fetchWageCardsWithKanun,
   formatAmount,
+  INSURANCE_GROUP_OPTIONS,
   MONTH_NAMES,
   PAYMENT_METHOD_LABELS,
   parseAmount,
@@ -26,6 +27,16 @@ import { Cell, errorText, FormField, HeadCell, Notice, PayrollActionBar, Payroll
 type Filter = "all" | "with" | "without";
 
 const DISCOUNT_LABELS = { NONE: "Yok", STANDARD: "2 puan", MANUFACTURING: "5 puan" } as const;
+
+/** Listede kısa ad */
+const GROUP_SHORT: Record<string, string> = {
+  SIGORTALI: "Sürekli",
+  KISMI: "Kısmi süreli",
+  EMEKLI: "Emekli",
+  CIRAK: "Çırak",
+  STAJYER: "Stajyer",
+  YABANCI: "Yabancı",
+};
 
 /** Ücret kartları: kimin bordrosu yapılır, aylık brüt ve ayarlar */
 export function WageCardsScreen() {
@@ -107,6 +118,7 @@ export function WageCardsScreen() {
               <HeadCell>Personel</HeadCell>
               <HeadCell>Şirket</HeadCell>
               <HeadCell>Giriş</HeadCell>
+              <HeadCell>Sigorta</HeadCell>
               <HeadCell>Yöntem</HeadCell>
               <HeadCell className="text-right">Ücret</HeadCell>
               <HeadCell>BES</HeadCell>
@@ -119,9 +131,9 @@ export function WageCardsScreen() {
           </thead>
           <tbody>
             {rows === null ? (
-              <tr><td colSpan={11} className="py-8 text-center text-muted-foreground">Yükleniyor…</td></tr>
+              <tr><td colSpan={12} className="py-8 text-center text-muted-foreground">Yükleniyor…</td></tr>
             ) : visible.length === 0 ? (
-              <tr><td colSpan={11} className="py-8 text-center text-muted-foreground">Kayıt yok.</td></tr>
+              <tr><td colSpan={12} className="py-8 text-center text-muted-foreground">Kayıt yok.</td></tr>
             ) : (
               visible.map((row) => (
                 <tr
@@ -135,6 +147,7 @@ export function WageCardsScreen() {
                   </Cell>
                   <Cell>{row.person.company ?? "—"}</Cell>
                   <Cell className="tabular-nums">{row.person.startDate ? new Date(row.person.startDate).toLocaleDateString("tr-TR") : "—"}</Cell>
+                  <Cell>{GROUP_SHORT[row.insuranceGroup ?? "SIGORTALI"] ?? row.insuranceGroup}</Cell>
                   <Cell>{row.card ? PAYMENT_METHOD_LABELS[row.card.paymentMethod] : "—"}</Cell>
                   <Cell className="text-right tabular-nums font-medium">
                     {row.card ? (
@@ -215,6 +228,7 @@ function WageCardPanel({
   const [disability, setDisability] = useState(card?.disabilityDegree ?? 0);
   const [discount, setDiscount] = useState(card?.treasuryDiscount ?? "STANDARD");
   const [kanun, setKanun] = useState(row.kanunNo ?? "");
+  const [group, setGroup] = useState(row.insuranceGroup ?? "SIGORTALI");
   const [opening, setOpening] = useState(card && Number(card.openingTaxBase) > 0 ? formatAmount(card.openingTaxBase) : "");
   const [openingYear, setOpeningYear] = useState(card?.openingYear ?? new Date().getFullYear());
   const [openingMonth, setOpeningMonth] = useState(card?.openingMonth ?? Math.max(1, new Date().getMonth()));
@@ -248,6 +262,7 @@ function WageCardPanel({
         note: note.trim() || null,
         isActive: active,
         kanunNo: kanun || null,
+        insuranceGroup: group,
       });
       onSaved();
     } catch (err) {
@@ -266,6 +281,21 @@ function WageCardPanel({
             {[row.person.company, row.person.jobTitle].filter(Boolean).join(" · ") || "Ücret kartı"}
           </p>
         </div>
+
+        <FormField
+          label="Sigorta grubu"
+          hint={
+            group === "KISMI"
+              ? "Kısmi süreli: ücret çalışılan güne göre (puantajdaki prim günü) hesaplanır. Eksik gün nedeni Puantaj Kartı'nda 06 Kısmi istihdam seçilmeli. Personel Kartı ile aynı alan."
+              : "Personel Kartı → Sigorta Grubu ile aynı alan. Değişince açık aylardaki bordrolar yeniden hesaplanır."
+          }
+        >
+          <select className={selectClass} value={group} onChange={(e) => setGroup(e.target.value)}>
+            {INSURANCE_GROUP_OPTIONS.map(([code, label]) => (
+              <option key={code} value={code}>{label}</option>
+            ))}
+          </select>
+        </FormField>
 
         <FormField label="Yöntem">
           <select className={selectClass} value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
