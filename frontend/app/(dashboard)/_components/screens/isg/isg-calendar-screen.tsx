@@ -93,6 +93,7 @@ import {
   ExpertPicker,
   formatIsgDate,
   ISG_INPUT_CLASS,
+  ISG_SELECT_CLASS,
   ISG_PAGE_ZOOM,
   useIsgExpert,
 } from "./isg-shared";
@@ -753,6 +754,10 @@ export function IsgCalendarScreen() {
     }
     return [...names.values()].sort((a, b) => a.localeCompare(b, "tr"));
   }, [data]);
+  const physicianChoices = useMemo(
+    () => physicianOptions.map((name) => `Dr. ${name}`),
+    [physicianOptions],
+  );
   const companions = useMemo(
     () =>
       new Map(
@@ -1342,608 +1347,621 @@ export function IsgCalendarScreen() {
 
   return (
     // Ekran tarayıcıdaki %80 görünümü gibi: daha çok gün ve firma sığar
-    <div ref={scrollRef} className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2")}>
-      <Toaster toasts={toasts} onDismiss={dismissToast} />
+    <PhysiciansContext.Provider value={physicianChoices}>
+      <div
+        ref={scrollRef}
+        className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2")}
+      >
+        <Toaster toasts={toasts} onDismiss={dismissToast} />
 
-      {/* Gün başlığındaki "Kiminle" için öneriler */}
-      <datalist id={COMPANION_LIST_ID}>
-        <option value="Bireysel" />
-        {physicianOptions.map((name) => (
-          <option key={name} value={`Dr. ${name}`} />
-        ))}
-      </datalist>
-      <datalist id={PHYSICIAN_LIST_ID}>
-        {physicianOptions.map((name) => (
-          <option key={name} value={`Dr. ${name}`} />
-        ))}
-      </datalist>
-      <datalist id={FIRM_LIST_ID}>
-        {(data?.firms ?? [])
-          .filter(
-            (firm) => (firm.isOwn || firm.isListed) && firm.status === "ACTIVE",
-          )
-          .map((firm) => (
-            <option key={firm.id} value={firm.displayName} />
+        {/* Gün başlığındaki "Kiminle" için öneriler */}
+        <datalist id={COMPANION_LIST_ID}>
+          <option value="Bireysel" />
+          {physicianOptions.map((name) => (
+            <option key={name} value={`Dr. ${name}`} />
           ))}
-      </datalist>
-
-      {/* Başlık: ay, uzman, kopyalama */}
-      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:rounded-xl sm:border sm:border-border sm:bg-card sm:px-4 sm:py-2">
-        <div
-          className="flex min-w-0 flex-col"
-          title="Sağdaki firmayı sürükleyip güne bırakın. Kayda tıklayınca gidildi / hekimle bilgisi girilir."
-        >
-          <h1 className="truncate text-lg font-semibold tracking-tight">
-            Ziyaret Takvimi
-            {!expert.isSelf && expert.expertName && (
-              <span className="font-normal text-muted-foreground">
-                {" "}
-                · {expert.expertName}
-              </span>
-            )}
-          </h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {expert.canViewAll && (
-            <ExpertPicker
-              experts={expert.experts}
-              expertId={expert.expertId}
-              me={expert.me}
-              onChange={expert.setExpertId}
-              onAdd={expert.addExpert}
-            />
-          )}
-          <div
-            className="inline-flex rounded-lg border border-border p-0.5 text-sm"
-            role="group"
-            aria-label="Görünüm"
-          >
-            {(["month", "week"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={view === value}
-                onClick={() =>
-                  value === "week" ? openWeekView() : setView("month")
-                }
-                className={cn(
-                  "rounded-md px-2.5 py-1",
-                  view === value
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {value === "month" ? "Ay" : "Hafta"}
-              </button>
+        </datalist>
+        <datalist id={FIRM_LIST_ID}>
+          {(data?.firms ?? [])
+            .filter(
+              (firm) =>
+                (firm.isOwn || firm.isListed) && firm.status === "ACTIVE",
+            )
+            .map((firm) => (
+              <option key={firm.id} value={firm.displayName} />
             ))}
+        </datalist>
+
+        {/* Başlık: ay, uzman, kopyalama */}
+        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:rounded-xl sm:border sm:border-border sm:bg-card sm:px-4 sm:py-2">
+          <div
+            className="flex min-w-0 flex-col"
+            title="Sağdaki firmayı sürükleyip güne bırakın. Kayda tıklayınca gidildi / hekimle bilgisi girilir."
+          >
+            <h1 className="truncate text-lg font-semibold tracking-tight">
+              Ziyaret Takvimi
+              {!expert.isSelf && expert.expertName && (
+                <span className="font-normal text-muted-foreground">
+                  {" "}
+                  · {expert.expertName}
+                </span>
+              )}
+            </h1>
           </div>
-          {!sidebarOpen && (
-            <Button variant="outline" onClick={() => toggleSidebar(true)}>
-              <Building2 aria-hidden />
-              Firma listesi
-            </Button>
-          )}
-          <div className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label={view === "week" ? "Önceki hafta" : "Önceki ay"}
-              onClick={() => {
-                if (view === "week" && safeWeek > 0) setWeekIndex(safeWeek - 1);
-                else {
-                  setMonth(shiftMonth(month, -1));
-                  if (view === "week") setWeekIndex(9); // önceki ayın son haftası
-                }
-              }}
+          <div className="flex flex-wrap items-center gap-2">
+            {expert.canViewAll && (
+              <ExpertPicker
+                experts={expert.experts}
+                expertId={expert.expertId}
+                me={expert.me}
+                onChange={expert.setExpertId}
+                onAdd={expert.addExpert}
+              />
+            )}
+            <div
+              className="inline-flex rounded-lg border border-border p-0.5 text-sm"
+              role="group"
+              aria-label="Görünüm"
             >
-              <ChevronLeft aria-hidden />
-            </Button>
-            <span className="min-w-32 text-center text-sm font-medium capitalize">
-              {view === "week" && weeks[safeWeek]
-                ? `${formatIsgDate(weeks[safeWeek][0]).slice(0, 5)} – ${formatIsgDate(weeks[safeWeek][5]).slice(0, 5)} ${monthTitle(month).split(" ")[0]}`
-                : monthTitle(month)}
-            </span>
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label={view === "week" ? "Sonraki hafta" : "Sonraki ay"}
-              onClick={() => {
-                if (view === "week" && safeWeek < weeks.length - 1)
-                  setWeekIndex(safeWeek + 1);
-                else {
-                  setMonth(shiftMonth(month, 1));
-                  setWeekIndex(0);
-                }
-              }}
-            >
-              <ChevronRight aria-hidden />
-            </Button>
-            {month !== today.slice(0, 7) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setMonth(today.slice(0, 7))}
-              >
-                Bu ay
+              {(["month", "week"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={view === value}
+                  onClick={() =>
+                    value === "week" ? openWeekView() : setView("month")
+                  }
+                  className={cn(
+                    "rounded-md px-2.5 py-1",
+                    view === value
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {value === "month" ? "Ay" : "Hafta"}
+                </button>
+              ))}
+            </div>
+            {!sidebarOpen && (
+              <Button variant="outline" onClick={() => toggleSidebar(true)}>
+                <Building2 aria-hidden />
+                Firma listesi
               </Button>
             )}
-          </div>
-          {monthEmpty && (
-            <CopyMonthMenu
-              key={`${expert.expertId}:${month}`}
-              expertId={expertParam}
-              month={month}
-              busy={copying}
-              onPick={(from) => void copyFrom(from)}
-            />
-          )}
-          {bulkLeft > 0 && (
+            <div className="flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={view === "week" ? "Önceki hafta" : "Önceki ay"}
+                onClick={() => {
+                  if (view === "week" && safeWeek > 0)
+                    setWeekIndex(safeWeek - 1);
+                  else {
+                    setMonth(shiftMonth(month, -1));
+                    if (view === "week") setWeekIndex(9); // önceki ayın son haftası
+                  }
+                }}
+              >
+                <ChevronLeft aria-hidden />
+              </Button>
+              <span className="min-w-32 text-center text-sm font-medium capitalize">
+                {view === "week" && weeks[safeWeek]
+                  ? `${formatIsgDate(weeks[safeWeek][0]).slice(0, 5)} – ${formatIsgDate(weeks[safeWeek][5]).slice(0, 5)} ${monthTitle(month).split(" ")[0]}`
+                  : monthTitle(month)}
+              </span>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={view === "week" ? "Sonraki hafta" : "Sonraki ay"}
+                onClick={() => {
+                  if (view === "week" && safeWeek < weeks.length - 1)
+                    setWeekIndex(safeWeek + 1);
+                  else {
+                    setMonth(shiftMonth(month, 1));
+                    setWeekIndex(0);
+                  }
+                }}
+              >
+                <ChevronRight aria-hidden />
+              </Button>
+              {month !== today.slice(0, 7) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setMonth(today.slice(0, 7))}
+                >
+                  Bu ay
+                </Button>
+              )}
+            </div>
+            {monthEmpty && (
+              <CopyMonthMenu
+                key={`${expert.expertId}:${month}`}
+                expertId={expertParam}
+                month={month}
+                busy={copying}
+                onPick={(from) => void copyFrom(from)}
+              />
+            )}
+            {bulkLeft > 0 && (
+              <Button
+                variant="outline"
+                onClick={askUndoBulk}
+                title={
+                  bulkUndo?.kind === "copy"
+                    ? "Başka aydan kopyalanan kayıtları sil"
+                    : "Excel'den yüklenen kayıtları sil"
+                }
+              >
+                <Undo2 aria-hidden />
+                {bulkUndo?.kind === "copy"
+                  ? "Kopyayı geri al"
+                  : "Yüklemeyi geri al"}
+              </Button>
+            )}
             <Button
               variant="outline"
-              onClick={askUndoBulk}
-              title={
-                bulkUndo?.kind === "copy"
-                  ? "Başka aydan kopyalanan kayıtları sil"
-                  : "Excel'den yüklenen kayıtları sil"
-              }
+              onClick={() => setImporting(true)}
+              disabled={!expert.expertId}
+              title="Excel'de hazırlanmış aylık programı takvime aktar"
             >
-              <Undo2 aria-hidden />
-              {bulkUndo?.kind === "copy"
-                ? "Kopyayı geri al"
-                : "Yüklemeyi geri al"}
+              <FileUp aria-hidden />
+              Excel&apos;den yükle
             </Button>
-          )}
-          <Button
-            variant="outline"
-            onClick={() => setImporting(true)}
-            disabled={!expert.expertId}
-            title="Excel'de hazırlanmış aylık programı takvime aktar"
-          >
-            <FileUp aria-hidden />
-            Excel&apos;den yükle
-          </Button>
-          {!monthEmpty && (
-            <>
-              <Button
-                variant="outline"
-                onClick={downloadExcel}
-                disabled={downloading}
-                title="Excel olarak indir"
-              >
-                {downloading ? (
-                  <LoaderCircle className="animate-spin" aria-hidden />
-                ) : (
-                  <FileSpreadsheet aria-hidden />
-                )}
-                <span className="hidden xl:inline">Excel</span>
-              </Button>
-              <Button
-                variant="outline"
-                onClick={downloadPdf}
-                disabled={downloadingPdf}
-                title="PDF olarak indir"
-              >
-                {downloadingPdf ? (
-                  <LoaderCircle className="animate-spin" aria-hidden />
-                ) : (
-                  <FileDown aria-hidden />
-                )}
-                <span className="hidden xl:inline">PDF</span>
-              </Button>
-            </>
-          )}
-        </div>
-      </header>
+            {!monthEmpty && (
+              <>
+                <Button
+                  variant="outline"
+                  onClick={downloadExcel}
+                  disabled={downloading}
+                  title="Excel olarak indir"
+                >
+                  {downloading ? (
+                    <LoaderCircle className="animate-spin" aria-hidden />
+                  ) : (
+                    <FileSpreadsheet aria-hidden />
+                  )}
+                  <span className="hidden xl:inline">Excel</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={downloadPdf}
+                  disabled={downloadingPdf}
+                  title="PDF olarak indir"
+                >
+                  {downloadingPdf ? (
+                    <LoaderCircle className="animate-spin" aria-hidden />
+                  ) : (
+                    <FileDown aria-hidden />
+                  )}
+                  <span className="hidden xl:inline">PDF</span>
+                </Button>
+              </>
+            )}
+          </div>
+        </header>
 
-      {importing && (
-        <IsgImportPanel
-          month={month}
-          expertId={expertParam}
-          onClose={() => setImporting(false)}
-          onImported={onImported}
-        />
-      )}
-
-      {error && (
-        <p className="flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
-          <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden />
-          {error}
-        </p>
-      )}
-
-      {data && (
-        <div className="grid gap-2 xl:grid-cols-2 xl:items-stretch [&>*]:min-w-0">
-          <PlanBar
-            plan={data.plan}
+        {importing && (
+          <IsgImportPanel
             month={month}
-            isSelf={expert.isSelf}
-            expertName={expert.expertName}
-            hasVisits={entries.some((entry) => entry.kind === "VISIT")}
-            onSubmit={() => setSubmitting(true)}
+            expertId={expertParam}
+            onClose={() => setImporting(false)}
+            onImported={onImported}
           />
+        )}
+
+        {error && (
+          <p className="flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+            <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden />
+            {error}
+          </p>
+        )}
+
+        {data && (
+          <div className="grid gap-2 xl:grid-cols-2 xl:items-stretch [&>*]:min-w-0">
+            <PlanBar
+              plan={data.plan}
+              month={month}
+              isSelf={expert.isSelf}
+              expertName={expert.expertName}
+              hasVisits={entries.some((entry) => entry.kind === "VISIT")}
+              onSubmit={() => setSubmitting(true)}
+            />
+            <Checks
+              variant="summary"
+              checks={checks}
+              firmById={firmById}
+              firms={firms}
+              notes={data.checkNotes}
+              onAddNote={addCheckNote}
+              onDeleteNote={deleteCheckNote}
+            />
+          </div>
+        )}
+
+        {clip && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-500/40 bg-teal-50 px-3 py-2 text-sm dark:bg-teal-950">
+            <Copy className="size-4 shrink-0 text-teal-700" aria-hidden />
+            <span className="min-w-0 flex-1">
+              <b>Kopyalandı:</b> {clip.fromExpertName} ·{" "}
+              {fullDayTitle(clip.fromDate)} ({clip.labels.join(", ")}).
+              Yukarıdan uzmanı seçin, hedef günün tarihindeki <b>yapıştır</b>{" "}
+              simgesine basın.
+            </span>
+            {/* Bırakma düğmesi: Esc ya da kopyalanan günün ✕ simgesi de bırakır */}
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0 border-teal-600 bg-white text-teal-800 hover:bg-teal-100"
+              onClick={() => saveClip(null)}
+              title="Kopyalamayı bırak (Esc)"
+            >
+              <X aria-hidden />
+              Kopyalamayı bırak
+            </Button>
+          </div>
+        )}
+
+        <ConfirmDialog
+          open={!!(clip && pasteTo)}
+          title="Buraya yapıştırılsın mı?"
+          description={
+            clip && pasteTo
+              ? `${clip.labels.length} kayıt ${clip.fromExpertName} · ${fullDayTitle(clip.fromDate)} gününden silinip ${expert.expertName ?? "bu uzmanın"} · ${fullDayTitle(pasteTo)} gününe eklenecek.`
+              : ""
+          }
+          confirmLabel="Yapıştır"
+          onCancel={() => setPasteTo(null)}
+          onConfirm={() => {
+            if (!clip || !pasteTo || !expert.expertId) return;
+            const from = { expertId: clip.fromExpertId, date: clip.fromDate };
+            const to = { expertId: expert.expertId, date: pasteTo };
+            setPasteTo(null);
+            saveClip(null);
+            void moveBetween(from, to, clip.entryIds);
+          }}
+        />
+
+        {selected && (
+          <div className="sticky top-2 z-20 flex items-center justify-between gap-2 rounded-xl border border-teal-500/40 bg-teal-50 px-3 py-2 text-sm shadow-sm dark:bg-teal-950">
+            <span>
+              <span className="font-medium">{selectedLabel}</span> seçildi.
+              Eklemek istediğiniz güne dokunun.
+            </span>
+            <Button variant="ghost" size="sm" onClick={() => setSelected(null)}>
+              <X aria-hidden />
+              Bırak
+            </Button>
+          </div>
+        )}
+
+        <HighlightContext.Provider value={highlight}>
+          <CompactContext.Provider value={view === "month"}>
+            <div
+              className={cn(
+                "grid items-start gap-3",
+                sidebarOpen && "lg:grid-cols-[minmax(0,1fr)_250px]",
+              )}
+            >
+              {/* Takvim */}
+              <section aria-label="Aylık takvim" className="order-2 lg:order-1">
+                {!data && loading ? (
+                  <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
+                    <LoaderCircle className="size-4 animate-spin" aria-hidden />
+                    Takvim yükleniyor…
+                  </p>
+                ) : (
+                  <div className="overflow-hidden rounded-2xl border border-border bg-card">
+                    {visibleWeeks.map((week) => (
+                      <div
+                        key={week[0]}
+                        className="grid border-b-2 border-border last:border-0 sm:grid-cols-3 xl:grid-cols-6"
+                      >
+                        {week.map((date) => {
+                          const inMonth = date.startsWith(month);
+                          if (!inMonth) {
+                            return (
+                              // Önceki / sonraki aya ait gün: tarih soluk yazılır, ekleme yapılmaz
+                              <div
+                                key={date}
+                                title="Bu gün başka aya ait"
+                                className="hidden bg-slate-50 sm:block sm:border-l sm:border-border sm:first:border-l-0 dark:bg-slate-900/40"
+                              >
+                                <div
+                                  className={cn(
+                                    "border-b border-slate-200 bg-slate-100/60 px-1 text-center text-[11.5px] leading-[18px] font-semibold text-slate-400 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-500",
+                                    view === "week"
+                                      ? "py-0.5 text-xs"
+                                      : "pb-[33px]",
+                                  )}
+                                >
+                                  {fullDayTitle(date)}
+                                </div>
+                              </div>
+                            );
+                          }
+                          return (
+                            <DayCell
+                              key={date}
+                              date={date}
+                              isToday={date === today}
+                              tall={view === "week"}
+                              entries={entriesByDay.get(date) ?? []}
+                              firmById={firmById}
+                              flags={checks.flags}
+                              note={notes.get(date) ?? ""}
+                              selecting={!!selected}
+                              isDropTarget={dropTarget === date}
+                              onDragOver={(event) => {
+                                if (
+                                  !event.dataTransfer.types.includes(DRAG_TYPE)
+                                )
+                                  return;
+                                event.preventDefault();
+                                if (dropTarget !== date) setDropTarget(date);
+                              }}
+                              onDragLeave={() =>
+                                setDropTarget((current) =>
+                                  current === date ? null : current,
+                                )
+                              }
+                              onDrop={(event) => onDrop(event, date)}
+                              onPick={() => {
+                                if (selected) {
+                                  void addToDay(selected, date);
+                                  // Tek ekleme: seçim kapanır, yanlışlıkla başka güne eklenmez
+                                  setSelected(null);
+                                }
+                              }}
+                              onOpenEntry={setOpenEntry}
+                              onOpenDay={(mode) => {
+                                setDayMode(mode);
+                                setOpenDay(date);
+                              }}
+                              companion={companions.get(date) ?? ""}
+                              onSaveNote={(text) => saveDay(date, "text", text)}
+                              onTypeFirm={(text) => typeFirm(date, text)}
+                              // Haftanın en dolu gününde de yazılacak bir boş satır kalsın
+                              minRows={Math.max(
+                                2,
+                                ...week.map(
+                                  (day) =>
+                                    (entriesByDay.get(day)?.length ?? 0) + 1,
+                                ),
+                              )}
+                              onCopy={
+                                expert.canViewAll &&
+                                !clip &&
+                                expert.expertId &&
+                                (entriesByDay.get(date)?.length ?? 0) > 0
+                                  ? (ids: number[]) => {
+                                      const chosen = (
+                                        entriesByDay.get(date) ?? []
+                                      ).filter((entry) =>
+                                        ids.includes(entry.id),
+                                      );
+                                      saveClip({
+                                        fromExpertId: expert.expertId!,
+                                        fromExpertName:
+                                          expert.expertName ?? "Uzman",
+                                        fromDate: date,
+                                        entryIds: chosen.map(
+                                          (entry) => entry.id,
+                                        ),
+                                        labels: chosen.map((entry) =>
+                                          entryLabel(entry, firmById),
+                                        ),
+                                      });
+                                    }
+                                  : undefined
+                              }
+                              copied={
+                                !!clip &&
+                                clip.fromExpertId === expert.expertId &&
+                                clip.fromDate === date
+                              }
+                              onRelease={() => saveClip(null)}
+                              onPaste={
+                                clip &&
+                                !(
+                                  clip.fromExpertId === expert.expertId &&
+                                  clip.fromDate === date
+                                )
+                                  ? () => setPasteTo(date)
+                                  : undefined
+                              }
+                              onSaveCompanion={(text) =>
+                                saveDay(date, "companion", text)
+                              }
+                            />
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <Legend />
+              </section>
+
+              {/* Sağda sabit firma listesi */}
+              {sidebarOpen && (
+                <FirmSidebar
+                  onHide={() => toggleSidebar(false)}
+                  firms={firms}
+                  counts={counts}
+                  firmFlags={checks.firmFlags}
+                  selected={selected}
+                  onSelect={setSelected}
+                  expertParam={expert.expertId}
+                  expertId={expert.expertId}
+                  firmsHref={`/isg/firmalar?liste=${expert.isSelf ? "benim" : expert.expertId}`}
+                  canEditAll={expert.canViewAll}
+                  onFirmAdded={() => void load()}
+                  showToast={showToast}
+                />
+              )}
+            </div>
+          </CompactContext.Provider>
+        </HighlightContext.Provider>
+
+        {submitting && data && (
+          <SubmitPlanPanel
+            month={month}
+            plan={data.plan}
+            visitCount={
+              entries.filter(
+                (entry) => entry.kind === "VISIT" && entry.status !== "MISSED",
+              ).length
+            }
+            firmCount={
+              new Set(
+                entries
+                  .filter((entry) => entry.firmId)
+                  .map((entry) => entry.firmId),
+              ).size
+            }
+            missing={checks.missing}
+            onClose={() => setSubmitting(false)}
+            onSubmit={async (note) => {
+              const plan = await submitIsgPlan({
+                expertId: expertParam,
+                month,
+                note,
+              });
+              setResult((current) =>
+                current?.data
+                  ? { ...current, data: { ...current.data, plan } }
+                  : current,
+              );
+              setSubmitting(false);
+              showToast({
+                kind: "success",
+                title:
+                  plan.submitCount > 1
+                    ? "Güncel plan yöneticiye gönderildi."
+                    : "Plan yöneticiye gönderildi.",
+                description:
+                  "Yöneticiniz bildirim alır ve planı Kokpit'te görür.",
+              });
+            }}
+          />
+        )}
+
+        {data && (
           <Checks
-            variant="summary"
+            variant="tables"
             checks={checks}
             firmById={firmById}
             firms={firms}
             notes={data.checkNotes}
             onAddNote={addCheckNote}
             onDeleteNote={deleteCheckNote}
+            onUpdateNote={updateCheckNote}
+            resolveDrop={(payload) => {
+              const firmId =
+                payload.type === "firm"
+                  ? payload.firmId
+                  : payload.type === "entry"
+                    ? (data.entries.find((item) => item.id === payload.entryId)
+                        ?.firmId ?? null)
+                    : null;
+              if (!firmId) return null;
+              const firm = firmById.get(firmId);
+              const name =
+                firm?.displayName ??
+                (payload.type === "firm" ? payload.name : undefined);
+              return name ? { text: name, firmId: firm ? firmId : null } : null;
+            }}
           />
-        </div>
-      )}
+        )}
 
-      {clip && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-500/40 bg-teal-50 px-3 py-2 text-sm dark:bg-teal-950">
-          <Copy className="size-4 shrink-0 text-teal-700" aria-hidden />
-          <span className="min-w-0 flex-1">
-            <b>Kopyalandı:</b> {clip.fromExpertName} ·{" "}
-            {fullDayTitle(clip.fromDate)} ({clip.labels.join(", ")}). Yukarıdan
-            uzmanı seçin, hedef günün tarihindeki <b>yapıştır</b> simgesine
-            basın.
-          </span>
-          {/* Bırakma düğmesi: Esc ya da kopyalanan günün ✕ simgesi de bırakır */}
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0 border-teal-600 bg-white text-teal-800 hover:bg-teal-100"
-            onClick={() => saveClip(null)}
-            title="Kopyalamayı bırak (Esc)"
-          >
-            <X aria-hidden />
-            Kopyalamayı bırak
-          </Button>
-        </div>
-      )}
+        {openEntry && (
+          <EntryPanel
+            entry={openEntry}
+            firm={
+              openEntry.firmId ? (firmById.get(openEntry.firmId) ?? null) : null
+            }
+            onClose={() => setOpenEntry(null)}
+            onSaved={(entry) => {
+              replaceEntry(entry);
+              setOpenEntry(null);
+            }}
+            onDeleted={(id) => {
+              removeEntry(id);
+              setOpenEntry(null);
+            }}
+          />
+        )}
 
-      <ConfirmDialog
-        open={!!(clip && pasteTo)}
-        title="Buraya yapıştırılsın mı?"
-        description={
-          clip && pasteTo
-            ? `${clip.labels.length} kayıt ${clip.fromExpertName} · ${fullDayTitle(clip.fromDate)} gününden silinip ${expert.expertName ?? "bu uzmanın"} · ${fullDayTitle(pasteTo)} gününe eklenecek.`
-            : ""
-        }
-        confirmLabel="Yapıştır"
-        onCancel={() => setPasteTo(null)}
-        onConfirm={() => {
-          if (!clip || !pasteTo || !expert.expertId) return;
-          const from = { expertId: clip.fromExpertId, date: clip.fromDate };
-          const to = { expertId: expert.expertId, date: pasteTo };
-          setPasteTo(null);
-          saveClip(null);
-          void moveBetween(from, to, clip.entryIds);
-        }}
-      />
-
-      {selected && (
-        <div className="sticky top-2 z-20 flex items-center justify-between gap-2 rounded-xl border border-teal-500/40 bg-teal-50 px-3 py-2 text-sm shadow-sm dark:bg-teal-950">
-          <span>
-            <span className="font-medium">{selectedLabel}</span> seçildi.
-            Eklemek istediğiniz güne dokunun.
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => setSelected(null)}>
-            <X aria-hidden />
-            Bırak
-          </Button>
-        </div>
-      )}
-
-      <HighlightContext.Provider value={highlight}>
-        <CompactContext.Provider value={view === "month"}>
-          <div
-            className={cn(
-              "grid items-start gap-3",
-              sidebarOpen && "lg:grid-cols-[minmax(0,1fr)_250px]",
+        {openDay && data && (
+          <DayPanel
+            date={openDay}
+            mode={dayMode}
+            entries={entriesByDay.get(openDay) ?? []}
+            firms={firms.filter(
+              (firm) =>
+                (firm.isOwn || firm.isListed) && firm.status !== "ENDED",
             )}
-          >
-            {/* Takvim */}
-            <section aria-label="Aylık takvim" className="order-2 lg:order-1">
-              {!data && loading ? (
-                <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
-                  <LoaderCircle className="size-4 animate-spin" aria-hidden />
-                  Takvim yükleniyor…
-                </p>
-              ) : (
-                <div className="overflow-hidden rounded-2xl border border-border bg-card">
-                  {visibleWeeks.map((week) => (
-                    <div
-                      key={week[0]}
-                      className="grid border-b-2 border-border last:border-0 sm:grid-cols-3 xl:grid-cols-6"
-                    >
-                      {week.map((date) => {
-                        const inMonth = date.startsWith(month);
-                        if (!inMonth) {
-                          return (
-                            // Önceki / sonraki aya ait gün: tarih soluk yazılır, ekleme yapılmaz
-                            <div
-                              key={date}
-                              title="Bu gün başka aya ait"
-                              className="hidden bg-slate-50 sm:block sm:border-l sm:border-border sm:first:border-l-0 dark:bg-slate-900/40"
-                            >
-                              <div
-                                className={cn(
-                                  "border-b border-slate-200 bg-slate-100/60 px-1 text-center text-[11.5px] leading-[18px] font-semibold text-slate-400 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-500",
-                                  view === "week"
-                                    ? "py-0.5 text-xs"
-                                    : "pb-[33px]",
-                                )}
-                              >
-                                {fullDayTitle(date)}
-                              </div>
-                            </div>
-                          );
-                        }
-                        return (
-                          <DayCell
-                            key={date}
-                            date={date}
-                            isToday={date === today}
-                            tall={view === "week"}
-                            entries={entriesByDay.get(date) ?? []}
-                            firmById={firmById}
-                            flags={checks.flags}
-                            note={notes.get(date) ?? ""}
-                            selecting={!!selected}
-                            isDropTarget={dropTarget === date}
-                            onDragOver={(event) => {
-                              if (!event.dataTransfer.types.includes(DRAG_TYPE))
-                                return;
-                              event.preventDefault();
-                              if (dropTarget !== date) setDropTarget(date);
-                            }}
-                            onDragLeave={() =>
-                              setDropTarget((current) =>
-                                current === date ? null : current,
-                              )
-                            }
-                            onDrop={(event) => onDrop(event, date)}
-                            onPick={() => {
-                              if (selected) {
-                                void addToDay(selected, date);
-                                // Tek ekleme: seçim kapanır, yanlışlıkla başka güne eklenmez
-                                setSelected(null);
-                              }
-                            }}
-                            onOpenEntry={setOpenEntry}
-                            onOpenDay={(mode) => {
-                              setDayMode(mode);
-                              setOpenDay(date);
-                            }}
-                            companion={companions.get(date) ?? ""}
-                            onSaveNote={(text) => saveDay(date, "text", text)}
-                            onTypeFirm={(text) => typeFirm(date, text)}
-                            // Haftanın en dolu gününde de yazılacak bir boş satır kalsın
-                            minRows={Math.max(
-                              2,
-                              ...week.map(
-                                (day) =>
-                                  (entriesByDay.get(day)?.length ?? 0) + 1,
-                              ),
-                            )}
-                            onCopy={
-                              expert.canViewAll &&
-                              !clip &&
-                              expert.expertId &&
-                              (entriesByDay.get(date)?.length ?? 0) > 0
-                                ? (ids: number[]) => {
-                                    const chosen = (
-                                      entriesByDay.get(date) ?? []
-                                    ).filter((entry) => ids.includes(entry.id));
-                                    saveClip({
-                                      fromExpertId: expert.expertId!,
-                                      fromExpertName:
-                                        expert.expertName ?? "Uzman",
-                                      fromDate: date,
-                                      entryIds: chosen.map((entry) => entry.id),
-                                      labels: chosen.map((entry) =>
-                                        entryLabel(entry, firmById),
-                                      ),
-                                    });
-                                  }
-                                : undefined
-                            }
-                            copied={
-                              !!clip &&
-                              clip.fromExpertId === expert.expertId &&
-                              clip.fromDate === date
-                            }
-                            onRelease={() => saveClip(null)}
-                            onPaste={
-                              clip &&
-                              !(
-                                clip.fromExpertId === expert.expertId &&
-                                clip.fromDate === date
-                              )
-                                ? () => setPasteTo(date)
-                                : undefined
-                            }
-                            onSaveCompanion={(text) =>
-                              saveDay(date, "companion", text)
-                            }
-                          />
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              )}
-              <Legend />
-            </section>
-
-            {/* Sağda sabit firma listesi */}
-            {sidebarOpen && (
-              <FirmSidebar
-                onHide={() => toggleSidebar(false)}
-                firms={firms}
-                counts={counts}
-                firmFlags={checks.firmFlags}
-                selected={selected}
-                onSelect={setSelected}
-                expertParam={expert.expertId}
-                expertId={expert.expertId}
-                firmsHref={`/isg/firmalar?liste=${expert.isSelf ? "benim" : expert.expertId}`}
-                canEditAll={expert.canViewAll}
-                onFirmAdded={() => void load()}
-                showToast={showToast}
-              />
-            )}
-          </div>
-        </CompactContext.Provider>
-      </HighlightContext.Provider>
-
-      {submitting && data && (
-        <SubmitPlanPanel
-          month={month}
-          plan={data.plan}
-          visitCount={
-            entries.filter(
-              (entry) => entry.kind === "VISIT" && entry.status !== "MISSED",
-            ).length
-          }
-          firmCount={
-            new Set(
-              entries
-                .filter((entry) => entry.firmId)
-                .map((entry) => entry.firmId),
-            ).size
-          }
-          missing={checks.missing}
-          onClose={() => setSubmitting(false)}
-          onSubmit={async (note) => {
-            const plan = await submitIsgPlan({
-              expertId: expertParam,
-              month,
-              note,
-            });
-            setResult((current) =>
-              current?.data
-                ? { ...current, data: { ...current.data, plan } }
-                : current,
-            );
-            setSubmitting(false);
-            showToast({
-              kind: "success",
-              title:
-                plan.submitCount > 1
-                  ? "Güncel plan yöneticiye gönderildi."
-                  : "Plan yöneticiye gönderildi.",
-              description:
-                "Yöneticiniz bildirim alır ve planı Kokpit'te görür.",
-            });
-          }}
-        />
-      )}
-
-      {data && (
-        <Checks
-          variant="tables"
-          checks={checks}
-          firmById={firmById}
-          firms={firms}
-          notes={data.checkNotes}
-          onAddNote={addCheckNote}
-          onDeleteNote={deleteCheckNote}
-          onUpdateNote={updateCheckNote}
-          resolveDrop={(payload) => {
-            const firmId =
-              payload.type === "firm"
-                ? payload.firmId
-                : payload.type === "entry"
-                  ? (data.entries.find((item) => item.id === payload.entryId)
-                      ?.firmId ?? null)
-                  : null;
-            if (!firmId) return null;
-            const firm = firmById.get(firmId);
-            const name =
-              firm?.displayName ??
-              (payload.type === "firm" ? payload.name : undefined);
-            return name ? { text: name, firmId: firm ? firmId : null } : null;
-          }}
-        />
-      )}
-
-      {openEntry && (
-        <EntryPanel
-          entry={openEntry}
-          firm={
-            openEntry.firmId ? (firmById.get(openEntry.firmId) ?? null) : null
-          }
-          onClose={() => setOpenEntry(null)}
-          onSaved={(entry) => {
-            replaceEntry(entry);
-            setOpenEntry(null);
-          }}
-          onDeleted={(id) => {
-            removeEntry(id);
-            setOpenEntry(null);
-          }}
-        />
-      )}
-
-      {openDay && data && (
-        <DayPanel
-          date={openDay}
-          mode={dayMode}
-          entries={entriesByDay.get(openDay) ?? []}
-          firms={firms.filter(
-            (firm) => (firm.isOwn || firm.isListed) && firm.status !== "ENDED",
-          )}
-          firmById={firmById}
-          counts={counts}
-          companion={companions.get(openDay) ?? ""}
-          region={notes.get(openDay) ?? ""}
-          onSaveCompanion={(text) => saveDay(openDay, "companion", text)}
-          onSaveRegion={(text) => saveDay(openDay, "text", text)}
-          onAdd={async (firmIds, kinds) => {
-            const created: IsgEntry[] = [];
-            for (const firmId of firmIds) {
-              const entry = await addToDay({ type: "firm", firmId }, openDay, {
-                quiet: true,
-              });
-              if (entry) created.push(entry);
-            }
-            for (const kind of kinds) {
-              const entry = await addToDay({ type: "kind", kind }, openDay, {
-                quiet: true,
-              });
-              if (entry) created.push(entry);
-            }
-            if (created.length) {
-              showToast({
-                kind: "success",
-                title: `${dayShort(openDay)} gününe ${created.length} kayıt eklendi.`,
-                actionLabel: "Geri al",
-                onAction: () =>
-                  void undoCreate(created.map((entry) => entry.id)),
-              });
-            }
-            setOpenDay(null);
-          }}
-          move={
-            expert.canViewAll && expert.expertId
-              ? {
-                  fromExpertId: expert.expertId,
-                  fromExpertName: expert.expertName ?? "Uzman",
-                  experts: expert.experts,
-                  onMoved: (result, toName) => {
-                    showToast({
-                      kind: "success",
-                      title: `${result.moved + result.merged} kayıt ${toName} adlı uzmana taşındı.`,
-                      description: result.merged
-                        ? `${result.merged} firma hedef günde zaten vardı; burada silindi.`
-                        : undefined,
-                    });
-                    setOpenDay(null);
-                    load();
+            firmById={firmById}
+            counts={counts}
+            companion={companions.get(openDay) ?? ""}
+            region={notes.get(openDay) ?? ""}
+            onSaveCompanion={(text) => saveDay(openDay, "companion", text)}
+            onSaveRegion={(text) => saveDay(openDay, "text", text)}
+            onAdd={async (firmIds, kinds) => {
+              const created: IsgEntry[] = [];
+              for (const firmId of firmIds) {
+                const entry = await addToDay(
+                  { type: "firm", firmId },
+                  openDay,
+                  {
+                    quiet: true,
                   },
-                }
-              : null
-          }
-          onClose={() => setOpenDay(null)}
-        />
-      )}
-    </div>
+                );
+                if (entry) created.push(entry);
+              }
+              for (const kind of kinds) {
+                const entry = await addToDay({ type: "kind", kind }, openDay, {
+                  quiet: true,
+                });
+                if (entry) created.push(entry);
+              }
+              if (created.length) {
+                showToast({
+                  kind: "success",
+                  title: `${dayShort(openDay)} gününe ${created.length} kayıt eklendi.`,
+                  actionLabel: "Geri al",
+                  onAction: () =>
+                    void undoCreate(created.map((entry) => entry.id)),
+                });
+              }
+              setOpenDay(null);
+            }}
+            move={
+              expert.canViewAll && expert.expertId
+                ? {
+                    fromExpertId: expert.expertId,
+                    fromExpertName: expert.expertName ?? "Uzman",
+                    experts: expert.experts,
+                    onMoved: (result, toName) => {
+                      showToast({
+                        kind: "success",
+                        title: `${result.moved + result.merged} kayıt ${toName} adlı uzmana taşındı.`,
+                        description: result.merged
+                          ? `${result.merged} firma hedef günde zaten vardı; burada silindi.`
+                          : undefined,
+                      });
+                      setOpenDay(null);
+                      load();
+                    },
+                  }
+                : null
+            }
+            onClose={() => setOpenDay(null)}
+          />
+        )}
+      </div>
+    </PhysiciansContext.Provider>
   );
 }
 
@@ -2038,15 +2056,26 @@ function DayPanel({
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="gun-kiminle">Kiminle</Label>
-                  <Input
-                    id="gun-kiminle"
-                    list={COMPANION_LIST_ID}
-                    value={companionText}
-                    onChange={(event) => setCompanionText(event.target.value)}
-                    onBlur={() => onSaveCompanion(companionText)}
-                    placeholder="Bireysel ya da Dr. adı"
-                    maxLength={60}
-                  />
+                  <span className="relative block">
+                    <Input
+                      id="gun-kiminle"
+                      list={COMPANION_LIST_ID}
+                      value={companionText}
+                      onChange={(event) => setCompanionText(event.target.value)}
+                      onBlur={() => onSaveCompanion(companionText)}
+                      placeholder="Bireysel ya da Dr. adı"
+                      maxLength={60}
+                      className="pr-9 [&::-webkit-calendar-picker-indicator]:hidden!"
+                    />
+                    <CompanionSelect
+                      label="Kiminle listesi"
+                      onPick={(value) => {
+                        setCompanionText(value);
+                        onSaveCompanion(value);
+                      }}
+                      className="w-8"
+                    />
+                  </span>
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="gun-bolge">Bölge</Label>
@@ -2698,7 +2727,6 @@ function TypeFirmRow({
 }
 
 /** Hekim adlarının önerildiği liste (takvim ekranında bir kez çizilir) */
-const PHYSICIAN_LIST_ID = "isg-hekim-secenekleri";
 const COMPANION_LIST_ID = "isg-kiminle-secenekleri";
 
 /** "2026-12-08" → "8 Aralık 2026 Salı" */
@@ -2935,6 +2963,60 @@ function RegionInput({
   );
 }
 
+/** Kokpit'teki hekimler ("Dr. Ali KÖSE"): "Kiminle" ve hekim alanlarındaki liste */
+const PhysiciansContext = createContext<string[]>([]);
+
+/**
+ * Yazı kutusunun sağındaki ok: Bireysel ya da hekim listeden seçilir. Listede
+ * olmayan ad kutuya elle yazılabilir.
+ */
+function CompanionSelect({
+  label,
+  onPick,
+  className,
+}: {
+  label: string;
+  onPick: (value: string) => void;
+  className?: string;
+}) {
+  const physicians = useContext(PhysiciansContext);
+  return (
+    <span
+      className={cn(
+        "absolute inset-y-0 right-0 flex w-4 items-center justify-center rounded-sm text-slate-500 hover:bg-white hover:text-slate-900",
+        className,
+      )}
+      title="Listeden seç"
+    >
+      <ChevronDown className="size-3" aria-hidden />
+      <select
+        value=""
+        aria-label={label}
+        onClick={(event) => event.stopPropagation()}
+        onChange={(event) =>
+          onPick(event.target.value === "temizle" ? "" : event.target.value)
+        }
+        className="absolute inset-0 cursor-pointer text-sm opacity-0"
+      >
+        <option value="" disabled>
+          Kiminle?
+        </option>
+        <option value="Bireysel">Bireysel</option>
+        {physicians.length > 0 && (
+          <optgroup label="Hekimler">
+            {physicians.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        <option value="temizle">Boş bırak</option>
+      </select>
+    </span>
+  );
+}
+
 /**
  * Günün kiminle geçtiği: "Bireysel" ya da hekim adı. Hekimli gün teal
  * etiketle görünür (kırmızı iptal firmalara ayrıldığı için).
@@ -2954,26 +3036,38 @@ function CompanionInput({
   const filled = text.trim() !== "";
   const doctor = filled && !isSolo(text);
   return (
-    <input
-      value={text}
-      autoFocus={autoFocus}
-      list={COMPANION_LIST_ID}
-      onChange={(event) => setText(event.target.value)}
-      onBlur={() => onSave(text)}
-      onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-      onClick={(event) => event.stopPropagation()}
-      maxLength={60}
-      placeholder="Kiminle"
-      title="Bireysel ya da hekim adı"
-      aria-label={`${formatIsgDate(date)} kiminle`}
-      className={cn(
-        "h-[15px] w-full min-w-0 rounded-sm px-1 text-center text-[11.5px] font-bold uppercase outline-none placeholder:font-normal placeholder:normal-case placeholder:text-slate-400 focus:bg-white",
-        "bg-transparent hover:bg-white",
-        doctor
-          ? "text-teal-800 dark:text-teal-300"
-          : "text-slate-700 dark:text-slate-300",
-      )}
-    />
+    <span className="group/kim relative flex">
+      <input
+        value={text}
+        autoFocus={autoFocus}
+        list={COMPANION_LIST_ID}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={() => onSave(text)}
+        onKeyDown={(event) =>
+          event.key === "Enter" && event.currentTarget.blur()
+        }
+        onClick={(event) => event.stopPropagation()}
+        maxLength={60}
+        placeholder="Kiminle"
+        title="Bireysel ya da hekim adı"
+        aria-label={`${formatIsgDate(date)} kiminle`}
+        className={cn(
+          "h-[15px] w-full min-w-0 rounded-sm px-1 text-center text-[11.5px] font-bold uppercase outline-none placeholder:font-normal placeholder:normal-case placeholder:text-slate-400 focus:bg-white",
+          "bg-transparent hover:bg-white [&::-webkit-calendar-picker-indicator]:hidden!",
+          doctor
+            ? "text-teal-800 dark:text-teal-300"
+            : "text-slate-700 dark:text-slate-300",
+        )}
+      />
+      <CompanionSelect
+        label={`${formatIsgDate(date)} kiminle listesi`}
+        onPick={(value) => {
+          setText(value);
+          onSave(value);
+        }}
+        className="opacity-0 group-focus-within/kim:opacity-100 group-hover/kim:opacity-100"
+      />
+    </span>
   );
 }
 
@@ -3139,6 +3233,10 @@ function FirmSidebar({
   const [search, setSearch] = useState("");
   // Kısa adı düzenlenen firma (kalem simgesi)
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(
+    null,
+  );
+  // Onay bekleyen ekleme: listedeki firma ya da yazılan adla yeni firma
+  const [asking, setAsking] = useState<IsgFirmSearchResult | "new" | null>(
     null,
   );
   const [adding, setAdding] = useState(false);
@@ -3612,7 +3710,7 @@ function FirmSidebar({
                 type="button"
                 size="icon-sm"
                 variant="ghost"
-                onClick={() => void addToList(firm)}
+                onClick={() => setAsking(firm)}
                 title="Listeye ekle"
                 aria-label={`${firm.displayName} listeye ekle`}
               >
@@ -3631,7 +3729,7 @@ function FirmSidebar({
             size="sm"
             className="h-auto w-full justify-start py-1.5 text-left text-xs whitespace-normal text-muted-foreground"
             disabled={adding}
-            onClick={() => void addFirm()}
+            onClick={() => setAsking("new")}
           >
             {adding ? (
               <LoaderCircle className="animate-spin" aria-hidden />
@@ -3646,6 +3744,28 @@ function FirmSidebar({
           </Button>
         </div>
       )}
+      <ConfirmDialog
+        open={asking !== null}
+        title={
+          asking === "new"
+            ? `“${poolQuery}” adıyla yeni firma açılsın mı?`
+            : `${asking?.displayName ?? "Firma"} listeye eklensin mi?`
+        }
+        description={
+          asking === "new"
+            ? "Aradığınız firma yukarıdaki sonuçlarda varsa onu seçin; aynı firma iki kez açılmasın."
+            : asking?.expertName
+              ? `${asking.name} · Sorumlu uzmanı ${asking.expertName} olarak kalır.`
+              : `${asking?.name ?? ""} · Atama yapılmaz, yalnız listede görünür.`
+        }
+        confirmLabel={asking === "new" ? "Yeni firma aç" : "Listeye ekle"}
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          if (asking === "new") void addFirm();
+          else if (asking) void addToList(asking);
+          setAsking(null);
+        }}
+      />
     </aside>
   );
 }
@@ -4364,6 +4484,9 @@ function EntryPanel({
   const [physicianName, setPhysicianName] = useState(
     entry.physicianName ?? firm?.physicianName ?? "",
   );
+  const physicians = useContext(PhysiciansContext);
+  // Hekim listede yoksa adı elle yazılır
+  const [typing, setTyping] = useState(false);
   const [note, setNote] = useState(entry.note ?? "");
   const [date, setDate] = useState(entry.date);
   const [saving, setSaving] = useState(false);
@@ -4489,14 +4612,40 @@ function EntryPanel({
                   className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
                   aria-hidden
                 />
-                <Input
-                  list={PHYSICIAN_LIST_ID}
-                  value={physicianName}
-                  onChange={(event) => setPhysicianName(event.target.value)}
-                  placeholder="İşyeri hekiminin adı"
-                  aria-label="İşyeri hekiminin adı"
-                  className={cn(ISG_INPUT_CLASS, "pl-8")}
-                />
+                {typing ? (
+                  <Input
+                    autoFocus
+                    value={physicianName}
+                    onChange={(event) => setPhysicianName(event.target.value)}
+                    maxLength={120}
+                    placeholder="İşyeri hekiminin adı"
+                    aria-label="İşyeri hekiminin adı"
+                    className={cn(ISG_INPUT_CLASS, "pl-8")}
+                  />
+                ) : (
+                  <select
+                    value={physicianName}
+                    onChange={(event) => {
+                      if (event.target.value === "elle") {
+                        setPhysicianName("");
+                        setTyping(true);
+                      } else setPhysicianName(event.target.value);
+                    }}
+                    aria-label="İşyeri hekimi"
+                    className={cn(ISG_SELECT_CLASS, "pl-8")}
+                  >
+                    <option value="">Hekim seçin…</option>
+                    {physicianName && !physicians.includes(physicianName) && (
+                      <option value={physicianName}>{physicianName}</option>
+                    )}
+                    {physicians.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                    <option value="elle">Listede yok, adını yaz…</option>
+                  </select>
+                )}
               </div>
             )}
           </div>
