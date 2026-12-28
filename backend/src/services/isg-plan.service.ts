@@ -576,8 +576,8 @@ export class IsgPlanService {
           cell.alignment = center;
           if (entry.kind !== "VISIT") {
             cell.value = entry.note ? `${KIND_LABEL[entry.kind]}: ${entry.note}` : KIND_LABEL[entry.kind];
-            cell.font = { bold: true, size: 10, color: { argb: "FF1E293B" } };
-            cell.fill = solid("FFE2E8F0");
+            cell.font = { bold: true, size: 10, color: { argb: "FF164E63" } };
+            cell.fill = solid("FFCFFAFE");
             return;
           }
           const doctor = entry.physicianName?.replace(/^dr\.?\s*/i, "").trim();
@@ -666,6 +666,7 @@ export class IsgPlanService {
     const legend: { text: string; fill: string }[] = [
       { text: "✓ Gidildi", fill: "FFD1FAE5" },
       { text: "Gidilmedi (üstü çizili)", fill: "FFF1F5F9" },
+      { text: "Ofis, eğitim, izin", fill: "FFCFFAFE" },
       ...CHECK_TABLES.map((table) => ({ text: table.short, fill: table.fill })),
     ];
     legend.forEach((item, index) => {
