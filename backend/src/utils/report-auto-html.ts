@@ -6,6 +6,8 @@
  * kalın başlık ve altında madde listesi.
  */
 
+import { formatPhoneDisplay } from "./phone.js";
+
 type AutoVisit = {
   firmName: string;
   meetingType: "IN_PERSON" | "ONLINE" | "PHONE" | null;
@@ -24,6 +26,9 @@ type AutoOffer = {
   amount: number;
   priceUnit: "MONTHLY" | "ONE_TIME";
   paymentPeriod: string | null;
+  number?: string | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
 };
 
 export type AutoReportContent = {
@@ -140,7 +145,19 @@ function offerSentence(offer: AutoOffer): string {
       : "";
   const amount = `${new Intl.NumberFormat("tr-TR").format(offer.amount)} TL + KDV`;
   const price = offer.amount > 0 ? ` (${period ? `${period} ` : ""}${amount})` : "";
-  return `${offer.typeName} teklifi hazırlandı${price}.`;
+  return `${offer.typeName} teklifi hazırlandı${price}.${offerDetails(offer)}`;
+}
+
+/** Teklif no, ilgili kişi ve telefon: " Teklif no: … İlgili kişi: … Tel: …" */
+function offerDetails(offer: AutoOffer): string {
+  const parts: string[] = [];
+  const number = offer.number?.trim();
+  const contact = offer.contactName?.trim();
+  const phone = formatPhoneDisplay(offer.contactPhone);
+  if (number) parts.push(`Teklif no: ${number}.`);
+  if (contact) parts.push(`İlgili kişi: ${capitalizeWords(contact)}.`);
+  if (phone) parts.push(`Tel: ${phone}.`);
+  return parts.length > 0 ? ` ${parts.join(" ")}` : "";
 }
 
 export function buildAutoReportHtml(content: AutoReportContent): string {

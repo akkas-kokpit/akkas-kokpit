@@ -58,6 +58,11 @@ export type ReportOfferItem = {
   priceUnit: "MONTHLY" | "ONE_TIME";
   /** ProKVK: "Aylık" ya da "Yıllık" */
   paymentPeriod: string | null;
+  /** Teklif numarası */
+  number: string;
+  /** Teklifteki ilgili kişi ve telefonu */
+  contactName: string | null;
+  contactPhone: string | null;
 };
 
 /** Teşvik Akkaş'tan günlük rapora aktarılan firma notu */

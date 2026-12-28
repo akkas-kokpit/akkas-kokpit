@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { formatPhone } from "@/lib/phone";
 import {
   SERVICE_LABELS,
   type MeetingType,
@@ -62,6 +63,11 @@ export type ReportOffer = {
   priceUnit: "MONTHLY" | "ONE_TIME";
   /** ProKVK: "Aylık" ya da "Yıllık" */
   paymentPeriod: string | null;
+  /** Teklif numarası */
+  number?: string | null;
+  /** Teklifteki ilgili kişi ve telefonu */
+  contactName?: string | null;
+  contactPhone?: string | null;
 };
 
 export type DailyReport = {
@@ -744,7 +750,19 @@ function offerSentence(offer: ReportOffer): string {
       : "";
   const amount = `${new Intl.NumberFormat("tr-TR").format(offer.amount)} TL + KDV`;
   const price = offer.amount > 0 ? ` (${period ? `${period} ` : ""}${amount})` : "";
-  return `${offer.typeName} teklifi hazırladım${price}.`;
+  return `${offer.typeName} teklifi hazırladım${price}.${offerDetails(offer)}`;
+}
+
+/** Teklif no, ilgili kişi ve telefon: " Teklif no: … İlgili kişi: … Tel: …" */
+function offerDetails(offer: ReportOffer): string {
+  const parts: string[] = [];
+  const number = offer.number?.trim();
+  const contact = offer.contactName?.trim();
+  const phone = formatPhone(offer.contactPhone);
+  if (number) parts.push(`Teklif no: ${number}.`);
+  if (contact) parts.push(`İlgili kişi: ${capitalizeWords(contact)}.`);
+  if (phone) parts.push(`Tel: ${phone}.`);
+  return parts.length > 0 ? ` ${parts.join(" ")}` : "";
 }
 
 /** Bir teklifin rapordaki madde satırı */
