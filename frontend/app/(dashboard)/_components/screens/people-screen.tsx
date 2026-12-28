@@ -279,20 +279,20 @@ export function PeopleScreen() {
     }
   }
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">Kişiler</h1>
-          <p className="text-sm text-muted-foreground">
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <h1 className="text-base font-semibold tracking-tight sm:text-lg">Kişiler</h1>
+          <p className="truncate text-xs text-muted-foreground tabular-nums">
             {activeCount} aktif · {people.length - activeCount} pasif
           </p>
         </div>
         {canManage && (
           <Button
             onClick={() => openPanel({ mode: "create" })}
-            className="h-9 gap-2"
+            className="h-8 gap-1.5 px-3 text-xs"
           >
-            <UserPlus className="size-4" aria-hidden />
+            <UserPlus className="size-3.5" aria-hidden />
             Kişi ekle
           </Button>
         )}
@@ -307,12 +307,12 @@ export function PeopleScreen() {
           <span>{loadError}</span>
         </div>
       )}
-      <div className="flex flex-wrap items-start gap-5">
+      <div className="flex flex-wrap items-start gap-3">
         {/* @container: kart/tablo seçimi pencereye değil, listenin gerçek genişliğine göre */}
-        <section className="@container flex min-w-0 flex-[999_1_600px] flex-col gap-3">
+        <section className="@container flex min-w-0 flex-[999_1_600px] flex-col gap-2">
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-            <div className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring sm:min-w-[240px]">
-              <Search className="size-4 text-subtle" aria-hidden />
+            <div className="flex h-9 min-w-0 shrink-0 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 focus-within:border-ring sm:h-8 sm:flex-1 sm:min-w-[240px]">
+              <Search className="size-3.5 shrink-0 text-subtle" aria-hidden />
               <label htmlFor="people-search" className="sr-only">
                 Ad, e-posta, telefon veya ekip ara
               </label>
@@ -324,13 +324,13 @@ export function PeopleScreen() {
                 onChange={(event) => {
                   setSearch(event.target.value);
                 }}
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
+                className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-subtle sm:text-xs"
               />
             </div>
             <div
               role="group"
               aria-label="Duruma göre filtrele"
-              className="flex rounded-lg border border-border bg-popover p-1"
+              className="flex rounded-lg border border-border bg-popover p-0.5"
             >
               {/* Telefonda iki buton satırı eşit paylaşır */}
               {FILTERS.map((item) => (
@@ -342,7 +342,7 @@ export function PeopleScreen() {
                     setFilter(item.value);
                   }}
                   className={cn(
-                    "h-8 flex-1 rounded-md px-3 text-[13px] transition-colors sm:flex-none",
+                    "h-8 flex-1 rounded-md px-2.5 text-xs transition-colors sm:h-[26px] sm:flex-none",
                     filter === item.value
                       ? "bg-primary font-medium text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground",
@@ -355,7 +355,7 @@ export function PeopleScreen() {
             <div
               role="group"
               aria-label="Çalışma şekline göre filtrele"
-              className="flex rounded-lg border border-border bg-popover p-1"
+              className="flex rounded-lg border border-border bg-popover p-0.5"
             >
               {WORK_TYPE_FILTERS.map((item) => (
                 <button
@@ -366,7 +366,7 @@ export function PeopleScreen() {
                     setWorkTypeFilter(item.value);
                   }}
                   className={cn(
-                    "h-8 flex-1 whitespace-nowrap rounded-md px-3 text-[13px] transition-colors sm:flex-none",
+                    "h-8 flex-1 whitespace-nowrap rounded-md px-2.5 text-xs transition-colors sm:h-[26px] sm:flex-none",
                     workTypeFilter === item.value
                       ? "bg-primary font-medium text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground",
@@ -377,7 +377,7 @@ export function PeopleScreen() {
               ))}
             </div>
           </div>
-          <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <div className="overflow-hidden rounded-lg border border-border bg-card">
             {/* ============ Dar alan (telefon, tablet, panel açıkken): kart listesi ============ */}
             <ul className="divide-y divide-secondary @4xl:hidden">
               {isLoading ? (
@@ -526,17 +526,17 @@ export function PeopleScreen() {
             </ul>
             {/* ============ Geniş ekran: tablo ============ */}
             {/* Kaydırma bu kutunun içinde: başlık satırı üstte sabit kalır */}
-            <div className="hidden max-h-[calc(100dvh-230px)] min-h-[280px] overflow-auto @4xl:block">
-              <table className="w-full table-fixed border-collapse text-[13px]">
+            <div className="hidden max-h-[calc(100dvh-253px)] min-h-[280px] overflow-auto @4xl:block">
+              <table className="w-full table-fixed border-collapse text-xs">
                 <thead>
-                  <tr className="text-left text-xs text-subtle">
+                  <tr className="text-left text-[11px] text-subtle">
                     {/* Başlıklar ve hücreler sola hizalı: başlık, altındaki bilginin
                         başladığı yerden başlar. Durum sabit genişlikte, anahtar +
                         "İlk giriş bekleniyor" tek satıra sığar. */}
                     {/* Ad Soyad kalan genişliği alır; diğer sütunlar sabit pay: aralıklar dengeli kalır */}
                     <Th>Ad Soyad</Th>
                     <Th className="w-[18%]">E-posta</Th>
-                    <Th className="w-[132px]">Şirket Cep No</Th>
+                    <Th className="w-[120px]">Şirket Cep No</Th>
                     <Th className="w-[14%]">
                       <TeamFilterHeader
                         value={teamFilter}
@@ -545,9 +545,9 @@ export function PeopleScreen() {
                       />
                     </Th>
                     {/* Dar ekranda gizli: orada adın yanındaki etiket gösterir */}
-                    <Th className="hidden w-[112px] @6xl:table-cell">Çalışma şekli</Th>
-                    <Th className="w-[216px]">Durum</Th>
-                    <Th className={cn("text-right", canManage || canResetPassword ? "w-[124px]" : canViewProfile ? "w-[56px]" : "w-[24px]")}>
+                    <Th className="hidden w-[100px] @6xl:table-cell">Çalışma şekli</Th>
+                    <Th className="w-[184px]">Durum</Th>
+                    <Th className={cn("text-right", canManage || canResetPassword ? "w-[104px]" : canViewProfile ? "w-[56px]" : "w-[24px]")}>
                       <span className="sr-only">İşlemler</span>
                     </Th>
                   </tr>
@@ -578,11 +578,11 @@ export function PeopleScreen() {
                             selected?.id === person.id && "bg-secondary",
                           )}
                         >
-                          <td className="px-3 py-1">
+                          <td className="px-2.5 py-0.5">
                             <div className="flex items-center gap-2">
                               <PersonAvatar
                                 person={{ ...person, fullName: fullName(person) }}
-                                className="size-6 text-[10px]"
+                                className="size-5 text-[9px]"
                               />
                               <div className="flex min-w-0 items-center gap-1.5">
                                 {canViewProfile ? (
@@ -618,7 +618,7 @@ export function PeopleScreen() {
                               </div>
                             </div>
                           </td>
-                          <td className="px-3 py-1 text-muted-foreground">
+                          <td className="px-2.5 py-0.5 text-muted-foreground">
                             <a
                               href={`mailto:${person.email}`}
                               title={person.email}
@@ -627,7 +627,7 @@ export function PeopleScreen() {
                               {person.email}
                             </a>
                           </td>
-                          <td className="whitespace-nowrap px-3 py-1 tabular-nums">
+                          <td className="whitespace-nowrap px-2.5 py-0.5 tabular-nums">
                             {person.phone ? (
                               <a
                                 href={`tel:${person.phone.replace(/\s+/g, "")}`}
@@ -639,18 +639,18 @@ export function PeopleScreen() {
                               <span className="text-subtle">—</span>
                             )}
                           </td>
-                          <td className="px-3 py-1">
+                          <td className="px-2.5 py-0.5">
                             {person.teams && person.teams.length > 0 ? (
                               <TeamTags teams={person.teams} max={2} />
                             ) : (
                               <span className="text-subtle">—</span>
                             )}
                           </td>
-                          <td className="hidden whitespace-nowrap px-3 py-1 @6xl:table-cell">
+                          <td className="hidden whitespace-nowrap px-2.5 py-0.5 @6xl:table-cell">
                             {person.workType ? (
                               <span
                                 className={cn(
-                                  "rounded border px-1.5 py-0.5 text-[11px] font-medium",
+                                  "rounded border px-1 text-[10px] font-medium leading-4",
                                   WORK_TYPE_TAG_CLASS[person.workType],
                                 )}
                               >
@@ -662,7 +662,7 @@ export function PeopleScreen() {
                               </span>
                             )}
                           </td>
-                          <td className="px-3 py-1">
+                          <td className="px-2.5 py-0.5">
                             {canManage ? (
                               <div className="flex flex-nowrap items-center gap-x-2">
                                 <ActiveSwitch
@@ -688,7 +688,7 @@ export function PeopleScreen() {
                               <StatusLabel person={person} />
                             )}
                           </td>
-                          <td className="px-3 py-1">
+                          <td className="px-2.5 py-0.5">
                             <div className="flex items-center justify-end gap-1.5">
                               {canViewProfile && (<IconAction
                                 label="Kişi kartı"
@@ -742,7 +742,7 @@ export function PeopleScreen() {
             </div>
             {/* Sayfalama yok: tüm kişiler listede, aşağı kaydırdıkça görünür */}
             {!isLoading && filtered.length > 0 && (
-              <p className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground tabular-nums">
+              <p className="border-t border-border px-2.5 py-1 text-[11px] text-muted-foreground tabular-nums">
                 {filtered.length === people.length
                   ? `${people.length} kişi`
                   : `${filtered.length} / ${people.length} kişi`}
@@ -752,7 +752,7 @@ export function PeopleScreen() {
         </section>
         {canManage && panel && (
           // Telefonda ve tablette tam ekran açılır; geniş ekranda listenin yanında durur
-          <aside className="fixed inset-0 z-40 overflow-y-auto bg-background p-3 sm:p-6 lg:sticky lg:inset-auto lg:top-6 lg:z-auto lg:min-w-0 lg:flex-[1_1_320px] lg:overflow-visible lg:bg-transparent lg:p-0">
+          <aside className="person-card-scale fixed inset-0 z-40 overflow-y-auto bg-background p-3 sm:p-6 lg:sticky lg:inset-auto lg:top-6 lg:z-auto lg:min-w-0 lg:flex-[1_1_320px] lg:overflow-visible lg:bg-transparent lg:p-0">
             <PersonFormPanel
               key={panel.mode === "edit" ? panel.personId : "create"}
               person={selected ?? null}
@@ -874,7 +874,7 @@ function Th({
       className={cn(
         // Sabit başlık: kaydırırken satırların üstünde kalır.
         // Alt çizgi gölgeyle verildi, çünkü sticky hücrede border kayıp gidiyor.
-        "sticky top-0 z-10 bg-card px-3 py-1.5 font-medium shadow-[inset_0_-1px_0_var(--border)]",
+        "sticky top-0 z-10 bg-card px-2.5 py-1 font-medium shadow-[inset_0_-1px_0_var(--border)]",
         className,
       )}
     >
@@ -928,7 +928,7 @@ function ActiveSwitch({
     >
       <span
         className={cn(
-          "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors",
+          "relative inline-flex h-5 w-9 shrink-0 @4xl:h-4 @4xl:w-7 items-center rounded-full border transition-colors",
           checked
             ? "border-emerald-600 bg-emerald-500"
             : "border-red-600 bg-red-500",
@@ -938,14 +938,14 @@ function ActiveSwitch({
       >
         <span
           className={cn(
-            "inline-block size-3.5 rounded-full bg-white dark:bg-card shadow-sm transition-transform",
-            checked ? "translate-x-[18px]" : "translate-x-[2px]",
+            "inline-block size-3.5 rounded-full @4xl:size-3 bg-white dark:bg-card shadow-sm transition-transform",
+            checked ? "translate-x-[18px] @4xl:translate-x-[13px]" : "translate-x-[2px] @4xl:translate-x-px",
           )}
         />
       </span>
       <span
         className={cn(
-          "text-xs font-medium",
+          "text-xs font-medium @4xl:text-[11px]",
           pending
             ? "text-muted-foreground"
             : checked
@@ -980,7 +980,7 @@ function IconAction({
         disabled={disabled}
         className={cn(
           // Açık turkuaz kare, koyu petrol ikon; üzerine gelince sidebar rengine döner
-          "flex size-7 items-center justify-center rounded-md border border-accent bg-accent/50 text-primary transition-colors",
+          "flex size-7 items-center justify-center rounded-md border border-accent @4xl:size-6 bg-accent/50 text-primary transition-colors",
           "hover:border-primary hover:bg-primary hover:text-primary-foreground",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           "disabled:pointer-events-none disabled:border-transparent disabled:bg-secondary disabled:text-subtle disabled:opacity-60",
