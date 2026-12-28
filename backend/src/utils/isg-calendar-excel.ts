@@ -118,8 +118,9 @@ function cellDate(value: ExcelJS.CellValue): string | null {
     return year >= 2000 && year < 2100 ? raw.toISOString().slice(0, 10) : null;
   }
   if (typeof raw !== "string") return null;
-  const match = /^\s*(\d{1,2})[./](\d{1,2})[./](\d{4})\s*$/.exec(raw);
-  if (!match) return null;
+  // Gün adı aynı hücrede olabilir: "01.12.2026 SALI"
+  const match = /^\s*(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?:[\s,–-]+(\S+))?\s*$/.exec(raw);
+  if (!match || (match[4] && !WEEKDAYS.has(normalizeSearch(match[4])))) return null;
   const date = new Date(Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1])));
   return date.getUTCDate() === Number(match[1]) ? date.toISOString().slice(0, 10) : null;
 }
@@ -239,6 +240,17 @@ function readSheet(sheet: ExcelJS.Worksheet, dates: DateCell[], theme: (string |
     }
   }
 
+  // Cumartesinin sütunu: sağındaki firma listeleri gün sayılmaz
+  const step = Math.min(
+    ...weeks.flatMap((week) => {
+      const cols = week.map((cell) => cell.col).sort((a, b) => a - b);
+      return cols.slice(1).map((col, i) => col - cols[i]);
+    }),
+  );
+  const saturday = Math.max(
+    ...dates.map((cell) => cell.col + (6 - new Date(cell.date).getUTCDay()) * (Number.isFinite(step) ? step : 1)),
+  );
+
   const byDate = new Map<string, ExcelDay>();
   const list = readFirmList(sheet, weeks[0], checkRow, rowTexts);
 
@@ -259,6 +271,17 @@ function readSheet(sheet: ExcelJS.Worksheet, dates: DateCell[], theme: (string |
       if (week.some((day) => /^firmalar\b/.test(normalizeSearch(text(row, day.col))))) listStart = row + 1;
     }
 
+    // Günler gibi "FİRMALAR" ile başlayan ama tarihi olmayan sütun: hangi gün
+    // olduğu tahmin edilmez, içindekilerin atlandığı söylenir
+    for (const head of listStart ? rowTexts(listStart - 1) : []) {
+      if (normalizeSearch(head.text) !== "firmalar" || head.col > saturday || week.some((day) => day.col === head.col)) continue;
+      const names: string[] = [];
+      for (let row = listStart; row < end; row += 1) if (text(row, head.col)) names.push(text(row, head.col));
+      if (!names.length) continue;
+      const at = sheet.getCell(listStart - 1, head.col).address;
+      warnings.push(`${at} sütununda tarih yazmıyor, ${names.length} firma atlandı: ${names.join(", ")}.`);
+    }
+
     for (const { row: dateRow, col, date } of week) {
       const day: ExcelDay = byDate.get(date) ?? { date, companion: null, region: "", items: [] };
       const add = (item: ExcelItem) => day.items.push(item);
@@ -267,6 +290,14 @@ function readSheet(sheet: ExcelJS.Worksheet, dates: DateCell[], theme: (string |
       for (let row = dateRow + 1; row < listStart - 1; row += 1) {
         const value = text(row, col);
         if (!value || WEEKDAYS.has(normalizeSearch(value))) continue;
+        // Bölge ve hekim aynı hücrede olabilir: "PENDİK- DR.MUSTAFA HÜR"
+        const both = /^(.+?)[\s–/-]+(dr[.\s].+)$/i.exec(value);
+        const together = both && doctorName(both[2]);
+        if (both && together) {
+          day.region = [day.region, both[1].trim()].filter(Boolean).join(" ");
+          day.companion = `Dr. ${together}`;
+          continue;
+        }
         const doctor = doctorName(value);
         if (isSolo(value)) day.companion = "Bireysel";
         else if (doctor !== null) day.companion = doctor ? `Dr. ${doctor}` : "Dr.";

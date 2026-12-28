@@ -3000,6 +3000,8 @@ function DayCell({
             !tall && "bg-[#0b3b4c] dark:bg-slate-950",
             !tall && "text-center",
             tall ? "py-0.5 text-xs" : "text-[11.5px] leading-[18px]",
+            // Telefon: parmakla doğru güne basılabilsin diye satırlar yüksek
+            "pointer-coarse:text-[17px] pointer-coarse:leading-[40px]",
             // Bugün: lacivert yerine teal bant (ay görünümü) / teal yazı (hafta)
             isToday
               ? tall
@@ -3077,7 +3079,7 @@ function DayCell({
               index === 0 && onTypeFirm && !selecting ? (
                 <li
                   key="yaz"
-                  className="h-[17px] border-b border-slate-200 dark:border-slate-700"
+                  className="h-[17px] border-b border-slate-200 dark:border-slate-700 pointer-coarse:h-10"
                 >
                   <TypeFirmRow onSubmit={onTypeFirm} />
                 </li>
@@ -3085,7 +3087,7 @@ function DayCell({
                 <li
                   key={`bos-${index}`}
                   aria-hidden
-                  className="h-[17px] border-b border-slate-200 dark:border-slate-700"
+                  className="h-[17px] border-b border-slate-200 dark:border-slate-700 pointer-coarse:hidden"
                 />
               ),
           )}
@@ -3134,7 +3136,7 @@ function TypeFirmRow({
       disabled={saving}
       aria-label="Firma yaz"
       title="Firma adını yazıp Enter'a basın. Hiçbir listede yoksa yeni firma olarak açılır."
-      placeholder="+ firma yaz"
+      placeholder="+ firma ekle"
       onClick={(event) => event.stopPropagation()}
       onChange={(event) =>
         setText(event.target.value.toLocaleUpperCase("tr-TR"))
@@ -3152,7 +3154,7 @@ function TypeFirmRow({
         // Listeden seçilen ad yazıldıysa Enter'a basmadan da eklenir
         if (text.trim().length >= 2) void submit();
       }}
-      className="block h-full w-full cursor-text bg-transparent px-1 text-center text-[12px] leading-4 font-medium text-slate-900 outline-none placeholder:text-transparent placeholder:normal-case hover:placeholder:text-slate-400 focus:bg-teal-50 focus:placeholder:text-slate-400 disabled:opacity-60 dark:text-slate-100 dark:focus:bg-teal-950"
+      className="block h-full w-full cursor-text bg-transparent px-1 text-center text-[12px] leading-4 font-medium text-slate-900 outline-none placeholder:text-transparent placeholder:normal-case pointer-coarse:pointer-events-none pointer-coarse:text-[16px] pointer-coarse:placeholder:text-slate-400 hover:placeholder:text-slate-400 focus:bg-teal-50 focus:placeholder:text-slate-400 disabled:opacity-60 dark:text-slate-100 dark:focus:bg-teal-950"
     />
   );
 }
@@ -3354,7 +3356,13 @@ function DayInfo({
   onSaveRegion: (text: string) => void;
 }) {
   return (
-    <div className="flex flex-col bg-slate-100 py-px dark:bg-slate-800">
+    // Telefonda kutulara yazılmaz: dokununca gün paneli açılır, orada yazılır
+    <div
+      className={cn(
+        "flex flex-col bg-slate-100 py-px dark:bg-slate-800 pointer-coarse:pointer-events-none",
+        !companion && !region && "pointer-coarse:hidden",
+      )}
+    >
       <CompanionInput
         date={date}
         initial={companion}
@@ -3573,6 +3581,7 @@ function EntryChip({
           ? // Ay görünümü: Excel hücresi gibi — tek satır, ortalı, renk hücrenin tamamında
             cn(
               "h-[17px] items-center justify-center rounded-none border-0 border-b border-b-slate-300 px-1 text-center text-[12px] leading-4 whitespace-nowrap text-slate-900 dark:border-b-slate-600 dark:text-slate-100",
+              "pointer-coarse:h-11 pointer-coarse:text-[17px] pointer-coarse:leading-6",
               !isVisit &&
                 "bg-slate-200 font-semibold tracking-wide text-slate-800 uppercase dark:bg-slate-700 dark:text-slate-100",
               isVisit &&
