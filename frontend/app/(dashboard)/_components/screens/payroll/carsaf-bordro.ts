@@ -94,6 +94,7 @@ export const CARSAF_COLUMNS: Column[] = [
   money("İŞVEREN", "SGK / SGDP İşveren", "employerSgk", true),
   money("İŞVEREN", "İşsizlik İşveren", "employerUnemployment", true),
   { ...money("İŞVEREN", "Hazine İndirimi", "treasuryDiscount", true), value: (d) => -n(d.slip.treasuryDiscount) },
+  { ...money("İŞVEREN", "Teşvik İndirimi", "incentiveDiscount"), value: (d) => -n(d.slip.incentiveDiscount ?? "0") },
   money("İŞVEREN", "Toplam Maliyet", "employerCost", true),
 
   { group: "", label: "İmza", width: 14, kind: "text", value: () => "", always: true },

@@ -20,7 +20,7 @@ function requireUserId(req: Request): number {
 }
 
 export class DailyEntryController {
-  constructor(private readonly dailyEntryService: DailyEntryService) {}
+  constructor(private readonly dailyEntryService: DailyEntryService) { }
 
   getMyDay = async (
     req: Request,
@@ -104,6 +104,65 @@ export class DailyEntryController {
       );
 
       res.status(HTTP_STATUS.NO_CONTENT).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+
+  addPhoto = async (
+    req: Request<EntryParams>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const entry = await this.dailyEntryService.addPhoto(
+        requireUserId(req),
+        Number(req.params.id),
+        // entryPhotoUpload dosyasız isteği geçirmez
+        req.file!.buffer,
+      );
+
+      res.status(HTTP_STATUS.CREATED).json({ entry });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  removePhoto = async (
+    req: Request<EntryParams & { photoId: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyEntryService.removePhoto(
+        requireUserId(req),
+        Number(req.params.id),
+        Number(req.params.photoId),
+      );
+
+      res.status(HTTP_STATUS.NO_CONTENT).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  servePhoto = async (
+    req: Request<{ token: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const file = await this.dailyEntryService.getPhotoFile(req.params.token);
+
+      res.setHeader("Content-Type", file.mimeType);
+      res.setHeader("Content-Disposition", "inline");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, max-age=3600");
+
+      res.sendFile(file.path, { cacheControl: false }, (error) => {
+        if (error && !res.headersSent) next(error);
+      });
     } catch (error) {
       next(error);
     }

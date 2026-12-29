@@ -1,2 +1,6 @@
-import { VehicleRecordsScreen } from "../../_components/screens/vehicle-records-screen";
-export default function Page(){return <VehicleRecordsScreen demo upcoming/>;}
+import { redirect } from "next/navigation";
+
+/** Eski adres: Yaklaşanlar tek adreste (/arac-yaklasanlar) */
+export default function Page() {
+  redirect("/arac-yaklasanlar");
+}

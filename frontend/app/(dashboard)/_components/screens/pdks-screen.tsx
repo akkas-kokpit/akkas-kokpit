@@ -3,6 +3,7 @@
 import { pdksCountedSince, pdksFinishAt, pdksLunchSeconds } from "@/lib/pdks-lunch";
 
 import { PdksMesaiTakvimi } from "./pdks-mesai-takvimi";
+import { PdksYaklasanCalismaGunleri } from "./pdks-yaklasan-calisma-gunleri";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -752,6 +753,8 @@ navigator.geolocation.getCurrentPosition(
         </div>,
         document.body,
       )}
+
+      <PdksYaklasanCalismaGunleri />
 
       <section className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <SummaryCard title="Bugünkü Çalışma Süresi" value={duration(net)} icon={CalendarClock} tone="blue" />

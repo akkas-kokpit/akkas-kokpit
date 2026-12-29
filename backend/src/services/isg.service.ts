@@ -11,11 +11,11 @@ import type {
 import { normalizeSearch } from "../utils/customer-search.js";
 import { permissionHolderWhere } from "../utils/effective-permissions.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
-import { similarFirmNames } from "../utils/isg-firm-match.js";
+import { firmTokens, similarFirmTokens } from "../utils/isg-firm-match.js";
 import { displayFirmName } from "../utils/isg-short-name.js";
 import { IsgPlanService } from "./isg-plan.service.js";
 import { sendPushToUser } from "./push.service.js";
-import { fromDateOnly, isValidDateString, toDateOnly } from "../utils/istanbul-date.js";
+import { fromDateOnly, isValidDateString, toDateOnly, todayInIstanbul } from "../utils/istanbul-date.js";
 
 /**
  * İSG: uzmanın firmaları ve aylık ziyaret takvimi.
@@ -33,6 +33,8 @@ import { fromDateOnly, isValidDateString, toDateOnly } from "../utils/istanbul-d
 export type IsgActor = { id: number; permissions: Permission[] };
 
 const VIEW_ALL: Permission = "isg:view-all";
+/** Firmayı uzmana atama; "Bütün uzmanlar" izninden ayrı verilir */
+const ASSIGN: Permission = "isg-firms:assign";
 const CALENDAR_PAGE: Permission = "isg-calendar:manage";
 const FIRMS_PAGE: Permission = "isg-firms:manage";
 
@@ -97,6 +99,18 @@ function forbidden(message = "Bu uzmanın kayıtlarını görme yetkiniz yok.") 
 /** Aynı firmanın farklı yazımları tek kayıt olsun: "EKOPACK A.Ş." = "ekopack as" */
 export function firmMatchKey(name: string): string {
   return normalizeSearch(name);
+}
+
+/** "A Sınıfı İş Güvenliği Uzmanı", "İSG Uzmanı"; hekim ve diğer sağlık personeli değil */
+function isExpertTitle(title: string): boolean {
+  const text = normalizeSearch(title);
+  return /\buzman/.test(text) && /\bis (sagligi ve )?guvenli|\bisg\b/.test(text);
+}
+
+/** "İşyeri Hekimi"; hekim yardımcısı ve asistanı değil */
+function isPhysicianTitle(title: string): boolean {
+  const text = normalizeSearch(title);
+  return /\bhekim/.test(text) && !/\b(yardimci|asistan)/.test(text);
 }
 
 function cleanText(value: string | null | undefined): string | null {
@@ -169,6 +183,21 @@ export class IsgService {
     return actor.permissions.includes(VIEW_ALL);
   }
 
+  canAssign(actor: IsgActor): boolean {
+    return actor.permissions.includes(ASSIGN);
+  }
+
+  /** Firmanın atanacağı uzman: yalnız atama izni olan seçer */
+  private async resolveAssignee(actor: IsgActor, expertId: number | null | undefined): Promise<number | null> {
+    if (!this.canAssign(actor)) {
+      throw forbidden("Firmayı uzmana atama yetkiniz yok.");
+    }
+    if (!expertId) return null;
+    const user = await prisma.user.findUnique({ where: { id: expertId }, select: { id: true } });
+    if (!user) throw notFound("Uzman bulunamadı.");
+    return user.id;
+  }
+
   /**
    * İşlemin yapılacağı uzman. Verilmezse kişinin kendisi.
    * Başka uzman için "isg:view-all" gerekir.
@@ -199,14 +228,106 @@ export class IsgService {
   }
 
   /**
-   * Uzman listesi (yönetici için): İSG sayfalarından birinin izni olan aktif
-   * kişiler ve firması ya da takvim kaydı olan herkes.
+   * İş güvenliği uzmanları: kişi kartındaki unvanı uzman olan ya da Kokpit'e
+   * adı "Uz." ile kaydedilmiş ("Uz.Adem EROL") aktif kişiler. Kokpit'te İSG izni
+   * olmasa da yönetici takvimini görüp düzenleyebilsin diye listeye girerler.
    */
-  async experts(actor: IsgActor) {
-    if (!this.canViewAll(actor)) {
+  async titledExpertIds(): Promise<number[]> {
+    // Türkçe İ/ı veritabanı aramasında tutmadığı için unvanlar burada karşılaştırılır
+    const titles = await prisma.jobTitle.findMany({ select: { id: true, nameTr: true } });
+    const titleIds = titles.filter((title) => isExpertTitle(title.nameTr)).map((title) => title.id);
+    const users = await prisma.user.findMany({
+      where: {
+        isActive: true,
+        OR: [
+          { profile: { jobTitleId: { in: titleIds } } },
+          ...["Uz.", "Uz ", "Uzm.", "Uzm "].map((prefix) => ({
+            firstName: { startsWith: prefix, mode: "insensitive" as const },
+          })),
+        ],
+      },
+      select: { id: true, firstName: true, profile: { select: { jobTitleId: true } } },
+    });
+    return users
+      .filter((user) => {
+        const titleId = user.profile?.jobTitleId;
+        // "Uz.Dr.": uzman hekim, iş güvenliği uzmanı değil
+        return (titleId && titleIds.includes(titleId)) || !/^uzm?\b[.\s]*dr\b/i.test(user.firstName);
+      })
+      .map((user) => user.id);
+  }
+
+  /**
+   * Kokpit'teki hekimler ("Dr. Ali KÖSE"): adı "Dr." ya da "Uz.Dr." ile kayıtlı
+   * veya unvanı hekim olan aktif kişiler. Takvimde "Kiminle" ve hekim adı
+   * alanlarında öneri olarak çıkar; uzman listesine girmezler.
+   */
+  async physicianNames(): Promise<string[]> {
+    const titles = await prisma.jobTitle.findMany({ select: { id: true, nameTr: true } });
+    const users = await prisma.user.findMany({
+      where: {
+        isActive: true,
+        OR: [
+          {
+            profile: {
+              jobTitleId: {
+                in: titles.filter((title) => isPhysicianTitle(title.nameTr)).map((title) => title.id),
+              },
+            },
+          },
+          ...["Dr.", "Dr ", "Uz.", "Uz ", "Uzm.", "Uzm "].map((prefix) => ({
+            firstName: { startsWith: prefix, mode: "insensitive" as const },
+          })),
+        ],
+      },
+      select: {
+        firstName: true,
+        lastName: true,
+        profile: { select: { jobTitle: { select: { nameTr: true } } } },
+      },
+    });
+    const prefix = /^(uzm?\b[.\s]*)?dr\b[.\s]*/i;
+    const names = users
+      .filter(
+        (user) =>
+          prefix.test(user.firstName) || isPhysicianTitle(user.profile?.jobTitle?.nameTr ?? ""),
+      )
+      .map((user) => `Dr. ${fullName(user).replace(prefix, "")}`);
+    return [...new Set(names)].sort((a, b) => a.localeCompare(b, "tr"));
+  }
+
+  /** Yönetici: listede olmayan kişiyi adıyla arar (unvanı girilmemiş uzman için) */
+  async searchPeople(actor: IsgActor, query: string) {
+    if (!this.canViewAll(actor)) throw forbidden();
+    const words = normalizeSearch(query).split(" ").filter(Boolean);
+    if (words.join("").length < 2) return [];
+    const users = await prisma.user.findMany({
+      where: { isActive: true },
+      select: { ...personSelect, profile: { select: { jobTitle: { select: { nameTr: true } } } } },
+    });
+    return users
+      .map((user) => ({
+        id: user.id,
+        name: fullName(user),
+        title: user.profile?.jobTitle?.nameTr ?? null,
+      }))
+      .filter((person) => words.every((word) => normalizeSearch(person.name).includes(word)))
+      .sort(byName)
+      .slice(0, 20);
+  }
+
+  /**
+   * Uzman listesi (yönetici için): iş güvenliği uzmanları (titledExpertIds), İSG
+   * sayfalarından birinin izni olan aktif kişiler ve firması ya da takvim kaydı
+   * olan herkes. includeId: adla aranıp seçilen, henüz kaydı olmayan kişi.
+   */
+  async experts(actor: IsgActor, includeId?: number) {
+    if (!this.canViewAll(actor) && !this.canAssign(actor)) {
       const me = await prisma.user.findUnique({ where: { id: actor.id }, select: personSelect });
-      return me ? [{ id: me.id, name: fullName(me), activeFirmCount: 0 }] : [];
+      return me ? [{ id: me.id, name: fullName(me), activeFirmCount: 0, isExpert: true }] : [];
     }
+
+    const titled = new Set(await this.titledExpertIds());
 
     const users = await prisma.user.findMany({
       where: {
@@ -217,12 +338,13 @@ export class IsgService {
           },
           { isgFirms: { some: {} } },
           { isgEntries: { some: {} } },
+          { id: { in: includeId ? [...titled, includeId] : [...titled] } },
         ],
       },
       select: {
         ...personSelect,
         isActive: true,
-        _count: { select: { isgFirms: { where: { status: "ACTIVE" } } } },
+        _count: { select: { isgFirms: { where: { status: "ACTIVE" } }, isgEntries: true } },
       },
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     });
@@ -232,6 +354,9 @@ export class IsgService {
       name: fullName(user),
       isActive: user.isActive,
       activeFirmCount: user._count.isgFirms,
+      /** false: yalnız izni olan kişi (yönetici, yazılım); listede ayrı grupta durur */
+      isExpert:
+        titled.has(user.id) || user._count.isgFirms > 0 || user._count.isgEntries > 0 || user.id === includeId,
     })).sort(byName);
   }
 
@@ -246,18 +371,30 @@ export class IsgService {
   async listFirms(actor: IsgActor, filter?: "mine" | "unassigned" | number) {
     const where: Prisma.IsgFirmWhereInput =
       filter === "mine"
-        ? { expertId: actor.id }
+        ? { AND: [{ OR: [{ expertId: actor.id }, { listedBy: { some: { expertId: actor.id, hidden: false } } }] }] }
         : filter === "unassigned"
           ? { expertId: null }
           : typeof filter === "number"
             ? { expertId: filter }
             : {};
     // Uzman, başka uzmanın kendi eklediği (özel) firmaları görmez
-    if (!this.canViewAll(actor)) where.OR = [{ isPrivate: false }, { expertId: actor.id }];
+    if (!this.canViewAll(actor) && !this.canAssign(actor)) {
+      where.OR = [
+        { isPrivate: false },
+        { expertId: actor.id },
+        { createdById: actor.id },
+        { listedBy: { some: { expertId: actor.id, hidden: false } } },
+      ];
+    }
 
     const firms = await prisma.isgFirm.findMany({
       where,
-      select: { ...firmSelect, expert: { select: personSelect } },
+      select: {
+        ...firmSelect,
+        expert: { select: personSelect },
+        visitor: { select: personSelect },
+        listedBy: { where: { expertId: actor.id }, select: { hidden: true } },
+      },
     });
     firms.sort((a, b) => (a.status === b.status ? byName(a, b) : a.status === "ACTIVE" ? -1 : 1));
 
@@ -273,6 +410,30 @@ export class IsgService {
       _count: { _all: true },
     });
     const byFirm = new Map(visits.map((row) => [row.firmId, row]));
+    // Bu ay firmaya giden uzmanlar: takvimdeki ziyaretler ("gidilmedi" hariç).
+    // Atamadan ayrıdır; başka uzman da gidiyor olabilir.
+    const month = monthRange(todayInIstanbul().slice(0, 7));
+    const goingRows = await prisma.isgCalendarEntry.groupBy({
+      by: ["firmId", "expertId"],
+      where: {
+        kind: "VISIT",
+        status: { not: "MISSED" },
+        date: { gte: month.start, lt: month.end },
+        firmId: { in: firms.map((firm) => firm.id) },
+      },
+      _count: { _all: true },
+    });
+    const goingPeople = await prisma.user.findMany({
+      where: { id: { in: [...new Set(goingRows.map((row) => row.expertId))] } },
+      select: personSelect,
+    });
+    const nameOf = new Map(goingPeople.map((person) => [person.id, fullName(person)]));
+    const goingByFirm = new Map<number, { id: number; name: string; visits: number }[]>();
+    for (const row of goingRows) {
+      const list = goingByFirm.get(row.firmId!) ?? [];
+      list.push({ id: row.expertId, name: nameOf.get(row.expertId) ?? "–", visits: row._count._all });
+      goingByFirm.set(row.firmId!, list);
+    }
     const canManage = this.canViewAll(actor);
     const pending = await prisma.isgFirmMatch.findMany({
       where: { rejected: false },
@@ -287,21 +448,34 @@ export class IsgService {
         expertName: firm.expert ? fullName(firm.expert) : null,
         lastVisitDate: stat?._max.date ? fromDateOnly(stat._max.date) : null,
         doneVisitCount: stat?._count._all ?? 0,
+        /** Seçilmiş giden uzman; atalı uzmandan farklı olabilir */
+        visitorId: firm.visitor?.id ?? null,
+        visitorName: firm.visitor ? fullName(firm.visitor) : null,
+        /** Bu ay takviminde bu firma olan uzmanlar, çok gidenden aza */
+        visitors: (goingByFirm.get(firm.id) ?? []).sort(
+          (a, b) => b.visits - a.visits || a.name.localeCompare(b.name, "tr"),
+        ),
         /** Uzmanın eklediği firmayla Kokpit'ten gelen firma için "Aynı firma mı?" sorusu bekliyor */
         matchPending: pendingIds.has(firm.id),
         canEdit: canManage || firm.expertId === actor.id,
+        /** Atalı olmasa da kişinin kendi listesine eklediği firma */
+        isListed: firm.listedBy.some((row) => !row.hidden),
+        /** Kişiye atalı, ama kendi listesinden çıkardı */
+        isHidden: firm.listedBy.some((row) => row.hidden),
       };
     });
   }
 
   /**
-   * Firma ekler (tek ya da alt alta yazılmış birçok ad). Uzman eklerse firma
-   * kendisine atanır; yönetici uzman seçer ya da atanmamış bırakır.
+   * Firma ekler (tek ya da alt alta yazılmış birçok ad). Uzmanın eklediği firma
+   * kendisinindir. Atama izni olan uzman seçebilir. "list": takvimden eklenir;
+   * firma atanmadan o uzmanın listesine girer.
    */
   async createFirms(
     actor: IsgActor,
     input: {
       expertId?: number | null;
+      list?: boolean;
       names: string[];
       shortName?: string | null;
       customerId?: number | null;
@@ -312,12 +486,13 @@ export class IsgService {
     },
   ) {
     const manager = this.canViewAll(actor);
-    let expertId: number | null = actor.id;
-    if (manager) {
-      expertId = input.expertId ? await this.resolveExpert(actor, input.expertId) : null;
-    } else if (input.expertId && input.expertId !== actor.id) {
-      throw forbidden("Firmayı yalnız kendinize ekleyebilirsiniz.");
+    // Listesine eklenecek uzman (takvimden ekleme)
+    const listFor = input.list ? await this.resolveExpert(actor, input.expertId) : null;
+    let expertId: number | null = manager ? null : actor.id;
+    if (!input.list && input.expertId && input.expertId !== expertId) {
+      expertId = await this.resolveAssignee(actor, input.expertId);
     }
+    const own = !manager && expertId === actor.id;
 
     // Aynı listede iki kez yazılan ad tek kayıt olur
     const unique = new Map<string, string>();
@@ -356,9 +531,13 @@ export class IsgService {
 
     if (single && existingKeys.size === 1) {
       const firm = existing[0];
-      // Listede atanmamış duran firmayı yazdıysa firma ona (ya da seçilen uzmana) geçer
+      // Bütün firmalar içinde varsa yenisi açılmaz: takvimden ya da uzmanın kendi
+      // sayfasından eklenen firma, sorumlusu değişmeden listeye girer
+      if (firm.status === "ACTIVE" && (listFor || own)) {
+        await this.addToList(actor, firm.id, listFor ?? actor.id);
+        return { created: 0, claimed: 1, skipped: [] as string[], firmIds: [firm.id] };
+      }
       if (!firm.expert && firm.status === "ACTIVE" && expertId) {
-        if (!manager) await this.assertNotAwaitingMatch(firm.id, expertId);
         await prisma.isgFirm.updateMany({
           where: { matchKey: firm.matchKey, expertId: null },
           data: { expertId },
@@ -388,7 +567,7 @@ export class IsgService {
         monthlyVisits: input.monthlyVisits ?? 1,
         note: single ? cleanText(input.note) : null,
         // Uzmanın eklediği firma yalnız kendi listesinde durur; ortak listeye haftalık aktarımla gelir
-        isPrivate: !manager,
+        isPrivate: own,
         createdById: actor.id,
       })),
       skipDuplicates: true,
@@ -398,7 +577,13 @@ export class IsgService {
       select: { id: true },
     });
     // Listede Kokpit'ten gelmiş benzer firma varsa uzmana hemen sorulur
-    if (!manager && created.length > 0) await this.suggestMatches(created.map((firm) => firm.id));
+    if (own && created.length > 0) await this.suggestMatches(created.map((firm) => firm.id));
+    if (listFor && listFor !== expertId) {
+      await prisma.isgListedFirm.createMany({
+        data: created.map((firm) => ({ expertId: listFor, firmId: firm.id })),
+        skipDuplicates: true,
+      });
+    }
 
     return {
       /** Eklenen firmalar (takvime doğrudan yazılan firma hemen o güne konur) */
@@ -410,37 +595,51 @@ export class IsgService {
   }
 
   /**
-   * Uzman atanmamış firmayı kendi listesine alır ("Listeme ekle"). Yönetici
-   * expertId verirse o uzmana atar. Başka uzmandaki firma alınamaz.
+   * "Listeye ekle": firma takvimin yanındaki listede görünür. Atama değildir;
+   * başka uzmana atalı firma da eklenebilir, sorumlusu ve bilgileri değişmez.
    */
-  async claimFirm(actor: IsgActor, id: number, expertIdInput?: number, shortName?: string | null) {
+  async addToList(actor: IsgActor, id: number, expertIdInput?: number) {
     const expertId = await this.resolveExpert(actor, expertIdInput);
     const firm = await prisma.isgFirm.findUnique({
       where: { id },
-      select: { name: true, expertId: true, status: true, expert: { select: personSelect } },
+      select: { name: true, expertId: true, status: true, isPrivate: true, createdById: true },
     });
-    if (!firm) throw notFound("Firma bulunamadı.");
-    if (firm.expertId === expertId) return { ok: true };
-    if (!this.canViewAll(actor)) await this.assertNotAwaitingMatch(id, expertId);
-    if (firm.expertId && !this.canViewAll(actor)) {
-      throw invalid(
-        `"${firm.name}" ${fullName(firm.expert!)} adlı uzmana atanmış. Başka uzmana İSG yöneticisi aktarabilir.`,
-        undefined,
-        "ISG_FIRM_NOT_OWN",
-      );
+    const hidden =
+      firm?.isPrivate && !this.canViewAll(actor) && firm.expertId !== actor.id && firm.createdById !== actor.id;
+    if (!firm || hidden) throw notFound("Firma bulunamadı.");
+    if (firm.status === "ENDED") {
+      throw invalid(`"${firm.name}" için hizmet bitti olarak işaretli.`, undefined, "ISG_FIRM_ENDED");
     }
-    await prisma.$transaction(async (tx) => {
-      await tx.isgFirm.update({
-        where: { id },
-        data: {
-          expertId,
-          ...(cleanText(shortName) ? { shortName: cleanText(shortName) } : {}),
-          ...(firm.status === "ENDED" ? { status: "ACTIVE", endedAt: null } : {}),
-        },
+    if (firm.expertId === expertId) {
+      // Kendisine atalı firma zaten listededir; çıkardıysa geri gelir
+      await prisma.isgListedFirm.deleteMany({ where: { expertId, firmId: id } });
+    } else {
+      await prisma.isgListedFirm.upsert({
+        where: { expertId_firmId: { expertId, firmId: id } },
+        create: { expertId, firmId: id },
+        update: { hidden: false },
       });
-      await this.movePlannedEntries(tx, [id], expertId);
-    });
+    }
     return { ok: true };
+  }
+
+  /**
+   * Firmayı uzmanın listesinden çıkarır; atama ve takvimdeki ziyaretler kalır.
+   * Uzmana atalı firma da çıkarılabilir: sorumlusu odur, yalnız listesinde görünmez.
+   */
+  async removeFromList(actor: IsgActor, id: number, expertIdInput?: number) {
+    const expertId = await this.resolveExpert(actor, expertIdInput);
+    const firm = await prisma.isgFirm.findUnique({ where: { id }, select: { expertId: true } });
+    if (!firm) throw notFound("Firma bulunamadı.");
+    if (firm.expertId !== expertId) {
+      await prisma.isgListedFirm.deleteMany({ where: { expertId, firmId: id } });
+      return;
+    }
+    await prisma.isgListedFirm.upsert({
+      where: { expertId_firmId: { expertId, firmId: id } },
+      create: { expertId, firmId: id, hidden: true },
+      update: { hidden: true },
+    });
   }
 
   /* ---------- Kontrol tablolarına elle yazılan satırlar ---------- */
@@ -515,17 +714,19 @@ export class IsgService {
       select: { id: true, name: true, shortName: true },
     });
     if (privates.length === 0) return 0;
-    const officials = await prisma.isgFirm.findMany({
-      where: { customerId: { not: null }, expertId: null, status: "ACTIVE" },
-      select: { id: true, name: true },
-    });
+    // Binlerce unvan karşılaştırılıyor: kelimeleri bir kez ayrılır
+    const officials = (
+      await prisma.isgFirm.findMany({
+        where: { customerId: { not: null }, expertId: null, status: "ACTIVE" },
+        select: { id: true, name: true },
+      })
+    ).map((official) => ({ id: official.id, tokens: firmTokens(official.name) }));
 
     const rows: { privateFirmId: number; officialFirmId: number }[] = [];
     for (const firm of privates) {
-      const found = officials.filter(
-        (official) =>
-          similarFirmNames(firm.name, official.name) ||
-          (!!firm.shortName && similarFirmNames(firm.shortName, official.name)),
+      const written = [firm.name, firm.shortName ?? ""].map(firmTokens);
+      const found = officials.filter((official) =>
+        written.some((tokens) => similarFirmTokens(tokens, official.tokens)),
       );
       // Çok genel bir ad onlarca firmaya benzer; en fazla 3 öneri
       for (const official of found.slice(0, 3)) rows.push({ privateFirmId: firm.id, officialFirmId: official.id });
@@ -533,22 +734,6 @@ export class IsgService {
     if (rows.length === 0) return 0;
     const result = await prisma.isgFirmMatch.createMany({ data: rows, skipDuplicates: true });
     return result.count;
-  }
-
-  /** Eşleşme sorusu bekleyen Kokpit firmasını başka uzman alamaz */
-  private async assertNotAwaitingMatch(firmId: number, expertId: number) {
-    const waiting = await prisma.isgFirmMatch.findFirst({
-      where: { officialFirmId: firmId, rejected: false, privateFirm: { expertId: { not: expertId } } },
-      select: { privateFirm: { select: { expert: { select: personSelect } } } },
-    });
-    if (waiting) {
-      const owner = waiting.privateFirm.expert ? fullName(waiting.privateFirm.expert) : "bir uzman";
-      throw invalid(
-        `Bu firma ${owner} adlı uzmanın eklediği firmayla aynı olabilir; uzmanın cevabı bekleniyor.`,
-        undefined,
-        "ISG_FIRM_MATCH_PENDING",
-      );
-    }
   }
 
   /** Uzmanın cevaplaması gereken eşleşme soruları (takvimdeki firma listesinin üstünde) */
@@ -621,6 +806,12 @@ export class IsgService {
       const official = await tx.isgFirm.findUniqueOrThrow({ where: { id: officialFirmId } });
       await tx.isgCalendarEntry.updateMany({ where: { firmId: official.id }, data: { firmId: firm.id } });
       await tx.isgCheckNote.updateMany({ where: { firmId: official.id }, data: { firmId: firm.id } });
+      // Kokpit firmasını listesine eklemiş uzmanlarda birleşen firma durur
+      const listed = await tx.isgListedFirm.findMany({ where: { firmId: official.id, hidden: false }, select: { expertId: true } });
+      await tx.isgListedFirm.createMany({
+        data: listed.map((row) => ({ expertId: row.expertId, firmId: firm.id })),
+        skipDuplicates: true,
+      });
       await tx.isgFirm.delete({ where: { id: official.id } });
       await tx.isgFirm.update({
         where: { id: firm.id },
@@ -631,6 +822,7 @@ export class IsgService {
           shortName: firm.shortName ?? firm.name,
           district: firm.district ?? official.district,
           physicianName: firm.physicianName ?? official.physicianName,
+          visitorId: firm.visitorId ?? official.visitorId,
           isPrivate: false,
         },
       });
@@ -640,14 +832,25 @@ export class IsgService {
     return { merged: true };
   }
 
-  /** Uzman firmayı listesinden çıkarır: firma atanmamışlara döner */
+  /**
+   * Firmanın atamasını kaldırır; yalnız atama izni olan yapar. Ziyaret atamadan ayrı olduğu için takvimdeki kayıtlar kalır.
+   */
   async releaseFirm(actor: IsgActor, id: number) {
     const firm = await prisma.isgFirm.findUnique({ where: { id }, select: { expertId: true } });
     if (!firm) throw notFound("Firma bulunamadı.");
-    if (!firm.expertId) return { ok: true };
-    this.assertFirmEditor(actor, firm.expertId);
-    await prisma.isgFirm.update({ where: { id }, data: { expertId: null } });
-    return { ok: true };
+    const { expertId } = firm;
+    if (!expertId) return { upcomingVisits: 0 };
+    if (!this.canAssign(actor)) {
+      throw forbidden("Bu firma uzmana atanmış; atamayı yalnız atama yetkisi olan kişi kaldırabilir.");
+    }
+    const [, , upcomingVisits] = await prisma.$transaction([
+      prisma.isgFirm.update({ where: { id }, data: { expertId: null } }),
+      prisma.isgListedFirm.deleteMany({ where: { expertId, firmId: id } }),
+      prisma.isgCalendarEntry.count({
+        where: { firmId: id, expertId, status: "PLANNED", date: { gte: toDateOnly(todayInIstanbul()) } },
+      }),
+    ]);
+    return { upcomingVisits };
   }
 
   /**
@@ -663,11 +866,21 @@ export class IsgService {
         AND: [
           { OR: [{ matchKey: { contains: q } }, { shortName: { contains: query.trim(), mode: "insensitive" } }] },
           // Başka uzmanın kendi eklediği (özel) firma aramada çıkmaz
-          ...(this.canViewAll(actor) ? [] : [{ OR: [{ isPrivate: false }, { expertId: actor.id }] }]),
+          ...(this.canViewAll(actor)
+            ? []
+            : [{ OR: [{ isPrivate: false }, { expertId: actor.id }, { createdById: actor.id }] }]),
+          ...(excludeExpertId ? [{ listedBy: { none: { expertId: excludeExpertId, hidden: false } } }] : []),
         ],
         // NOT { expertId } atanmamışları (NULL) da dışarıda bırakırdı
         ...(excludeExpertId
-          ? { OR: [{ expertId: null }, { expertId: { not: excludeExpertId } }] }
+          ? {
+              OR: [
+                { expertId: null },
+                { expertId: { not: excludeExpertId } },
+                // Uzmana atalı ama listesinden çıkardığı firma aramayla geri eklenebilir
+                { listedBy: { some: { expertId: excludeExpertId, hidden: true } } },
+              ],
+            }
           : {}),
       },
       select: {
@@ -718,8 +931,7 @@ export class IsgService {
     let targetExpert = firm.expertId;
 
     if (input.expertId !== undefined && input.expertId !== firm.expertId) {
-      if (!this.canViewAll(actor)) throw forbidden("Firmayı uzmana atama yetkiniz yok.");
-      targetExpert = input.expertId ? await this.resolveExpert(actor, input.expertId) : null;
+      targetExpert = await this.resolveAssignee(actor, input.expertId);
       data.expertId = targetExpert;
     }
 
@@ -762,9 +974,12 @@ export class IsgService {
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      // Başka uzmana atanan firmanın planlanmış (henüz gidilmemiş) ziyaretleri yeni uzmana geçer
+      // Başka uzmana atanınca önceki sorumlunun planlı ziyaretleri yeni uzmana geçer
+      if (data.expertId !== undefined) {
+        await tx.isgListedFirm.deleteMany({ where: { firmId: id, hidden: true } });
+      }
       if (data.expertId !== undefined && targetExpert) {
-        await this.movePlannedEntries(tx, [id], targetExpert);
+        await this.movePlannedEntries(tx, [{ id, expertId: firm.expertId }], targetExpert);
       }
       return tx.isgFirm.update({ where: { id }, data, select: firmSelect });
     });
@@ -772,26 +987,105 @@ export class IsgService {
     return toFirmDto(updated);
   }
 
+  /**
+   * Firmaların işyeri hekimi. Atama izni olan her firmada, diğerleri yalnız
+   * düzenleyebildiği firmada değiştirir. Takvimdeki eski ziyaretler değişmez.
+   */
+  async setPhysician(actor: IsgActor, input: { firmIds: number[]; physicianName?: string | null }) {
+    const ids = [...new Set(input.firmIds)];
+    if (!this.canAssign(actor)) {
+      const firms = await prisma.isgFirm.findMany({ where: { id: { in: ids } }, select: { expertId: true } });
+      for (const firm of firms) this.assertFirmEditor(actor, firm.expertId);
+    }
+    const { count } = await prisma.isgFirm.updateMany({
+      where: { id: { in: ids } },
+      data: { physicianName: cleanText(input.physicianName) },
+    });
+    return { updated: count };
+  }
+
+  /**
+   * Firmaya giden uzmanı seçer (atama izni). Firma o uzmanın listesine eklenir,
+   * önceki giden uzman firmaya atalı değilse onun listesinden çıkar. Atama ve
+   * takvimdeki ziyaretler değişmez.
+   */
+  async setVisitor(actor: IsgActor, input: { firmIds: number[]; expertId: number | null }) {
+    const visitorId = await this.resolveAssignee(actor, input.expertId);
+    const updated = await prisma.$transaction(async (tx) => {
+      const firms = await tx.isgFirm.findMany({
+        where: { id: { in: [...new Set(input.firmIds)] } },
+        select: { id: true, expertId: true, visitorId: true },
+      });
+      const changed = firms.filter((firm) => firm.visitorId !== visitorId);
+      const previous = changed.filter((firm) => firm.visitorId && firm.visitorId !== firm.expertId);
+      if (previous.length) {
+        await tx.isgListedFirm.deleteMany({
+          where: { OR: previous.map((firm) => ({ firmId: firm.id, expertId: firm.visitorId! })) },
+        });
+      }
+      await tx.isgFirm.updateMany({ where: { id: { in: firms.map((firm) => firm.id) } }, data: { visitorId } });
+      if (visitorId) {
+        // Kendisine atalı firmayı listesinden çıkarmışsa geri gelir
+        await tx.isgListedFirm.deleteMany({
+          where: { expertId: visitorId, hidden: true, firmId: { in: firms.map((firm) => firm.id) } },
+        });
+        await tx.isgListedFirm.createMany({
+          data: firms
+            .filter((firm) => firm.expertId !== visitorId)
+            .map((firm) => ({ expertId: visitorId, firmId: firm.id })),
+          skipDuplicates: true,
+        });
+      }
+      return firms.length;
+    });
+    return { updated };
+  }
+
   /** Yönetici: seçilen firmaları bir uzmana atar ya da atamayı kaldırır */
   async assignFirms(actor: IsgActor, input: { firmIds: number[]; expertId: number | null }) {
-    if (!this.canViewAll(actor)) throw forbidden("Firmayı uzmana atama yetkiniz yok.");
-    const expertId = input.expertId ? await this.resolveExpert(actor, input.expertId) : null;
+    const expertId = await this.resolveAssignee(actor, input.expertId);
     const ids = [...new Set(input.firmIds)];
 
     const result = await prisma.$transaction(async (tx) => {
+      const before = await tx.isgFirm.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, expertId: true },
+      });
       const changed = await tx.isgFirm.updateMany({
         where: { id: { in: ids } },
         data: { expertId },
       });
-      if (expertId) await this.movePlannedEntries(tx, ids, expertId);
+      // Sorumlusu değişen firmada "listemden çıkardım" işareti kalmasın
+      await tx.isgListedFirm.deleteMany({
+        where: {
+          hidden: true,
+          firmId: { in: before.filter((firm) => firm.expertId !== expertId).map((firm) => firm.id) },
+        },
+      });
+      if (expertId) await this.movePlannedEntries(tx, before, expertId);
       return changed.count;
     });
     return { updated: result };
   }
 
-  private async movePlannedEntries(tx: Prisma.TransactionClient, firmIds: number[], expertId: number) {
+  /**
+   * Firma uzman değiştirince, önceki sorumlusunun bugün ve sonrasındaki planlı ziyaretleri
+   * yeni uzmana geçer. Atanmamışken ya da vekâleten giden uzmanların kayıtları ve
+   * geçmiş günler yerinde kalır.
+   */
+  private async movePlannedEntries(
+    tx: Prisma.TransactionClient,
+    before: { id: number; expertId: number | null }[],
+    expertId: number,
+  ) {
+    const from = before.filter((firm) => firm.expertId && firm.expertId !== expertId);
+    if (!from.length) return;
     await tx.isgCalendarEntry.updateMany({
-      where: { firmId: { in: firmIds }, status: "PLANNED", expertId: { not: expertId } },
+      where: {
+        OR: from.map((firm) => ({ firmId: firm.id, expertId: firm.expertId! })),
+        status: "PLANNED",
+        date: { gte: toDateOnly(todayInIstanbul()) },
+      },
       data: { expertId },
     });
   }
@@ -971,7 +1265,7 @@ export class IsgService {
     const expertId = await this.resolveExpert(actor, expertIdInput);
     const { start, end } = monthRange(month);
 
-    const [entries, notes, firms, expert, plan, checkNotes] = await Promise.all([
+    const [entries, notes, firms, expert, plan, checkNotes, physicians] = await Promise.all([
       prisma.isgCalendarEntry.findMany({
         where: { expertId, date: { gte: start, lt: end } },
         select: entrySelect,
@@ -985,11 +1279,16 @@ export class IsgService {
         where: {
           OR: [
             { expertId, status: "ACTIVE" },
+            { listedBy: { some: { expertId, hidden: false } }, status: "ACTIVE" },
             // Bu ay takvimde olan ama artık listede olmayan firmalar (aktarılmış/bitmiş)
             { entries: { some: { expertId, date: { gte: start, lt: end } } } },
           ],
         },
-        select: { ...firmSelect, expert: { select: personSelect } },
+        select: {
+          ...firmSelect,
+          expert: { select: personSelect },
+          listedBy: { where: { expertId }, select: { hidden: true } },
+        },
         orderBy: { name: "asc" },
       }),
       prisma.user.findUnique({ where: { id: expertId }, select: personSelect }),
@@ -999,6 +1298,7 @@ export class IsgService {
         select: { id: true, category: true, firmId: true, text: true, note: true },
         orderBy: { id: "asc" },
       }),
+      this.physicianNames(),
     ]);
 
     // Yönetici başka uzmanın gönderilmiş planını açtı: menü rozeti düşsün
@@ -1040,10 +1340,16 @@ export class IsgService {
       })),
       /** Kontrol tablolarına uzmanın elle yazdığı satırlar */
       checkNotes,
+      /** Kokpit'teki hekimler: "Kiminle" ve hekim adı önerileri */
+      physicians,
       firms: firms.sort(byName).map((firm) => ({
         ...toFirmDto(firm),
         /** Başka uzmanın firması (aktarılmış) ya da hizmet bitmiş: listede soluk görünür */
         isOwn: firm.expertId === expertId,
+        /** Uzmana atalı değil, uzman (ya da yönetici) listesine ekledi */
+        isListed: firm.listedBy.some((row) => !row.hidden),
+        /** Uzmana atalı, ama listesinden çıkarıldı */
+        isHidden: firm.listedBy.some((row) => row.hidden),
         /** Firmanın sorumlu uzmanı (başka uzmanın firmasıysa takvimde gösterilir) */
         expertName: firm.expert ? fullName(firm.expert) : null,
         plannedCount: counts.get(firm.id)?.planned ?? 0,
@@ -1092,16 +1398,8 @@ export class IsgService {
       }
       firmId = firm.id;
       if (input.withPhysician && !physicianName) physicianName = firm.physicianName;
-      // Atanmamış firma takvime konunca uzmanın listesine geçer
-      if (!firm.expertId) {
-        const claimed = await prisma.isgFirm.updateMany({
-          where: { id: firm.id, expertId: null },
-          data: { expertId },
-        });
-        if (claimed.count === 0) {
-          throw invalid("Bu firma az önce başka bir uzmana atandı.", "firmId", "ISG_FIRM_NOT_OWN");
-        }
-      }
+      // Ziyaret atama değildir: atanmamış firma takvime konunca kimseye atanmaz.
+      // Atama "Listeme ekle" ile ya da yönetici tarafından yapılır.
     }
 
     const last = await prisma.isgCalendarEntry.aggregate({
@@ -1356,35 +1654,47 @@ export class IsgService {
     return { moved: toMove.length, merged: toDrop.length };
   }
 
+  /** Kopyalanabilecek kayıtlar: izin günleri ve hizmeti bitmiş / başkasına geçmiş firmalar hariç */
+  private copyableWhere(expertId: number): Prisma.IsgCalendarEntryWhereInput {
+    return {
+      expertId,
+      kind: { not: "LEAVE" },
+      OR: [
+        { firmId: null },
+        // Atanmamış ya da listesine eklediği firma da kopyalanır; başka uzmanın
+        // listede olmayan firması (vekâlet) kopyalanmaz
+        {
+          firm: {
+            status: "ACTIVE",
+            OR: [{ expertId }, { expertId: null }, { listedBy: { some: { expertId, hidden: false } } }],
+          },
+        },
+      ],
+    };
+  }
+
   /**
-   * Geçen ayın planını bu aya kopyalar. Her kayıt aynı haftanın aynı gününe
-   * gelir: geçen ayın 2. salısı → bu ayın 2. salısı. 5. hafta olmayan günler
-   * ve hizmeti bitmiş firmalar atlanır. Bölge notları da kopyalanır.
-   * Bu ayda kayıt varsa kopyalanmaz (üst üste binmesin).
+   * Bir ayın planını başka bir aya kopyalar; kaynak ay değişmez. Her kayıt aynı
+   * haftanın aynı gününe gelir: 2. salı → hedef ayın 2. salısı. 5. hafta olmayan
+   * günler ve hizmeti bitmiş firmalar atlanır. Bölge notları da kopyalanır. Hedef
+   * ayda kayıt varsa onlar kalır, o günde zaten olanlar yeniden eklenmez.
    */
-  async copyPreviousMonth(actor: IsgActor, input: { expertId?: number; month: string }) {
+  async copyMonth(actor: IsgActor, input: { expertId?: number; month: string; from?: string }) {
     const expertId = await this.resolveExpert(actor, input.expertId);
     const target = monthRange(input.month);
-    const source = monthRange(shiftMonth(input.month, -1));
+    const from = input.from ?? shiftMonth(input.month, -1);
+    if (from === input.month) throw invalid("Kopyalanan ay ile kopyalanacağı ay farklı olmalı.");
+    const source = monthRange(from);
 
-    const already = await prisma.isgCalendarEntry.count({
-      where: { expertId, date: { gte: target.start, lt: target.end } },
-    });
-    if (already > 0) {
-      throw invalid(
-        "Bu ayda zaten kayıt var. Kopyalamak için ay boş olmalı.",
-        undefined,
-        "ISG_MONTH_NOT_EMPTY",
-      );
-    }
-
-    const [entries, notes] = await Promise.all([
+    const [current, entries, notes] = await Promise.all([
+      prisma.isgCalendarEntry.findMany({
+        where: { expertId, date: { gte: target.start, lt: target.end } },
+        select: { date: true, kind: true, firmId: true, note: true, sortOrder: true },
+      }),
       prisma.isgCalendarEntry.findMany({
         where: {
-          expertId,
+          ...this.copyableWhere(expertId),
           date: { gte: source.start, lt: source.end },
-          kind: { not: "LEAVE" },
-          OR: [{ firmId: null }, { firm: { status: "ACTIVE", expertId } }],
         },
         select: entrySelect,
         orderBy: [{ date: "asc" }, { sortOrder: "asc" }],
@@ -1405,9 +1715,34 @@ export class IsgService {
       return result < target.end ? result : null;
     };
 
+    // Aynı günde aynı firma / aynı gün işi iki kez olmasın
+    const keyOf = (date: Date, entry: { kind: string; firmId: number | null; note: string | null }) =>
+      `${fromDateOnly(date)}|${entry.kind}|${entry.firmId ?? (entry.kind === "OTHER" ? (entry.note ?? "") : "")}`;
+    const taken = new Set(current.map((entry) => keyOf(entry.date, entry)));
+    const lastOrder = new Map<string, number>();
+    for (const entry of current) {
+      const day = fromDateOnly(entry.date);
+      lastOrder.set(day, Math.max(lastOrder.get(day) ?? -1, entry.sortOrder));
+    }
+    let noDay = 0;
+    let existing = 0;
+
     const entryData = entries.flatMap((entry) => {
       const date = mapDate(entry.date);
-      if (!date) return [];
+      if (!date) {
+        noDay += 1;
+        return [];
+      }
+      const key = keyOf(date, entry);
+      if (taken.has(key)) {
+        existing += 1;
+        return [];
+      }
+      taken.add(key);
+      // Kopyalar günde olanların altına gelir
+      const day = fromDateOnly(date);
+      const sortOrder = (lastOrder.get(day) ?? -1) + 1;
+      lastOrder.set(day, sortOrder);
       return [
         {
           expertId,
@@ -1417,7 +1752,7 @@ export class IsgService {
           withPhysician: entry.withPhysician,
           physicianName: entry.physicianName,
           note: entry.kind === "VISIT" ? null : entry.note,
-          sortOrder: entry.sortOrder,
+          sortOrder,
           createdById: actor.id,
         },
       ];
@@ -1428,12 +1763,28 @@ export class IsgService {
       return date ? [{ expertId, date, text: note.text, companion: note.companion }] : [];
     });
 
-    await prisma.$transaction([
-      prisma.isgCalendarEntry.createMany({ data: entryData }),
-      prisma.isgDayNote.createMany({ data: noteData, skipDuplicates: true }),
+    const [created, createdNotes] = await prisma.$transaction([
+      prisma.isgCalendarEntry.createManyAndReturn({ data: entryData, select: { id: true } }),
+      prisma.isgDayNote.createManyAndReturn({ data: noteData, skipDuplicates: true, select: { date: true } }),
     ]);
 
     await IsgPlanService.touch(expertId, [target.start]);
-    return { copied: entryData.length, skipped: entries.length - entryData.length };
+    return {
+      copied: entryData.length,
+      /** Hedef ayda karşılığı olmayan (5. hafta) günler */
+      skipped: noDay,
+      /** Hedef ayda o günde zaten olanlar */
+      existing,
+      /** Geri almak için; Excel yüklemenin geri alma ucuyla aynı biçimde */
+      undo: {
+        entryIds: created.map((entry) => entry.id),
+        checkNoteIds: [],
+        createdFirmIds: [],
+        claimedFirmIds: [],
+        listedFirmIds: [],
+        noteDates: createdNotes.map((note) => fromDateOnly(note.date)),
+        shortNames: [],
+      },
+    };
   }
 }

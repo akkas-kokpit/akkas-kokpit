@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, FileUp, LoaderCircle, Search } from "lucide-react";
 
 import { SidePanel } from "@/components/side-panel";
@@ -79,7 +79,7 @@ const GROUPS: {
   {
     state: "NEW",
     title: "Listede bulunamayanlar",
-    hint: "Yeni firma olarak uzmanın listesine eklenecek. Firma başka adla kayıtlıysa “Listede ara” ile seçin.",
+    hint: "Yeni firma olarak açılıp uzmanın listesine eklenecek. Firma başka adla kayıtlıysa “Listede ara” ile seçin.",
     open: true,
   },
   {
@@ -95,16 +95,21 @@ export function IsgImportPanel({
   expertId,
   onClose,
   onImported,
+  onFiles,
 }: {
   month: string;
   /** null: kişinin kendi takvimi */
   expertId: number | null;
   onClose: () => void;
   onImported: (result: IsgImportResult) => void;
+  /** Yönetici birden çok dosya seçince toplu yükleme açılır */
+  onFiles?: (files: File[]) => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<IsgImportPreview | null>(null);
   const [choices, setChoices] = useState<Record<string, IsgImportChoice>>({});
+  // Yükleme atama yapmaz; gidilen firmalar istenirse uzmanın listesine eklenir
+  const [list, setList] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -130,7 +135,8 @@ export function IsgImportPanel({
     }
   };
 
-  const run = async () => {
+  /** quick: firma sormadan, eşleşmeyenler Excel'deki adıyla */
+  const run = async (quick = false) => {
     if (!file) return;
     setBusy(true);
     setError(null);
@@ -140,7 +146,9 @@ export function IsgImportPanel({
           expertId,
           month,
           file,
-          choices: Object.values(choices),
+          choices: quick ? [] : Object.values(choices),
+          list,
+          quick,
         }),
       );
     } catch (reason) {
@@ -149,15 +157,33 @@ export function IsgImportPanel({
     }
   };
 
-  const undecided =
-    preview?.names.filter((row) => !choices[row.key]).length ?? 0;
+  // Ekrandaki sırayla: "Göster" yukarıdan aşağı gezdirsin
+  const undecided = GROUPS.flatMap(
+    (group) =>
+      preview?.names.filter(
+        (row) => row.state === group.state && !choices[row.key],
+      ) ?? [],
+  );
   const newCount = Object.values(choices).filter(
     (choice) => choice.action === "new",
   ).length;
 
+  /** Seçim bekleyen ilk firmaya götürür; kapalı gruptaysa grubu açar */
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const showUndecided = () => {
+    const select = bodyRef.current?.querySelector<HTMLSelectElement>(
+      "select[data-undecided]",
+    );
+    if (!select) return;
+    const group = select.closest("details");
+    if (group) group.open = true;
+    select.scrollIntoView({ block: "center" });
+    select.focus({ preventScroll: true });
+  };
+
   return (
     <SidePanel label="Excel'den yükle" size="lg" onClose={onClose}>
-      <div className="flex flex-col">
+      <div ref={bodyRef} className="flex flex-col">
         <div className="flex flex-col gap-4 p-5">
           <div className="pr-10">
             <h2 className="text-lg font-semibold">Excel&apos;den yükle</h2>
@@ -165,6 +191,8 @@ export function IsgImportPanel({
               Excel&apos;de hazırlanmış aylık ziyaret programını takvime
               aktarır. Önce ne olacağı gösterilir, siz onaylamadan kayıt
               yapılmaz.
+              {onFiles &&
+                " Birden çok dosya seçerseniz hepsi kendi uzmanına tek seferde yüklenir."}
             </p>
           </div>
 
@@ -180,11 +208,13 @@ export function IsgImportPanel({
               <input
                 type="file"
                 accept=".xlsx"
+                multiple={!!onFiles}
                 aria-label="Excel dosyası"
                 disabled={busy}
                 onChange={(event) => {
-                  const next = event.target.files?.[0];
-                  if (next) void open(next);
+                  const picked = [...(event.target.files ?? [])];
+                  if (picked.length > 1 && onFiles) onFiles(picked);
+                  else if (picked[0]) void open(picked[0]);
                   // Aynı dosya düzeltilip yeniden seçilebilsin
                   event.target.value = "";
                 }}
@@ -232,15 +262,39 @@ export function IsgImportPanel({
 
               <p className="text-xs text-muted-foreground">
                 Ziyaretler “Planlandı” olarak gelir, gidilenleri takvimde
-                işaretlersiniz.
+                işaretlersiniz. Firmalar takvimde Excel&apos;de yazan adla
+                görünür; elle verdiğiniz kısa adlar değişmez.
                 {preview.existing > 0 &&
                   ` Bu ay takvimde ${preview.existing} kayıt var; onlar değişmez, yalnız eksikler eklenir.`}
               </p>
 
+              <label className="flex items-start gap-2 rounded-lg border border-border px-3 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={list}
+                  onChange={(event) => setList(event.target.checked)}
+                  className="mt-0.5 size-4 shrink-0"
+                />
+                <span>
+                  Firmaları {preview.expertName} adlı uzmanın listesine ekle
+                  <span className="block text-xs text-muted-foreground">
+                    Firmaların sorumlu uzmanı değişmez. Excel&apos;de “farklı
+                    uzmanda” işaretli firmalar listeye eklenmez, ziyaretleri
+                    takvimde görünür.
+                  </span>
+                </span>
+              </label>
+
               <ColorSummary names={preview.names} />
 
               {preview.warnings.length > 0 && (
-                <details className="rounded-lg border border-border px-3 py-2 text-sm">
+                <details
+                  // Atlanan firma varsa kapalı kalıp gözden kaçmasın
+                  open={preview.warnings.some((item) =>
+                    item.includes("tarih yazmıyor"),
+                  )}
+                  className="rounded-lg border border-border px-3 py-2 text-sm"
+                >
                   <summary className="cursor-pointer font-medium">
                     Dosyayla ilgili notlar ({preview.warnings.length})
                   </summary>
@@ -298,20 +352,43 @@ export function IsgImportPanel({
           <div className="sticky bottom-0 mt-auto flex flex-col gap-2 border-t border-border bg-card px-5 py-3">
             {error && <ErrorLine text={error} />}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm text-muted-foreground">
-                {undecided > 0
-                  ? `${undecided} firma için seçim yapın.`
-                  : newCount > 0
+              {undecided.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={showUndecided}
+                  className="min-w-0 flex-1 text-left text-sm font-medium text-amber-700 underline underline-offset-2 dark:text-amber-400"
+                >
+                  {undecided.length === 1
+                    ? `“${undecided[0].name}” için firma seçin`
+                    : `${undecided.length} firma için seçim yapın, sıradaki: “${undecided[0].name}”`}
+                </button>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {newCount > 0
                     ? `${newCount} ad yeni firma olarak eklenecek.`
                     : "Bütün firmalar eşleşti."}
-              </p>
+                </p>
+              )}
               <div className="flex gap-2">
                 <Button variant="outline" onClick={onClose} disabled={busy}>
                   Vazgeç
                 </Button>
+                {preview.names.some((row) => row.state !== "MATCHED") && (
+                  <Button
+                    variant="outline"
+                    onClick={() => void run(true)}
+                    disabled={busy}
+                    title="Firma sorulmaz. Eşleşmeyenler Excel'deki adıyla uzmanın listesine yazılır, uzman sonra eşleştirir."
+                  >
+                    Eşleştirmeden aktar
+                  </Button>
+                )}
                 <Button
-                  onClick={() => void run()}
-                  disabled={busy || undecided > 0}
+                  // Seçim eksikse aktarmaz, eksik firmaya götürür
+                  onClick={() =>
+                    undecided.length > 0 ? showUndecided() : void run()
+                  }
+                  disabled={busy}
                 >
                   {busy && (
                     <LoaderCircle className="animate-spin" aria-hidden />
@@ -419,7 +496,12 @@ function NameLine({
   };
 
   return (
-    <li className="grid gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-2">
+    <li
+      className={cn(
+        "grid gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-2",
+        !choice && "bg-amber-50 dark:bg-amber-950/40",
+      )}
+    >
       <div className="min-w-0">
         <p className="text-sm font-medium break-words">
           {MARKS.filter((mark) => row.marks.includes(mark.category)).map(
@@ -448,6 +530,7 @@ function NameLine({
           value={value}
           onChange={(event) => select(event.target.value)}
           aria-label={`${row.name} hangi firma`}
+          data-undecided={choice ? undefined : ""}
           className={cn(ISG_SELECT_CLASS, !choice && "border-amber-500")}
         >
           {!choice && (

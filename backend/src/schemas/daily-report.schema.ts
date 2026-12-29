@@ -140,6 +140,7 @@ const leaveFields = {
       "ABSENCE",
       "UNPAID_MATERNITY",
       "OTHER_UNPAID",
+      "DISABLED_CHILD",
       "EXCUSE",
       "DUTY",
       "OTHER",

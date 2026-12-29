@@ -30,6 +30,7 @@ import {
 } from "@/lib/daily-overview";
 import { cn } from "@/lib/utils";
 import { formatPhone } from "@/lib/phone";
+import { EntryPhotoAttachment } from "../entry-photos";
 
 function normalize(value: string) {
   return value.toLocaleLowerCase("tr-TR");
@@ -513,9 +514,12 @@ export function DailyOverviewScreen() {
                             {formatTime(entry.createdAt)}
                           </span>
                           {mixed && <EntryTransport entry={entry} />}
-                          <p className="leading-relaxed whitespace-pre-line">
-                            <Highlight text={entry.description} query={query} />
-                          </p>
+                          <div className="flex min-w-0 items-start justify-between gap-3">
+                            <p className="min-w-0 leading-relaxed whitespace-pre-line">
+                              <Highlight text={entry.description} query={query} />
+                            </p>
+                            <EntryPhotoAttachment photos={entry.photos} />
+                          </div>
                         </li>
                       ))}
                     </ul>

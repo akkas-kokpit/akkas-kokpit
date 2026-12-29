@@ -18,6 +18,24 @@ import { cn } from "@/lib/utils";
 /** null: seçili yok, "new": yeni ekip formu */
 type Selection = number | "new" | null;
 
+/** Üyeye geçmeyen ekip rolü kaydı: "kişiId:rolId" */
+function blockKey(personId: number, roleId: number) {
+  return `${personId}:${roleId}`;
+}
+
+function parseBlockKey(key: string) {
+  const [userId, roleId] = key.split(":").map(Number);
+  return { userId, roleId };
+}
+
+/** Yalnız ekipte kalan üyeler ve seçili roller için geçerli kayıtlar */
+function effectiveBlocks(blocks: string[], memberIds: number[], roleIds: number[]) {
+  return blocks.filter((key) => {
+    const { userId, roleId } = parseBlockKey(key);
+    return memberIds.includes(userId) && roleIds.includes(roleId);
+  });
+}
+
 function initials(person: TeamPerson) {
   return `${person.firstName.charAt(0)}${person.lastName.charAt(0)}`.toLocaleUpperCase(
     "tr-TR",
@@ -252,7 +270,7 @@ export function TeamEditor({
       ) : (
         <TeamForm
           // Ekip yeniden yüklenince (ör. biri pasife alındı) form da tazelenir
-          key={`${String(selected)}:${team ? `${team.manager.id}-${team.members.map((m) => m.id).join(",")}-${(team.roles ?? []).map((r) => r.id).join(",")}` : ""}:${inactiveIds.size}`}
+          key={`${String(selected)}:${team ? `${team.manager.id}-${team.members.map((m) => `${m.id}${(m.blockedRoleIds ?? []).length ? `x${(m.blockedRoleIds ?? []).join(".")}` : ""}`).join(",")}-${(team.roles ?? []).map((r) => r.id).join(",")}` : ""}:${inactiveIds.size}`}
           team={team}
           people={people}
           roles={roles}
@@ -301,6 +319,14 @@ function TeamForm({
     () => team?.roles?.map((r) => r.id) ?? [],
     [team],
   );
+  // Üyeye geçmeyen ekip rolleri: "kişiId:rolId" anahtarları
+  const initialBlocks = useMemo(
+    () =>
+      team?.members
+        .filter((m) => initialMemberIds.includes(m.id))
+        .flatMap((m) => (m.blockedRoleIds ?? []).map((roleId) => blockKey(m.id, roleId))) ?? [],
+    [team, initialMemberIds],
+  );
   // Admin rolü ekibe verilmez; kişiye tek tek verilir
   const teamRoleOptions = roles.filter((r) => !r.isSystem);
 
@@ -308,6 +334,9 @@ function TeamForm({
   const [managerId, setManagerId] = useState<number | null>(initialManagerId);
   const [memberIds, setMemberIds] = useState<number[]>(initialMemberIds);
   const [roleIds, setRoleIds] = useState<number[]>(initialRoleIds);
+  // Ekipten çıkan üyenin ayarı da burada kalır: "Vazgeç" deyince geri gelir.
+  // Kaydederken yalnız ekipte kalan üyeler ve seçili roller gönderilir.
+  const [blocks, setBlocks] = useState<string[]>(initialBlocks);
   const [pickId, setPickId] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -326,6 +355,28 @@ function TeamForm({
     .map((id) => personById.get(id) ?? team?.members.find((m) => m.id === id))
     .filter((p): p is TeamPerson => Boolean(p))
     .sort(byName);
+  // Kaydedilmiş üyeyken listeden çıkarılanlar: kaydedene kadar soluk görünür
+  const removedMembers = initialMemberIds
+    .filter((id) => !memberIds.includes(id) && id !== managerId)
+    .map((id) => personById.get(id) ?? team?.members.find((m) => m.id === id))
+    .filter((p): p is TeamPerson => Boolean(p));
+  const rows = [
+    ...members.map((person) => ({ person, removed: false })),
+    ...removedMembers.map((person) => ({ person, removed: true })),
+  ].sort((a, b) => byName(a.person, b.person));
+  const selectedRoles = roleIds
+    .map((id) => roles.find((r) => r.id === id))
+    .filter((r): r is Role => Boolean(r))
+    .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+  const activeBlocks = effectiveBlocks(blocks, memberIds, roleIds);
+  const isBlocked = (personId: number, roleId: number) =>
+    activeBlocks.includes(blockKey(personId, roleId));
+  const membersWithBlocks = members.filter((p) =>
+    roleIds.some((r) => isBlocked(p.id, r)),
+  ).length;
+  const membersGettingNone = members.filter(
+    (p) => roleIds.length > 0 && roleIds.every((r) => isBlocked(p.id, r)),
+  ).length;
   const memberOptions = activePeople.filter(
     (p) => p.id !== managerId && !memberIds.includes(p.id),
   );
@@ -334,29 +385,47 @@ function TeamForm({
     name.trim() !== initialName ||
     managerId !== initialManagerId ||
     !sameSet(memberIds, initialMemberIds) ||
-    !sameSet(roleIds, initialRoleIds);
+    !sameSet(roleIds, initialRoleIds) ||
+    !sameSet(activeBlocks, effectiveBlocks(initialBlocks, initialMemberIds, initialRoleIds));
 
   function update(next: {
     name?: string;
     managerId?: number | null;
     memberIds?: number[];
     roleIds?: number[];
+    blocks?: string[];
   }) {
     const n = next.name ?? name;
     const m = next.managerId !== undefined ? next.managerId : managerId;
     const ids = next.memberIds ?? memberIds;
     const rIds = next.roleIds ?? roleIds;
+    const b = next.blocks ?? blocks;
     if (next.name !== undefined) setName(n);
     if (next.managerId !== undefined) setManagerId(m);
     if (next.memberIds) setMemberIds(ids);
     if (next.roleIds) setRoleIds(rIds);
+    if (next.blocks) setBlocks(b);
     setError(null);
     onDirtyChange(
       n.trim() !== initialName ||
       m !== initialManagerId ||
       !sameSet(ids, initialMemberIds) ||
-      !sameSet(rIds, initialRoleIds),
+      !sameSet(rIds, initialRoleIds) ||
+      !sameSet(
+        effectiveBlocks(b, ids, rIds),
+        effectiveBlocks(initialBlocks, initialMemberIds, initialRoleIds),
+      ),
     );
+  }
+
+  /** Bu ekip rolü bu üyeye geçsin / geçmesin */
+  function toggleBlock(personId: number, roleId: number) {
+    const key = blockKey(personId, roleId);
+    update({
+      blocks: blocks.includes(key)
+        ? blocks.filter((k) => k !== key)
+        : [...blocks, key],
+    });
   }
 
   function toggleRole(id: number) {
@@ -387,6 +456,7 @@ function TeamForm({
     setManagerId(initialManagerId);
     setMemberIds(initialMemberIds);
     setRoleIds(initialRoleIds);
+    setBlocks(initialBlocks);
     setError(null);
     onDirtyChange(false);
   }
@@ -404,7 +474,13 @@ function TeamForm({
 
     setIsSaving(true);
     try {
-      const input = { name: trimmed, managerId, memberIds, roleIds };
+      const input = {
+        name: trimmed,
+        managerId,
+        memberIds,
+        roleIds,
+        roleBlocks: activeBlocks.map(parseBlockKey),
+      };
       const saved = isNew
         ? await createTeam(input)
         : await updateTeam(team.id, input);
@@ -566,9 +642,12 @@ function TeamForm({
         )}
         {roleIds.length > 0 && (
           <p className="text-xs text-subtle">
-            {members.length + (managerId ? 1 : 0)} kişi bu rolleri alıyor
+            {members.length - membersGettingNone + (managerId ? 1 : 0)} kişi bu rolleri alıyor
             {managerId && manager ? ` (yönetici ${fullName(manager)} dahil)` : ""}.
-            Admin rolü ekibe verilemez.
+            {membersWithBlocks > 0
+              ? ` ${membersWithBlocks} üyede bazı roller kapalı (üye satırında üstü çizili).`
+              : ""}{" "}
+            Bir rolün bir üyeye geçmemesi için üye satırındaki rol adına bas. Admin rolü ekibe verilemez.
           </p>
         )}
       </div>
@@ -579,13 +658,42 @@ function TeamForm({
         <span className="text-xs text-subtle">Bir kişi birden fazla ekipte olabilir</span>
       </div>
       <ul className="flex flex-col px-4 sm:px-5">
-        {members.length === 0 && (
+        {rows.length === 0 && (
           <li className="py-4 text-sm text-muted-foreground">Henüz üye yok.</li>
         )}
-        {members.map((person) => {
+        {rows.map(({ person, removed }) => {
           const others = (teamsOf.get(person.id) ?? []).filter(
             (n) => n !== initialName,
           );
+          if (removed) {
+            return (
+              <li
+                key={person.id}
+                className="flex items-center gap-3 border-b border-border/60 py-2.5 opacity-70 last:border-b-0"
+              >
+                <span
+                  aria-hidden
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-[11px] font-semibold text-muted-foreground"
+                >
+                  {initials(person)}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm font-medium line-through">{fullName(person)}</span>
+                  <span className="truncate text-xs text-destructive">
+                    Kaydedince ekipten çıkacak
+                  </span>
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isSaving}
+                  onClick={() => update({ memberIds: [...memberIds, person.id] })}
+                >
+                  Vazgeç
+                </Button>
+              </li>
+            );
+          }
           return (
             <li
               key={person.id}
@@ -603,6 +711,36 @@ function TeamForm({
                   {others.length > 0 ? `Ayrıca: ${others.join(", ")}` : "Sadece bu ekipte"}
                 </span>
               </span>
+              {selectedRoles.length > 0 && (
+                <span className="flex max-w-[60%] flex-wrap justify-end gap-1.5">
+                  {selectedRoles.map((role) => {
+                    const off = isBlocked(person.id, role.id);
+                    return (
+                      <button
+                        key={role.id}
+                        type="button"
+                        disabled={isSaving}
+                        aria-pressed={!off}
+                        onClick={() => toggleBlock(person.id, role.id)}
+                        title={
+                          off
+                            ? `"${role.name}" bu kişiye geçmiyor. Basınca yeniden geçer.`
+                            : `"${role.name}" bu kişiye geçiyor. Basınca geçmez (kişi ekipte kalır; rol sonradan değişse de ona geçmez).`
+                        }
+                        className={cn(
+                          "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                          off
+                            ? "border-destructive/40 bg-destructive/5 text-destructive"
+                            : "border-border text-muted-foreground hover:border-destructive/40 hover:text-destructive",
+                        )}
+                      >
+                        {off ? <X className="size-3" aria-hidden /> : <Check className="size-3" aria-hidden />}
+                        <span className={cn(off && "line-through")}>{role.name}</span>
+                      </button>
+                    );
+                  })}
+                </span>
+              )}
               <Button
                 variant="outline"
                 size="icon"

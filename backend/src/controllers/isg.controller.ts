@@ -41,26 +41,37 @@ export class IsgController {
   experts = handle(async (req, res) => {
     const actor = actorOf(req);
     res.status(HTTP_STATUS.OK).json({
-      experts: await this.service.experts(actor),
+      experts: await this.service.experts(actor, positiveInt(req.query.dahil)),
       canViewAll: this.service.canViewAll(actor),
+      canAssign: this.service.canAssign(actor),
       me: actor.id,
     });
+  });
+
+  searchPeople = handle(async (req, res) => {
+    const people = await this.service.searchPeople(actorOf(req), String(req.query.ara ?? "").slice(0, 80));
+    res.status(HTTP_STATUS.OK).json({ people });
   });
 
   /** ?filtre=mine | unassigned | <uzman no>; yoksa bütün firmalar */
   listFirms = handle(async (req, res) => {
     const raw = String(req.query.filtre ?? "");
     const filter = raw === "mine" || raw === "unassigned" ? raw : positiveInt(raw);
-    const firms = await this.service.listFirms(actorOf(req), filter);
-    res.status(HTTP_STATUS.OK).json({ firms });
+    const [firms, physicians] = await Promise.all([
+      this.service.listFirms(actorOf(req), filter),
+      this.service.physicianNames(),
+    ]);
+    res.status(HTTP_STATUS.OK).json({ firms, physicians });
   });
 
-  claimFirm = handle(async (req, res) => {
-    const expertId = positiveInt(req.body?.expertId);
-    const shortName = typeof req.body?.shortName === "string" ? req.body.shortName.slice(0, 60) : null;
-    res
-      .status(HTTP_STATUS.OK)
-      .json(await this.service.claimFirm(actorOf(req), idOf(req), expertId, shortName));
+  addToList = handle(async (req, res) => {
+    const result = await this.service.addToList(actorOf(req), idOf(req), positiveInt(req.body?.expertId));
+    res.status(HTTP_STATUS.OK).json(result);
+  });
+
+  removeFromList = handle(async (req, res) => {
+    await this.service.removeFromList(actorOf(req), idOf(req), positiveInt(req.query.expertId));
+    res.status(HTTP_STATUS.NO_CONTENT).end();
   });
 
   /** ?uzman=<no>; yoksa kendisi */
@@ -96,6 +107,14 @@ export class IsgController {
 
   assignFirms = handle(async (req, res) => {
     res.status(HTTP_STATUS.OK).json(await this.service.assignFirms(actorOf(req), req.body));
+  });
+
+  setVisitor = handle(async (req, res) => {
+    res.status(HTTP_STATUS.OK).json(await this.service.setVisitor(actorOf(req), req.body));
+  });
+
+  setPhysician = handle(async (req, res) => {
+    res.status(HTTP_STATUS.OK).json(await this.service.setPhysician(actorOf(req), req.body));
   });
 
   osgbImportPreview = handle(async (req, res) => {
@@ -155,8 +174,8 @@ export class IsgController {
     res.status(HTTP_STATUS.OK).json(result);
   });
 
-  copyPreviousMonth = handle(async (req, res) => {
-    const result = await this.service.copyPreviousMonth(actorOf(req), req.body);
+  copyMonth = handle(async (req, res) => {
+    const result = await this.service.copyMonth(actorOf(req), req.body);
     res.status(HTTP_STATUS.OK).json(result);
   });
 
@@ -170,7 +189,12 @@ export class IsgController {
       res.status(HTTP_STATUS.OK).json(await this.importer.preview(actorOf(req), input));
       return;
     }
-    const result = await this.importer.run(actorOf(req), { ...input, choices: req.body.choices });
+    const result = await this.importer.run(actorOf(req), {
+      ...input,
+      choices: req.body.choices,
+      list: req.body.list === "1",
+      quick: req.body.quick === "1",
+    });
     res.status(HTTP_STATUS.CREATED).json(result);
   });
 

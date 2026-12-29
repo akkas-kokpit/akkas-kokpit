@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import type { EntryPhoto } from "@/lib/entry-photos";
 import type { VehicleSummary } from "@/lib/vehicles";
 
 /** Sahaya nasıl çıkıldığı */
@@ -30,6 +31,7 @@ export type DailyEntry = {
   vehicle: VehicleSummary | null;
   /** Şahsi araçla girilen kayıtta plaka */
   personalPlate: string | null;
+  photos: EntryPhoto[];
 };
 
 /** Kaydın yanında gösterilecek kısa ulaşım bilgisi: plaka ya da "Toplu taşıma" */

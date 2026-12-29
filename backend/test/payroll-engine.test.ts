@@ -227,3 +227,50 @@ test("çırak / stajyer: netten brüte, asgari ücretin altında brüt = net", (
   });
   assert.equal(r.grossEarnings, money("8422.65"));
 });
+
+test("06111: hazine indiriminden sonra kalan işveren SGK hissesinin tamamı teşvik", () => {
+  const r = calculateMonthlyPayroll({
+    year: 2026, month: 3, grossEarnings: money("50000"), cumulativeTaxBaseBefore: ZERO, besEnrolled: false,
+    incentive: "06111",
+  });
+  assert.equal(r.incentiveCode, "06111");
+  assert.equal(r.incentiveDiscount, r.employerSgk - r.treasuryDiscount);
+  // işverene yalnız işsizlik payı kalır
+  assert.equal(r.employerCost, r.grossEarnings + r.employerUnemployment);
+});
+
+test("14857: alt sınır (asgari) üzerinden; yüksek ücrette sınırlı, asgari ücrette kalanın tamamı", () => {
+  const high = calculateMonthlyPayroll({
+    year: 2026, month: 3, grossEarnings: money("60000"), cumulativeTaxBaseBefore: ZERO, besEnrolled: false,
+    incentive: "14857",
+  });
+  // 33.030 × (%21,75 − %2) = 6.523,43
+  assert.equal(toFixed2(high.incentiveDiscount), "6523.43");
+  assert.ok(high.incentiveDiscount < high.employerSgk - high.treasuryDiscount);
+
+  const low = calculateMonthlyPayroll({
+    year: 2026, month: 3, grossEarnings: money("33030"), cumulativeTaxBaseBefore: ZERO, besEnrolled: false,
+    incentive: "14857",
+  });
+  assert.equal(low.incentiveDiscount, low.employerSgk - low.treasuryDiscount);
+
+  const half = calculateMonthlyPayroll({
+    year: 2026, month: 3, grossEarnings: money("30000"), premiumDays: 15, cumulativeTaxBaseBefore: ZERO, besEnrolled: false,
+    incentive: "14857",
+  });
+  // 15 gün: alt sınır 16.515 × %19,75 = 3.261,71
+  assert.equal(toFixed2(half.incentiveDiscount), "3261.71");
+});
+
+test("teşvik: bilinmeyen kod, emekli ve stajyerde uygulanmaz; işçi kesintileri değişmez", () => {
+  const base = { year: 2026, month: 3, grossEarnings: money("40000"), cumulativeTaxBaseBefore: ZERO, besEnrolled: false };
+  const none = calculateMonthlyPayroll(base);
+  const other = calculateMonthlyPayroll({ ...base, incentive: "17103" });
+  const retired = calculateMonthlyPayroll({ ...base, incentive: "06111", sgdp: true });
+  const withIncentive = calculateMonthlyPayroll({ ...base, incentive: "06111" });
+  assert.equal(other.incentiveDiscount, ZERO);
+  assert.equal(other.incentiveCode, null);
+  assert.equal(retired.incentiveDiscount, ZERO);
+  assert.equal(withIncentive.netPay, none.netPay);
+  assert.equal(withIncentive.employeeSgk, none.employeeSgk);
+});

@@ -24,6 +24,11 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
+  "isg-firms:assign": {
+    label: "İSG firmalarını uzmanlara ata",
+    group: "İSG",
+    note: "Firmayı uzmana atar, başka uzmana aktarır, atamayı kaldırır. Bu yoksa kişi yalnız kendi listesine firma ekleyip çıkarabilir. Firmalar sayfasını kendiliğinden açar.",
+  },
   "isg-tracking:manage": {
     label: "İSG Takip kayıtlarını yönet",
     group: "İSG Takip",
@@ -288,6 +293,12 @@ const ACTION_PERMISSIONS = {
     label: "Firma adı önerilerini görüntüle",
     group: "Genel",
     note: "Firma adı yazılan formlarda (müşteri ziyareti, Check-Up, teklif) cari listesi ve yetkililerin eklediği firmalar önerilir; firma seçilince adres, çalışan sayısı ve görüşülen kişiler doldurulur. Listede olmayan firmayı yazıp kaydederse firma listeye eklenir. Bu izni olmayan kişi sadece kendi önceki kayıtlarındaki firmaları görür ve firma ekleyemez. Ziyaret notları ve Check-Up cevapları gelmez. Ekip rolünden gelmez: kişiye ya da kişinin kendi rolüne verilmelidir. Teklif hazırlama izni tek başına firma listesini açmaz",
+  },
+
+  "payroll:report-alerts": {
+    label: "SGK rapor bildirimlerini al",
+    group: "Bordro",
+    note: "SGK Vizite'den yeni istirahat raporu geldiğinde ve her sabah bildirim son günü yaklaşan ya da geçen rapor varsa telefon bildirimi alır. Sayfa açmaz; raporları görmek için Bordrolama izni de gerekir.",
   },
 } satisfies Record<string, PermissionInfo>;
 

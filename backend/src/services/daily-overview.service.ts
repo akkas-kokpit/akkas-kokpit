@@ -9,6 +9,7 @@ import type {
   OverviewPersonDay,
 } from "../types/daily-overview.js";
 import type { VehicleSummary } from "../types/vehicle.js";
+import { entryPhotoLink } from "../utils/entry-photo-storage.js";
 import {
   istanbulDayStart,
   toDateOnly,
@@ -37,6 +38,7 @@ function toEntry(record: OverviewEntryRecord): OverviewEntry {
     transportMode: record.transportMode,
     vehicle: record.vehicle,
     personalPlate: record.personalPlate,
+    photos: record.photos.map(entryPhotoLink),
   };
 }
 

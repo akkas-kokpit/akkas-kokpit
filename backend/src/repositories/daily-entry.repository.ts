@@ -14,6 +14,7 @@ const vehicleSummarySelect = {
 
 const entryInclude = {
   vehicle: { select: vehicleSummarySelect },
+  photos: { select: { id: true, storedName: true }, orderBy: { id: "asc" } },
 } satisfies Prisma.DailyEntryInclude;
 
 export type DailyEntryWithVehicle = Prisma.DailyEntryGetPayload<{
@@ -128,6 +129,26 @@ export class DailyEntryRepository {
       data,
       include: entryInclude,
     });
+  }
+
+  async addPhoto(data: {
+    entryId: number;
+    storedName: string;
+    mimeType: string;
+    size: number;
+  }): Promise<void> {
+    await prisma.dailyEntryPhoto.create({ data });
+  }
+
+  findPhoto(id: number) {
+    return prisma.dailyEntryPhoto.findUnique({
+      where: { id },
+      select: { storedName: true, mimeType: true },
+    });
+  }
+
+  async deletePhoto(id: number): Promise<void> {
+    await prisma.dailyEntryPhoto.delete({ where: { id } });
   }
 
   async delete(id: number): Promise<void> {

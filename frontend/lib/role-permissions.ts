@@ -37,8 +37,18 @@ export type UserAccess = {
    * sürece bu rollerin izinlerine sahip. Ekipler sekmesinden değişir.
    */
   teamRoles?: TeamRoleSource[];
+  /**
+   * Ekipte olduğu ama "ekip rollerini almasın" denmiş roller: izin vermez,
+   * yalnız gösterilir. Eski backend göndermezse undefined.
+   */
+  blockedTeamRoles?: TeamRoleSource[];
   /** Rolünden gelmeyen, sadece bu kişiye açılmış izinler */
   extraPermissions: Permission[];
+  /**
+   * Kişiye özel kapatılan izinler: rolünden ya da ekibinden gelse bile bu
+   * kişide kapalı. Eski backend göndermezse undefined gelir.
+   */
+  deniedPermissions?: Permission[];
   /**
    * "Günlük Çalışma Raporları" izin olmadan da açık mı, neden?
    * Eski backend bu alanı göndermezse undefined gelir.
@@ -94,7 +104,12 @@ export const INBOX_ACCESS_LABELS: Record<
 export type UserAccessInput = {
   roleIds: number[];
   extraPermissions: Permission[];
+  /** Verilirse kişinin kapatılan izinleri bu listeyle eşitlenir */
+  deniedPermissions?: Permission[];
 };
+
+/** Kişiye özel kapatılamayan izin: ana sayfa herkese açık kalır */
+export const UNDENIABLE_PERMISSIONS: readonly Permission[] = ["home:view"];
 
 /* ---------- Roller ---------- */
 

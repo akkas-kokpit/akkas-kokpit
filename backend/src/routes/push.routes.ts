@@ -174,7 +174,7 @@ pushRouter.post(
  * - { type: "daily-report" } (varsayılan): akşam rapor hatırlatması
  * - { type: "daily-entry" }: sabah araç planı hatırlatması (bugün aracı yoksa
  *   plaka yerine "ARAÇ YOK" yazar)
- * - { type: "greeting", greetingId }: yılbaşı, kandil ya da bayram kutlaması
+ * - { type: "greeting", greetingId }: doğum günü, yılbaşı, kandil ya da bayram kutlaması
  *   (seçenekler: GET /push/greetings)
  */
 const testBody = z.object({

@@ -80,6 +80,8 @@ async function findCandidates(day: string): Promise<{ id: number }[]> {
           },
         },
       ],
+      // "Günlük raporum" kişiye özel kapatılmışsa hatırlatma gitmez
+      deniedPermissions: { none: { permission: "my-report:write" } },
       // En az bir cihazda bildirim açık
       pushSubscriptions: { some: {} },
       // O gün rapor göndermiş olan hatırlatılmaz

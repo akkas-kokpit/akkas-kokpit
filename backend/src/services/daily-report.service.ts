@@ -523,6 +523,9 @@ function toReportOffer(offer: DayOffer): ReportOfferItem {
     priceUnit: offer.priceUnit,
     paymentPeriod:
       typeof details?.odeme_donemi === "string" ? details.odeme_donemi : null,
+    number: offer.number,
+    contactName: offer.contactName,
+    contactPhone: offer.contactPhone,
   };
 }
 
@@ -2733,8 +2736,9 @@ export class DailyReportService {
       deductAnnual: type === "ANNUAL",
       // Doktor randevusu istirahat (01) hariç her izinde işaretlenebilir
       isDoctorVisit: type !== "SICK" && !!input.isDoctorVisit,
-      // Mazeret izni artık seçilemediği için neden de tutulmaz
-      excuseReason: null,
+      // Mazeret izni artık seçilemediği için neden de tutulmaz; engelli / süreğen hastalıklı
+      // çocuk izni bu nedenle tutulur: yılda 10 iş günü sınırı ve kalan hak buradan
+      excuseReason: type === "DISABLED_CHILD" ? "CHILD_CARE" : null,
       workDays,
     };
   }

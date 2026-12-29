@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CalendarPlus, CheckCheck, ExternalLink, FileText, MailOpen, Paperclip, Pencil, PlugZap, Plus, Search, Trash2, Unplug, X } from "lucide-react";
 
 import { PayrollSidePanel as SidePanel } from "./payroll-side-panel";
+import { ConfirmDialog } from "../../confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -18,10 +19,13 @@ import {
   fetchReportFileBlob,
   fetchReports,
   connectVizite,
+  disableViziteAuto,
   disconnectVizite,
+  enableViziteAuto,
   fetchFromVizite,
   fetchViziteContact,
   fetchViziteStatus,
+  runViziteAutoNow,
   saveViziteContact,
   fetchWageCards,
   personName,
@@ -136,6 +140,10 @@ export function RaporSorgulamaScreen() {
   const [trackingNo, setTrackingNo] = useState("");
   const [caseType, setCaseType] = useState<ReportSearch["caseType"]>("HASTALIK");
   const [rows, setRows] = useState<SickReport[] | null>(null);
+  /** Rapor Okundu/Kapat: 2 aşamalı (özet → kontrol ettim → gönder) */
+  const [closing, setClosing] = useState(false);
+  /** Sil: tarayıcı penceresi yerine Kokpit onay kutusu */
+  const [askDelete, setAskDelete] = useState(false);
   const [reminders, setReminders] = useState<ReportReminders>({ soon: [], overdue: [] });
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -156,6 +164,7 @@ export function RaporSorgulamaScreen() {
     return () => clearInterval(timer);
   }, [loadVizite]);
   const connected = vizite.filter((w) => w.connected);
+  const automatic = vizite.filter((w) => w.auto.enabled || w.auto.lastError);
   // search her dakikalık durum yenilemesinde yeniden çalışmasın (seçim kaybolmasın)
   const connectedRef = useRef(connected);
   useEffect(() => {
@@ -255,6 +264,18 @@ export function RaporSorgulamaScreen() {
           <PlugZap aria-hidden />
           SGK Viz.Uyg.Bağlan
         </Button>
+        {automatic.map((w) => (
+          <span
+            key={`auto-${w.id}`}
+            className={cn(
+              "rounded-full px-3 py-1 text-xs",
+              w.auto.lastError ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200" : "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
+            )}
+            title={w.auto.lastError ?? w.auto.lastResult ?? undefined}
+          >
+            {w.label}: {w.auto.lastError ? "otomatik çekim hatası" : `otomatik çekiliyor${w.auto.lastAt ? `, son ${timeOf(w.auto.lastAt)}` : ""}`}
+          </span>
+        ))}
         {connected.length > 0 && (
           <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
             SGK bağlı: {connected.map((w) => `${w.label} (${w.minutesLeft} dk)`).join(", ")}
@@ -355,10 +376,7 @@ export function RaporSorgulamaScreen() {
         <Button
           variant="outline"
           disabled={chosen.length === 0 || busy || chosen.some((row) => row.status !== "PENDING")}
-          onClick={() => {
-            if (!window.confirm(`${chosen.length} rapor silinsin mi?`)) return;
-            void run(async () => `${(await deleteReports(chosen.map((row) => row.id))).deleted} rapor silindi.`);
-          }}
+          onClick={() => setAskDelete(true)}
         >
           <Trash2 aria-hidden />
           Sil
@@ -367,12 +385,12 @@ export function RaporSorgulamaScreen() {
         <Button
           variant="secondary"
           disabled={!single || !!single.leaveId || busy}
-          title="Raporu onaylı İstirahat izni olarak açar"
+          title="Raporu onaylı Rapor-İstirahat izni olarak açar"
           onClick={() =>
             single &&
             void run(async () => {
               const result = await createLeaveFromReport(single.id);
-              return `${personName(single.person)} için ${trDate(single.startDate)} – ${trDate(single.endDate)} İstirahat izni oluşturuldu. ${refreshText(result.timesheets)}`;
+              return `${personName(single.person)} için ${trDate(single.startDate)} – ${trDate(single.endDate)} Rapor-İstirahat izni oluşturuldu. ${refreshText(result.timesheets)}`;
             })
           }
         >
@@ -382,12 +400,7 @@ export function RaporSorgulamaScreen() {
         <Button
           variant="secondary"
           disabled={chosen.length === 0 || busy || chosen.every((row) => row.status === "CLOSED")}
-          onClick={() =>
-            void run(async () => {
-              const result = await closeReports(chosen.map((row) => row.id));
-              return `${result.updated} rapor okundu olarak kapatıldı.${result.rejected.length ? ` SGK'da kapatılamayanlar: ${result.rejected.join("; ")}.` : ""}`;
-            })
-          }
+          onClick={() => setClosing(true)}
         >
           <MailOpen aria-hidden />
           Rapor Okundu/Kapat
@@ -421,10 +434,34 @@ export function RaporSorgulamaScreen() {
           onFilesChanged={() => void search()}
         />
       )}
+      <ConfirmDialog
+        open={askDelete}
+        title={`${chosen.length} rapor silinsin mi?`}
+        confirmLabel="Sil"
+        onCancel={() => setAskDelete(false)}
+        onConfirm={() => {
+          setAskDelete(false);
+          void run(async () => `${(await deleteReports(chosen.map((row) => row.id))).deleted} rapor silindi.`);
+        }}
+      >
+        Seçilen raporlar Kokpit&apos;ten silinir. SGK&apos;ya bir şey gönderilmez.
+      </ConfirmDialog>
+      {closing && (
+        <ClosePanel
+          rows={chosen.filter((row) => row.status !== "CLOSED")}
+          onClose={() => setClosing(false)}
+          onConfirm={() => {
+            setClosing(false);
+            void run(async () => {
+              const result = await closeReports(chosen.map((row) => row.id));
+              return `${result.updated} rapor okundu olarak kapatıldı.${result.rejected.length ? ` SGK'da kapatılamayanlar: ${result.rejected.join("; ")}.` : ""}`;
+            });
+          }}
+        />
+      )}
       {approving && (
         <ApprovePanel
-          count={chosen.length}
-          fromSgk={chosen.filter((row) => row.medulaRaporId).length}
+          rows={chosen}
           onClose={() => setApproving(false)}
           onApprove={(didNotWork) => {
             setApproving(false);
@@ -614,8 +651,9 @@ function ReportFiles({ reportId, initial, onChanged }: { reportId: number; initi
     }
   }
 
+  const [askFile, setAskFile] = useState<SickReportFile | null>(null);
+
   async function remove(file: SickReportFile) {
-    if (!window.confirm(`"${file.fileName}" silinsin mi?`)) return;
     try {
       await deleteReportFile(reportId, file.id);
       setFiles((current) => current.filter((item) => item.id !== file.id));
@@ -627,6 +665,19 @@ function ReportFiles({ reportId, initial, onChanged }: { reportId: number; initi
 
   return (
     <section className="flex flex-col gap-2 rounded-xl border border-border p-3">
+      <ConfirmDialog
+        open={askFile !== null}
+        title="Belge silinsin mi?"
+        confirmLabel="Sil"
+        onCancel={() => setAskFile(null)}
+        onConfirm={() => {
+          const file = askFile;
+          setAskFile(null);
+          if (file) void remove(file);
+        }}
+      >
+        &quot;{askFile?.fileName}&quot; rapordan silinecek.
+      </ConfirmDialog>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Rapor belgesi</h3>
         <label className={cn("inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-input px-2.5 py-1 text-sm hover:bg-muted", busy && "pointer-events-none opacity-60")}>
@@ -655,7 +706,7 @@ function ReportFiles({ reportId, initial, onChanged }: { reportId: number; initi
                 {file.fileName}
               </button>
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{Math.max(1, Math.round(file.size / 1024))} KB</span>
-              <Button type="button" size="sm" variant="ghost" aria-label="Belgeyi sil" onClick={() => void remove(file)}>
+              <Button type="button" size="sm" variant="ghost" aria-label="Belgeyi sil" onClick={() => setAskFile(file)}>
                 <Trash2 aria-hidden />
               </Button>
             </li>
@@ -667,8 +718,87 @@ function ReportFiles({ reportId, initial, onChanged }: { reportId: number; initi
   );
 }
 
-function ApprovePanel({ count, fromSgk, onClose, onApprove }: { count: number; fromSgk: number; onClose: () => void; onApprove: (didNotWork: boolean) => void }) {
+/**
+ * SGK'ya beyan gönderen işlemlerin 2. adımı: ne gönderileceği listelenir, kullanıcı
+ * "kontrol ettim" kutusunu işaretlemeden gönder düğmesi açılmaz.
+ */
+function SgkConfirm({
+  title,
+  lines,
+  note,
+  action,
+  onBack,
+  onConfirm,
+}: {
+  title: string;
+  lines: string[];
+  note?: string;
+  action: string;
+  onBack: () => void;
+  onConfirm: () => void;
+}) {
+  const [checked, setChecked] = useState(false);
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">2. adım: kontrol</p>
+        <h3 className="text-base font-semibold">{title}</h3>
+      </div>
+      <ul className="max-h-72 list-disc overflow-y-auto rounded-md border border-border py-2 pl-7 pr-3 text-sm">
+        {lines.map((line, i) => <li key={i}>{line}</li>)}
+      </ul>
+      {note && <Notice tone="info">{note}</Notice>}
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-0.5 size-4 accent-teal-600" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+        Yukarıdaki bilgileri kontrol ettim. SGK&apos;ya gönderilen beyan Kokpit&apos;ten geri alınamaz.
+      </label>
+      <div className="flex gap-2">
+        <Button variant="destructive" disabled={!checked} onClick={onConfirm}>{action}</Button>
+        <Button variant="outline" onClick={onBack}>Geri</Button>
+      </div>
+    </div>
+  );
+}
+
+const reportLine = (row: SickReport) =>
+  `${personName(row.person)}: ${trDate(row.startDate)} – ${trDate(row.endDate)} (${row.days} gün, ${REPORT_CASE_LABELS[row.caseType]})${row.medulaRaporId ? "" : " · elle girilmiş, SGK'ya gitmez"}`;
+
+/** Rapor Okundu/Kapat: 1. adım özet, 2. adım kontrol ve gönder */
+function ClosePanel({ rows, onClose, onConfirm }: { rows: SickReport[]; onClose: () => void; onConfirm: () => void }) {
+  const [step, setStep] = useState<1 | 2>(1);
+  const fromSgk = rows.filter((row) => row.medulaRaporId).length;
+  const pending = rows.filter((row) => row.status === "PENDING" && row.approvalRequired).length;
+  return (
+    <SidePanel label="Rapor okundu/kapat" onClose={onClose}>
+      <div className="flex flex-col gap-4 p-5">
+        <div>
+          <h2 className="text-lg font-semibold">{rows.length} raporu okundu olarak kapat</h2>
+          <p className="text-sm text-muted-foreground">
+            SGK&apos;dan gelen raporlar SGK Vizite&apos;de de kapatılır ve sonraki sorgularda gelmez. Onay gerektiren rapor kapatılırsa onay listesinden düşer.
+          </p>
+        </div>
+        {step === 1 ? (
+          <>
+            {pending > 0 && <Notice tone="error">Seçilenlerden {pending} rapor henüz onaylanmadı ve SGK bildirimi gerekiyor. Kapatmadan önce onay verin.</Notice>}
+            <Notice tone="info">{fromSgk} rapor SGK&apos;da kapatılacak{rows.length > fromSgk ? `, ${rows.length - fromSgk} elle girilmiş rapor yalnız Kokpit'te kapanır` : ""}.</Notice>
+            <div className="flex gap-2">
+              <Button disabled={rows.length === 0} onClick={() => setStep(2)}>Devam</Button>
+              <Button variant="outline" onClick={onClose}>Vazgeç</Button>
+            </div>
+          </>
+        ) : (
+          <SgkConfirm title="Kapatılacak raporlar" lines={rows.map(reportLine)} action="SGK'da kapat" onBack={() => setStep(1)} onConfirm={onConfirm} />
+        )}
+      </div>
+    </SidePanel>
+  );
+}
+
+function ApprovePanel({ rows, onClose, onApprove }: { rows: SickReport[]; onClose: () => void; onApprove: (didNotWork: boolean) => void }) {
   const [didNotWork, setDidNotWork] = useState(true);
+  const [step, setStep] = useState<1 | 2>(1);
+  const count = rows.length;
+  const fromSgk = rows.filter((row) => row.medulaRaporId).length;
   return (
     <SidePanel label="Raporu onayla" onClose={onClose}>
       <div className="flex flex-col gap-4 p-5">
@@ -678,6 +808,17 @@ function ApprovePanel({ count, fromSgk, onClose, onApprove }: { count: number; f
             İşveren, sigortalının rapor süresinde çalışıp çalışmadığını bildirir. Yanlış bildirim idari para cezasına yol açabilir.
           </p>
         </div>
+        {step === 2 ? (
+          <SgkConfirm
+            title={`"${didNotWork ? "Çalışmadı" : "Çalıştı"}" bildirimi verilecek raporlar`}
+            lines={rows.map(reportLine)}
+            note={didNotWork ? "Bu kişilerin rapor süresinde ÇALIŞMADIĞI bildirilecek." : "Bu kişilerin rapor süresinde ÇALIŞTIĞI bildirilecek; SGK bu günler için rapor parası ödemez."}
+            action={fromSgk > 0 ? "SGK'ya gönder ve onayla" : "Onayla"}
+            onBack={() => setStep(1)}
+            onConfirm={() => onApprove(didNotWork)}
+          />
+        ) : (
+        <>
         <label className="flex items-center gap-2 text-sm">
           <input type="radio" name="work" className="accent-teal-600" checked={didNotWork} onChange={() => setDidNotWork(true)} />
           Sigortalı rapor süresinde çalışmamıştır
@@ -692,9 +833,11 @@ function ApprovePanel({ count, fromSgk, onClose, onApprove }: { count: number; f
             : "Bu raporlar elle girildi: onay Kokpit'te kaydedilir, SGK'ya bildirim için aynı onayı SGK Vizite'de de verin."}
         </Notice>
         <div className="flex gap-2">
-          <Button onClick={() => onApprove(didNotWork)}>Onayla</Button>
+          <Button onClick={() => setStep(2)}>Devam</Button>
           <Button variant="outline" onClick={onClose}>Vazgeç</Button>
         </div>
+        </>
+        )}
       </div>
     </SidePanel>
   );
@@ -709,12 +852,16 @@ function ContactPanel({ editable, connected, onClose }: { editable: boolean; con
   const [sgk, setSgk] = useState<{ email: string; phone: string } | null>(null);
   const [sgkError, setSgkError] = useState<string | null>(null);
   const [sgkSaved, setSgkSaved] = useState(false);
+  /** SGK'daki kayıt: değiştirmeden önceki hâli (2. adımda eski → yeni gösterilir) */
+  const [sgkBefore, setSgkBefore] = useState<{ email: string; phone: string } | null>(null);
+  const [sgkConfirming, setSgkConfirming] = useState(false);
 
   useEffect(() => {
     if (sgkWorkplace === null) return;
     fetchViziteContact(sgkWorkplace)
       .then((r) => {
         setSgk({ email: r.email ?? "", phone: r.phone ?? "" });
+        setSgkBefore({ email: r.email ?? "", phone: r.phone ?? "" });
         setSgkError(null);
       })
       .catch((err) => setSgkError(errorText(err)));
@@ -727,6 +874,8 @@ function ContactPanel({ editable, connected, onClose }: { editable: boolean; con
     try {
       const r = await saveViziteContact({ workplaceId: sgkWorkplace, email: sgk.email, phone: sgk.phone });
       setSgk({ email: r.email ?? "", phone: r.phone ?? "" });
+      setSgkBefore({ email: r.email ?? "", phone: r.phone ?? "" });
+      setSgkConfirming(false);
       setSgkSaved(true);
     } catch (err) {
       setSgkError(errorText(err));
@@ -800,10 +949,23 @@ function ContactPanel({ editable, connected, onClose }: { editable: boolean; con
               </FormField>
               {sgkError && <Notice tone="error">{sgkError}</Notice>}
               {sgkSaved && <Notice tone="success">SGK&apos;da güncellendi.</Notice>}
-              {editable && (
+              {editable && !sgkConfirming && (
                 <div>
-                  <Button type="button" variant="outline" disabled={!sgk} onClick={() => void saveSgk()}>SGK&apos;ya kaydet</Button>
+                  <Button type="button" variant="outline" disabled={!sgk} onClick={() => { setSgkSaved(false); setSgkConfirming(true); }}>SGK&apos;ya kaydet</Button>
                 </div>
+              )}
+              {editable && sgkConfirming && sgk && (
+                <SgkConfirm
+                  title="SGK Vizite'deki iletişim bilgisi değişecek"
+                  lines={[
+                    `E-posta: ${sgkBefore?.email || "—"} → ${sgk.email || "—"}`,
+                    `Cep telefonu: ${sgkBefore?.phone || "—"} → ${sgk.phone || "—"}`,
+                  ]}
+                  note="SGK rapor bildirimlerini bu e-posta ve telefona gönderir."
+                  action="SGK'da güncelle"
+                  onBack={() => setSgkConfirming(false)}
+                  onConfirm={() => void saveSgk()}
+                />
               )}
             </>
           )}
@@ -819,7 +981,8 @@ function ContactPanel({ editable, connected, onClose }: { editable: boolean; con
 
 /**
  * SGK Viz.Uyg.Bağlan: Vizite kullanıcı kodu, işyeri kodu ve web servis şifresi.
- * Şifre Kokpit'te saklanmaz; SGK'nın verdiği 30 dakikalık oturum sunucuda tutulur.
+ * Elle bağlanmada şifre saklanmaz (30 dakikalık SGK oturumu). "Otomatik çek" seçilirse şifre
+ * şifreli saklanır ve sunucu raporları her sabah kendisi çeker.
  */
 function ViziteConnectPanel({
   workplaces,
@@ -835,17 +998,29 @@ function ViziteConnectPanel({
   const [kullaniciAdi, setKullaniciAdi] = useState("");
   const [isyeriKodu, setIsyeriKodu] = useState(chosen?.viziteIsyeriKodu ?? "");
   const [sifre, setSifre] = useState("");
+  const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Kokpit onay kutuları (tarayıcının "localhost mesajı" penceresi yerine) */
+  const [ask, setAsk] = useState<"enable" | "disable" | "site" | null>(null);
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
+    if (workplaceId === null) return;
+    // Otomatik çekim ayrıca sorulur
+    if (auto) return setAsk("enable");
+    void save();
+  }
+
+  async function save() {
     if (workplaceId === null) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await connectVizite({ workplaceId, kullaniciAdi, isyeriKodu, sifre });
+      const body = { workplaceId, kullaniciAdi, isyeriKodu, sifre };
+      const result = auto ? await enableViziteAuto(body) : await connectVizite(body);
       setSifre("");
+      setAuto(false);
       onChange(result.workplaces);
     } catch (err) {
       setError(errorText(err));
@@ -860,7 +1035,7 @@ function ViziteConnectPanel({
         <div>
           <h2 className="text-lg font-semibold">SGK Vizite bağlantısı</h2>
           <p className="text-sm text-muted-foreground">
-            SGK&apos;nın Vizite web servisine bağlanır. Şifre Kokpit&apos;te saklanmaz; bağlantı SGK&apos;nın verdiği 30 dakika boyunca açık kalır, sonra yeniden sorulur.
+            SGK&apos;nın Vizite web servisine bağlanır. Elle bağlanmada şifre saklanmaz; bağlantı SGK&apos;nın verdiği 30 dakika boyunca açık kalır. &quot;Otomatik çek&quot; seçilirse şifre şifreli saklanır ve raporlar her sabah (08:00) kendiliğinden gelir.
           </p>
         </div>
 
@@ -898,11 +1073,59 @@ function ViziteConnectPanel({
             <p className="text-xs text-muted-foreground">
               Bilgiler e-Bildirge / Vizite&apos;ye giriş bilgileridir; web servis şifresi SGK&apos;dan ayrıca alınır.
             </p>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5 size-4 accent-teal-600" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+              <span>
+                Şifreyi şifreli sakla, raporları her sabah otomatik çek
+                <span className="block text-xs text-muted-foreground">Rapor Sorgula&apos;ya basmadan liste güncel kalır. Onay (çalışmadı beyanı) otomatik verilmez.</span>
+              </span>
+            </label>
+            {chosen?.auto.enabled || chosen?.auto.lastError ? (
+              <div className="rounded-md border border-border p-3 text-sm">
+                <p className="font-medium">
+                  Otomatik çekim: {chosen.auto.enabled ? `açık (kullanıcı kodu ${chosen.auto.kullaniciAdi ?? "—"})` : "kapalı"}
+                </p>
+                {chosen.auto.enabled && !chosen.auto.lastAt && (
+                  <p className="text-xs text-muted-foreground">Henüz çekilmedi; ilk çekim {chosen.auto.since ? "açıldığı günün ertesi sabahı" : "sabah"} 08:00&apos;den sonra.</p>
+                )}
+                {chosen.auto.lastAt && <p className="text-xs text-muted-foreground">Son çekim: {trDate(chosen.auto.lastAt.slice(0, 10))} {timeOf(chosen.auto.lastAt)}</p>}
+                {chosen.auto.lastResult && !chosen.auto.lastError && <p className="text-xs text-muted-foreground">{chosen.auto.lastResult}</p>}
+                {chosen.auto.lastError && <p className="text-xs text-destructive">{chosen.auto.lastError}</p>}
+                {chosen.auto.enabled && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        void runViziteAutoNow(chosen.id)
+                          .then((r) => onChange(r.workplaces))
+                          .catch((err) => setError(errorText(err)))
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      Şimdi çek
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => setAsk("disable")}
+                    >
+                      Otomatik çekimi kapat
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : null}
             {error && <Notice tone="error">{error}</Notice>}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={busy || workplaceId === null}>
                 <PlugZap aria-hidden />
-                {chosen?.connected ? "Yeniden bağlan" : "Bağlan"}
+                {auto ? "Kaydet ve otomatik çek" : chosen?.connected ? "Yeniden bağlan" : "Bağlan"}
               </Button>
               {chosen?.connected && (
                 <Button
@@ -919,9 +1142,7 @@ function ViziteConnectPanel({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => {
-                  if (window.confirm("SGK Vizite sitesi yeni sekmede açılacak. Devam edilsin mi?")) window.open(VIZITE_URL, "_blank", "noopener,noreferrer");
-                }}
+                onClick={() => setAsk("site")}
               >
                 <ExternalLink aria-hidden />
                 Vizite sitesini aç
@@ -931,6 +1152,53 @@ function ViziteConnectPanel({
           </>
         )}
       </form>
+      <ConfirmDialog
+        open={ask === "enable"}
+        tone="default"
+        title={`${chosen?.label ?? "Bu işyeri"} için otomatik çekim açılsın mı?`}
+        confirmLabel="Otomatik çekimi aç"
+        onCancel={() => setAsk(null)}
+        onConfirm={() => {
+          setAsk(null);
+          void save();
+        }}
+      >
+        <ul className="list-disc space-y-1 pl-4">
+          <li>Web servis şifresi Kokpit&apos;te şifreli saklanacak.</li>
+          <li>Raporlar hemen çekilmez; yarın sabahtan itibaren her gün 08:00&apos;den sonra çekilir.</li>
+          <li>SGK&apos;ya hiçbir beyan (onay, okundu/kapat) otomatik gönderilmez.</li>
+        </ul>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={ask === "disable"}
+        title="Otomatik çekim kapatılsın mı?"
+        confirmLabel="Kapat ve şifreyi sil"
+        onCancel={() => setAsk(null)}
+        onConfirm={() => {
+          setAsk(null);
+          if (chosen) void disableViziteAuto(chosen.id).then((r) => onChange(r.workplaces)).catch((err) => setError(errorText(err)));
+        }}
+      >
+        Saklanan web servis şifresi silinir; raporlar artık kendiliğinden gelmez.
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={ask === "site"}
+        tone="default"
+        title="SGK Vizite sitesi açılsın mı?"
+        confirmLabel="Siteyi aç"
+        onCancel={() => setAsk(null)}
+        onConfirm={() => {
+          setAsk(null);
+          window.open(VIZITE_URL, "_blank", "noopener,noreferrer");
+        }}
+      >
+        SGK Vizite sitesi yeni sekmede açılacak.
+      </ConfirmDialog>
     </SidePanel>
   );
+}
+
+/** ISO zaman → İstanbul saati (SS:DD) */
+function timeOf(iso: string): string {
+  return new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 }

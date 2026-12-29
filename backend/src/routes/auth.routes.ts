@@ -15,6 +15,7 @@ authRouter.post("/activity", authenticate, authController.recordActivity);
 authRouter.post("/logout", authenticate, authController.logout);
 
 authRouter.get("/me", authenticate, authController.getProfile);
+authRouter.get("/me/birthday", authenticate, authController.getMyBirthday);
 
 authRouter.post(
   "/change-password",

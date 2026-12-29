@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
+import { BIRTHDAY_PREVIEW_HREF } from "@/lib/birthday";
 import {
   getPushDiagnostics,
   getPushGreetings,
@@ -13,8 +15,9 @@ import {
   type TestPushType,
 } from "@/lib/push";
 
-/** "2027-01-04" → "4 Ocak 2027 Pazartesi" */
-function formatDay(day: string) {
+/** "2027-01-04" → "4 Ocak 2027 Pazartesi"; doğum gününde gün kişiye göre değişir */
+function formatDay(day: string | null) {
+  if (!day) return "Herkesin kendi doğum gününde";
   return new Date(`${day}T12:00:00`).toLocaleDateString("tr-TR", {
     day: "numeric",
     month: "long",
@@ -152,6 +155,14 @@ export default function PushStatusPage() {
                   <p className="text-xs text-muted-foreground">
                     {formatDay(greeting.day)}, {String(greeting.hour).padStart(2, "0")}:00
                   </p>
+                  {greeting.day === null && (
+                    <Link
+                      href={BIRTHDAY_PREVIEW_HREF}
+                      className="text-xs font-medium text-primary underline underline-offset-2"
+                    >
+                      Hediye kutusunu gör
+                    </Link>
+                  )}
                 </div>
                 <Button
                   type="button"

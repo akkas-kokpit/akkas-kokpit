@@ -118,6 +118,8 @@ model User {
   dailyReportReminders     DailyReportReminder[]
   dailyEntryReminders      DailyEntryReminder[]
   greetingPushes           GreetingPush[]
+  birthdayWishesSent       BirthdayWish[]                   @relation("BirthdayWishSender")
+  birthdayWishesReceived   BirthdayWish[]                   @relation("BirthdayWishRecipient")
   salesVisitReminders      SalesVisitReminder[]
   id                       Int                              @id @default(autoincrement())
   firstName                String
@@ -156,6 +158,8 @@ model User {
   // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
   roleAssignments          UserRoleAssignment[]
   extraPermissions         UserPermission[]
+  /// Kişiye özel kapatılan izinler: rolünden ya da ekibinden gelse bile kapalı
+  deniedPermissions        UserPermissionDeny[]
   knownPermissions         UserKnownPermission[]
   managedTeams             Team[]                           @relation("TeamManager")
   teamMemberships          TeamMember[]
@@ -348,6 +352,8 @@ model User {
   isgEntries                 IsgCalendarEntry[]           @relation("IsgEntryExpert")
   isgEntriesCreated          IsgCalendarEntry[]           @relation("IsgEntryCreatedBy")
   isgDayNotes                IsgDayNote[]
+  isgListedFirms             IsgListedFirm[]
+  isgFirmsVisited            IsgFirm[]                    @relation("IsgFirmVisitor")
   isgMonthPlans              IsgMonthPlan[]
   isgCheckNotes              IsgCheckNote[]               @relation("IsgCheckNoteExpert")
   isgPlansSeen               IsgPlanSeen[]
@@ -597,9 +603,24 @@ model DailyEntry {
 
   user    User     @relation(fields: [userId], references: [id])
   vehicle Vehicle? @relation(fields: [vehicleId], references: [id])
+  photos  DailyEntryPhoto[]
 
   @@index([entryDate])
   @@index([userId, entryDate])
+}
+
+/// Kişinin araç kaydına eklediği araç fotoğrafı (dosya uploads/entry-photos altında)
+model DailyEntryPhoto {
+  id         Int      @id @default(autoincrement())
+  entryId    Int
+  storedName String   @unique
+  mimeType   String
+  size       Int
+  createdAt  DateTime @default(now())
+
+  entry DailyEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([entryId])
 }
 
 /// Günlük araç raporunda yöneticinin belirli bir gün için yazdığı not.
@@ -982,6 +1003,18 @@ model UserPermission {
   @@id([userId, permission])
 }
 
+/// Kişiye özel kapatılan izin. Kişinin kendi rolünden ya da ekip rolünden
+/// gelse bile bu kişide kapalıdır (rol ve ekip değişmez, diğerleri etkilenmez).
+/// Admin'de yok sayılır.
+model UserPermissionDeny {
+  userId     Int
+  permission String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permission])
+}
+
 /// Kişinin daha önce erişip girdiği sayfaların izinleri. Menüdeki "Yeni"
 /// etiketi yalnız burada olmayan (hiç girilmemiş) yeni yetkilerde çıkar.
 /// Kayıt silinmez: yetki alınıp yeniden verilse ya da rol değişse de kalır.
@@ -1114,15 +1147,34 @@ model TeamRole {
   createdAt DateTime @default(now())
   team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
   role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  /// Bu ekip rolünün geçmediği üyeler
+  memberBlocks TeamMemberRoleBlock[]
 
   @@id([teamId, roleId])
   @@index([roleId])
+}
+
+/// Ekip rolü bu üyeye geçmesin: üye ekipte kalır ama bu rolden izin almaz.
+/// Üye ekipten çıkınca ya da rol ekipten kaldırılınca kayıt kendiliğinden silinir.
+model TeamMemberRoleBlock {
+  teamId    Int
+  userId    Int
+  roleId    Int
+  createdAt DateTime @default(now())
+
+  member   TeamMember @relation(fields: [teamId, userId], references: [teamId, userId], onDelete: Cascade)
+  teamRole TeamRole   @relation(fields: [teamId, roleId], references: [teamId, roleId], onDelete: Cascade)
+
+  @@id([teamId, userId, roleId])
+  @@index([teamId, roleId])
 }
 
 model TeamMember {
   teamId    Int
   userId    Int
   createdAt DateTime @default(now())
+  /// Bu üyeye geçmeyen ekip rolleri (kişi ekipte kalır, o rolden izin almaz)
+  roleBlocks TeamMemberRoleBlock[]
 
   team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1228,6 +1280,9 @@ model PersonnelProfile {
   gender        Gender?
   maritalStatus MaritalStatus?
   bloodType     BloodType?
+
+  /// Profilim: "Doğum günüm görünmesin" (çalışanların gördüğü satırda çıkmaz)
+  birthdayHidden Boolean @default(false)
 
   // --- Kurum ---
   companyId              Int?
@@ -1877,6 +1932,7 @@ enum LeaveType {
   ABSENCE // 15 Devamsızlık
   UNPAID_MATERNITY // 19 Ücretsiz Doğum İzni
   OTHER_UNPAID // 21 Diğer Ücretsiz İzin
+  DISABLED_CHILD // Engelli / süreğen hastalıklı çocuk izni (4857 ek md. 2): ücretli, yılda 10 iş günü
   EXCUSE // Eski: Mazeret izni (yeni izinde seçilemez)
   DUTY // Eski: Görevli (yeni izinde seçilemez)
   OTHER // Eski: Diğer (yeni izinde seçilemez)
@@ -2042,6 +2098,37 @@ model PdksLocation {
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+/// ÇSYS > Özel Çalışma Günleri: normalde tatil olan bir günde (çoğunlukla
+/// cumartesi) ya da farklı saatte çalışılacak gün. Seçilen ekiplerde (allTeams
+/// ise herkes) o gün iş günü sayılır; mesai saati, mola ve hedef buradan gelir.
+model PdksSpecialDay {
+  id          Int                      @id @default(autoincrement())
+  /// YYYY-MM-DD (İstanbul)
+  date        String
+  /// HH:MM
+  startTime   String
+  endTime     String
+  breakMode   PdksSpecialDayBreakMode  @default(NONE)
+  /// breakMode CUSTOM ise tek mola aralığı (HH:MM)
+  breakStart  String?
+  breakEnd    String?
+  /// true: tüm şirket; false: yalnız teamIds'teki ekipler
+  allTeams    Boolean                  @default(true)
+  teamIds     Int[]                    @default([])
+  note        String?
+  createdById Int?
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+
+  @@index([date])
+}
+
+enum PdksSpecialDayBreakMode {
+  NONE // mola yok
+  NORMAL // normal planlı molalar
+  CUSTOM // o güne özel tek mola
 }
 
 model PdksEvent {
@@ -3575,6 +3662,21 @@ model DailyEntryReminder {
   @@index([entryDate])
 }
 
+/// Ana sayfadaki "Kutla": kişi aynı kişiyi yılda bir kez kutlar; mesajın kendisi KİS'tedir
+model BirthdayWish {
+  id          Int      @id @default(autoincrement())
+  senderId    Int
+  recipientId Int
+  year        Int
+  createdAt   DateTime @default(now())
+
+  sender    User @relation("BirthdayWishSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("BirthdayWishRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, recipientId, year])
+  @@index([recipientId])
+}
+
 /// Özel gün kutlaması (telefon bildirimi): kişiye her kutlama en fazla bir kez.
 /// greetingId: services/greeting-push.ts listesindeki ad ("yeni-yil-2027")
 model GreetingPush {
@@ -4611,6 +4713,8 @@ model IsgFirm {
   id            Int           @id @default(autoincrement())
   /// Sorumlu İSG uzmanı; boşsa firma henüz bir uzmana atanmamış
   expertId      Int?
+  /// Firmaya fiilen giden uzman; atalı uzmandan farklı olabilir
+  visitorId     Int?
   name          String
   /// Takvimde görünen kısa ad (uzman yazar); boşsa unvandan türetilir
   shortName     String?
@@ -4640,9 +4744,12 @@ model IsgFirm {
   entries           IsgCalendarEntry[]
   matchesAsPrivate  IsgFirmMatch[]     @relation("IsgFirmMatchPrivate")
   matchesAsOfficial IsgFirmMatch[]     @relation("IsgFirmMatchOfficial")
+  visitor           User?              @relation("IsgFirmVisitor", fields: [visitorId], references: [id], onDelete: SetNull)
+  listedBy          IsgListedFirm[]
 
   @@unique([matchKey])
   @@index([expertId, status])
+  @@index([visitorId])
 }
 
 /// Eşleşme önerisi: uzmanın eklediği (özel) firma, Kokpit'ten gelen firmaya benziyor.
@@ -4911,6 +5018,8 @@ model PayrollTimesheet {
   annualLeaveDays         Decimal                @default(0) @db.Decimal(5, 1)
   /// Diğer ücretli izinler (mazeret, görevli)
   paidLeaveDays           Decimal                @default(0) @db.Decimal(5, 1)
+  /// Ücretli izinlerin içinden: engelli / süreğen hastalıklı çocuk izni (4857 ek md. 2, yılda 10 gün)
+  childCareLeaveDays      Decimal                @default(0) @db.Decimal(5, 1)
   /// İstirahat (rapor): ücret ödenmez, prim gününden düşer
   sickDays                Decimal                @default(0) @db.Decimal(5, 1)
   unpaidLeaveDays         Decimal                @default(0) @db.Decimal(5, 1)
@@ -5048,6 +5157,10 @@ model PayrollSlip {
   employerSgk                   Decimal              @db.Decimal(14, 2)
   employerUnemployment          Decimal              @db.Decimal(14, 2)
   treasuryDiscount              Decimal              @db.Decimal(14, 2)
+  /// SGK teşvik kanunu (Ücret Kartı → kanun no): 06111, 14857; diğerlerinde boş
+  incentiveCode                 String?
+  /// Teşvik indirimi: işveren SGK hissesinden Hazine/İşsizlik Fonu'nca karşılanan (hazine indirimi hariç)
+  incentiveDiscount             Decimal              @default(0) @db.Decimal(14, 2)
   employerCost                  Decimal              @db.Decimal(14, 2)
   calculatedAt                  DateTime             @default(now())
   /// Banka maaş ödeme listesine aktarıldığı dosya (Personel Puantaj Listesi "B")
@@ -5100,6 +5213,15 @@ model PayrollPersonnelCard {
   militaryStatus           String?
   educationLevel           String?
   applyDisabilityDeduction Boolean   @default(true)
+  /// Sağlık kurulu raporundaki çalışma gücü kaybı oranı (%); derece buradan: ≥80 1., 60–79 2., 40–59 3.
+  disabilityRate           Int?
+  disabilityReportDate     DateTime? @db.Date
+  /// Süreli raporun bitişi (boş: süresiz). Bitince engellilik indirimi uygulanmaz.
+  disabilityReportUntil    DateTime? @db.Date
+  /// Bakmakla yükümlü olunan engelli yakının derecesi (GVK md. 31; 0 = yok)
+  dependentDisabilityDegree Int      @default(0)
+  /// En az %70 engelli ya da süreğen hastalığı olan çocuk (hastalık raporu): yılda 10 gün ücretli izin hakkı
+  disabledChildCare         Boolean   @default(false)
   exConvict                Boolean   @default(false)
   terrorVictim             Boolean   @default(false)
   /// INDEFINITE (belirsiz süreli), FIXED (belirli süreli)
@@ -5309,8 +5431,20 @@ model PayrollSgkWorkplace {
   /// SGK belgesine yazılan adres (en fazla 50 karakter)
   adres       String
   vergiNo     String?
-  /// SGK Vizite işyeri kodu (4 hane). Şifre saklanmaz: bağlanırken sorulur.
+  /// SGK Vizite işyeri kodu (4 hane)
   viziteIsyeriKodu String?
+  /// Otomatik rapor çekimi: Vizite kullanıcı kodu ve şifreli web servis şifresi (utils/crypto).
+  /// Şifre ekrana hiç geri verilmez; boşsa otomatik çekim yapılmaz, bağlanırken sorulur.
+  viziteKullaniciAdi String?
+  viziteSifreEnc     String?
+  viziteOtomatik     Boolean   @default(false)
+  /// Otomatik çekimi açan kullanıcı; çekilen raporlar onun adına kaydedilir
+  viziteOtomatikAcanId Int?
+  /// Otomatik çekimin açıldığı an: ilk çekim ertesi sabah yapılır (açıldığı gün çekilmez)
+  viziteOtomatikAcilis DateTime?
+  viziteSonCekim     DateTime?
+  viziteSonSonuc     String?
+  viziteSonHata      String?
   isActive    Boolean  @default(true)
   updatedById Int?
   createdAt   DateTime @default(now())
@@ -6449,4 +6583,20 @@ model PayrollParameterSet {
   updatedBy User?                @relation("PayrollParameterUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@index([year])
+}
+
+/// Uzmanın kendi listesine eklediği firma. Atamadan (IsgFirm.expertId) ayrıdır:
+/// başka uzmana atalı firma da eklenebilir, ataması değişmez.
+model IsgListedFirm {
+  expertId  Int
+  firmId    Int
+  /// true: uzmana atalı ama uzman kendi listesinden çıkardı (atama değişmez)
+  hidden    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  expert User    @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  firm   IsgFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+
+  @@id([expertId, firmId])
+  @@index([firmId])
 }

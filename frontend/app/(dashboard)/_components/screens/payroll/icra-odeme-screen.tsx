@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, FileSpreadsheet, X } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   createGarnishmentPaymentList,
+  fetchGarnishmentNotices,
   fetchGarnishmentPayments,
   formatAmount,
   MONTH_NAMES,
@@ -149,6 +150,22 @@ export function IcraOdemeScreen() {
       else next.add(id);
       return next;
     });
+  }
+
+  /** İcra müdürlüğüne aylık kesinti bildirim yazısı (seçilen dosyalar, PDF) */
+  async function notices() {
+    if (chosen.length === 0) return setError("Bildirim yazısı için kesinti seçin.");
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await fetchGarnishmentNotices({ year, month, ids: chosen.map((row) => row.id) });
+      const { downloadGarnishmentNoticesPdf } = await import("./icra-bildirim-pdf");
+      await downloadGarnishmentNoticesPdf(data);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function create() {
@@ -299,6 +316,15 @@ export function IcraOdemeScreen() {
         <Button onClick={() => void create()} disabled={busy || chosen.length === 0}>
           <FileSpreadsheet aria-hidden />
           {busy ? "Oluşturuluyor…" : "Ödeme listesini oluştur (Excel)"}
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => void notices()}
+          disabled={busy || chosen.length === 0}
+          title="Seçilen dosyalar için icra müdürlüğüne aylık kesinti bildirim yazısı. TC kimlik no içerir."
+        >
+          <FileText aria-hidden />
+          Kesinti bildirim yazısı (PDF)
         </Button>
         <Button variant="ghost" onClick={() => router.push("/bordrolama/icra-nafaka")}>
           <X aria-hidden />

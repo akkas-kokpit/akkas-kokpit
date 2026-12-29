@@ -35,6 +35,8 @@ export type MyProfile = {
     gender: "MALE" | "FEMALE" | null;
     /** "YYYY-AA-GG" */
     birthDate: string | null;
+    /** Doğum günü çalışanlardan gizli mi; null ise bu seçenek gösterilmez */
+    birthdayHidden: boolean | null;
     maritalStatus: "SINGLE" | "MARRIED" | null;
     jobTitle: string | null;
     company: string | null;
@@ -67,6 +69,7 @@ export type MyProfileInput = Partial<{
     personalPhone: string | null;
     personalVehiclePlate: string | null;
     personalVehicleModel: string | null;
+    birthdayHidden: boolean;
 }>;
 
 export type EmergencyContactInput = {

@@ -281,7 +281,19 @@ export function MyProfileScreen() {
             {/* ============================ İçerik ============================ */}
             <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
                 <div className="flex min-w-0 flex-col gap-5">
-                    <PersonalSection profile={profile} />
+                    <PersonalSection
+                        profile={profile}
+                        onSaved={(next) => {
+                            setProfile(next);
+                            notify(
+                                "success",
+                                next.birthdayHidden
+                                    ? "Doğum günün artık çalışanlara görünmeyecek."
+                                    : "Doğum günün çalışanlara görünecek.",
+                            );
+                        }}
+                        onError={(message) => notify("error", message)}
+                    />
                     <ContactSection
                         profile={profile}
                         editing={editing === "contact"}
@@ -331,9 +343,32 @@ export function MyProfileScreen() {
 /* Kişisel bilgiler                                                     */
 /* ------------------------------------------------------------------ */
 
-/** Ad soyad ve doğum tarihi İK tarafından girilir; kişi değiştiremez. */
-function PersonalSection({ profile }: { profile: MyProfile }) {
+/**
+ * Ad soyad ve doğum tarihi İK tarafından girilir; kişi değiştiremez. Doğum
+ * gününün çalışanlara görünüp görünmeyeceğini ise kişi kendisi seçer.
+ */
+function PersonalSection({
+    profile,
+    onSaved,
+    onError,
+}: {
+    profile: MyProfile;
+    onSaved: (profile: MyProfile) => void;
+    onError: (message: string) => void;
+}) {
     const age = ageOf(profile.birthDate);
+    const [saving, setSaving] = useState(false);
+
+    async function toggleBirthday(hidden: boolean) {
+        setSaving(true);
+        try {
+            onSaved(await updateMyProfile({ birthdayHidden: hidden }));
+        } catch (error) {
+            onError(errorMessage(error, "Tercihin kaydedilemedi."));
+        } finally {
+            setSaving(false);
+        }
+    }
 
     return (
         <SectionCard icon={UserRound} title="Kişisel bilgiler" description="Temel bilgilerin">
@@ -347,6 +382,24 @@ function PersonalSection({ profile }: { profile: MyProfile }) {
                     locked
                 />
             </FieldGrid>
+            {profile.birthdayHidden !== null && (
+                <label className="mt-4 flex cursor-pointer items-start gap-3 border-t border-border pt-4 text-sm">
+                    <input
+                        type="checkbox"
+                        checked={profile.birthdayHidden}
+                        disabled={saving}
+                        onChange={(event) => void toggleBirthday(event.target.checked)}
+                        className="mt-0.5 size-4 shrink-0 accent-primary"
+                    />
+                    <span>
+                        <span className="font-medium">Doğum günüm görünmesin</span>
+                        <span className="mt-0.5 block text-[13px] text-muted-foreground">
+                            İşaretlemezsen doğum gününde adın çalışanların ana sayfasında çıkar. Yaşın ve doğum
+                            yılın hiçbir zaman gösterilmez.
+                        </span>
+                    </span>
+                </label>
+            )}
         </SectionCard>
     );
 }

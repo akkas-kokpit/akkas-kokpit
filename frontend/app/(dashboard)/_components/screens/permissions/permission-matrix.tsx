@@ -43,6 +43,7 @@ type PersonCell =
   | "extra" // kişiye özel verilmiş
   | "inbox" // izin yok ama ekip yöneticisi / rapor aldığı için sayfa açık
   | "blocked" // işaretli ama çalışma şekli yüzünden kapalı (izin modülü)
+  | "denied" // kişiye özel kapalı (rolünden / ekibinden gelse de)
   | null;
 
 export function PermissionMatrix({
@@ -443,6 +444,7 @@ export function PermissionMatrix({
             <Legend cell="extra" text="Kişiye özel" />
             <Legend cell="inbox" text="Ekip yöneticisi / rapor aldığı için açık" />
             <Legend cell="blocked" text="Verilmiş ama çalışma şekli yüzünden kapalı" />
+            <Legend cell="denied" text="Kişiye özel kapalı" />
             <span>Kişinin adına dokun: satırı işaretli kalır. Kalem: rollerini değiştir.</span>
           </>
         )}
@@ -595,7 +597,9 @@ export function PermissionMatrix({
                         const info = PERMISSION_CATALOG[permission];
                         const isExtra = extras.includes(permission);
                         // Rolden gelen izin buradan kaldırılamaz (rolü değiştirmek gerekir)
-                        const fromRole = cell === "role" || (cell === "blocked" && !isExtra);
+                        // Kişiye özel kapalı izin Kullanıcı rolleri'nden açılır
+                        const fromRole =
+                          cell === "role" || cell === "denied" || (cell === "blocked" && !isExtra);
                         const changed = isExtra !== mobilePerson.extraPermissions.includes(permission);
                         const toggle = !fromRole && !mobileReadOnly && !isSaving;
                         return (
@@ -620,7 +624,9 @@ export function PermissionMatrix({
                                         ? "Ekip yöneticisi / rapor aldığı için açık"
                                         : cell === "blocked"
                                           ? "Çalışma şekli yüzünden kapalı"
-                                          : "Yok"}
+                                          : cell === "denied"
+                                            ? "Kişiye özel kapalı (Kullanıcı rolleri'nden açılır)"
+                                            : "Yok"}
                                 </span>
                               </span>
                               {fromRole ? (
@@ -1071,6 +1077,18 @@ function CellMark({
       </span>
     );
   }
+  if (cell === "denied") {
+    return (
+      <span
+        role="img"
+        aria-label={`${label}: kişiye özel kapalı`}
+        title="Kişiye özel kapalı: rolünden / ekibinden gelse de bu kişide kapalı"
+        className="flex size-[18px] items-center justify-center rounded border border-destructive/40 bg-destructive/10 text-[12px] font-bold text-destructive"
+      >
+        ×
+      </span>
+    );
+  }
   return <span className="sr-only">{label}: yok</span>;
 }
 
@@ -1135,8 +1153,12 @@ function cellResolver(
   const fromRoles = permissionsFromAllRoles(person, person.roleIds, roles);
   const extra = new Set(person.extraPermissions);
   const leaveBlock = person.leaveBlock ?? null;
+  // Admin'de kişiye özel kapatma yok sayılır
+  const isAdmin = roles.some((r) => r.isSystem && person.roleIds.includes(r.id));
+  const denied = new Set(isAdmin ? [] : (person.deniedPermissions ?? []));
 
   return (permission) => {
+    if (denied.has(permission)) return "denied";
     const granted = fromRoles.has(permission) || extra.has(permission);
     if (granted && leaveBlock && LEAVE_MODULE_PERMISSIONS.includes(permission)) {
       return "blocked";
@@ -1314,7 +1336,9 @@ async function downloadMatrixExcel(
                 ? "E"
                 : cell === "blocked"
                   ? "–"
-                  : "";
+                  : cell === "denied"
+                    ? "×"
+                    : "";
         }),
       ]);
       row.eachCell({ includeEmpty: true }, (cell, index) => {
@@ -1333,7 +1357,7 @@ async function downloadMatrixExcel(
 
     sheet.addRow([]);
     sheet.addRow([
-      "✓ rolünden geliyor · K kişiye özel · E ekip yöneticisi / rapor aldığı için açık · – verilmiş ama çalışma şekli yüzünden kapalı",
+      "✓ rolünden geliyor · K kişiye özel · E ekip yöneticisi / rapor aldığı için açık · – verilmiş ama çalışma şekli yüzünden kapalı · × kişiye özel kapalı",
     ]);
   }
 

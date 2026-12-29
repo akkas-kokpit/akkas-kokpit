@@ -123,7 +123,8 @@ export function buildRow(day: PdksMonthDay, today: string): DayRow {
   if (!report) {
     return { day, kind: "future", expected: 0, net: 0, breakSeconds: 0, gross: 0, late: 0, remote: false, leaveText: leave };
   }
-  const offDay = day.weekday === 0 || day.weekday === 6 || Boolean(day.holiday && !day.holiday.half);
+  // Özel çalışma günü (ör. cumartesi mesaisi) tatil olsa da iş günüdür
+  const offDay = !isWorkday(day);
   const fullLeave = (report.approvedLeaves ?? []).some(({ period }) => period === "FULL_DAY");
   const expected = offDay || fullLeave ? 0 : report.dailyTargetMinutes * 60;
   const worked = report.grossSeconds > 0 || report.events.length > 0;
@@ -254,7 +255,11 @@ async function downloadExcel(data: PdksMonthReport, rows: DayRow[], totals: Retu
       expected: past ? row.expected / 86400 : "",
       diff: past && row.kind !== "today" ? (row.net - row.expected) / 86400 : "",
       remote: row.remote ? "Evet" : "",
-      note: [row.day.holiday?.name, row.leaveText].filter(Boolean).join(" · "),
+      note: [
+        row.day.special ? `Özel çalışma günü ${row.day.special.startTime ?? ""}–${row.day.special.endTime ?? ""}` : null,
+        row.day.holiday?.name,
+        row.leaveText,
+      ].filter(Boolean).join(" · "),
     });
   }
   const totalRow = daily.addRow({
@@ -303,16 +308,22 @@ async function downloadExcel(data: PdksMonthReport, rows: DayRow[], totals: Retu
   URL.revokeObjectURL(url);
 }
 
-const isWorkday = (day: PdksMonthDay) =>
-  day.weekday !== 0 && day.weekday !== 6 && !(day.holiday && !day.holiday.half);
+function isWorkday(day: PdksMonthDay) {
+  if (day.special) return true;
+  return day.weekday !== 0 && day.weekday !== 6 && !(day.holiday && !day.holiday.half);
+}
 
 export function sumRows(rows: DayRow[], dailyTargetSeconds: number) {
   const counted = rows.filter((row) => row.kind !== "future" && row.kind !== "today");
   const started = rows.filter((row) => row.kind !== "future");
-  const futureWorkdays = rows.filter((row) => row.kind === "future" && isWorkday(row.day)).length;
+  const futureRows = rows.filter((row) => row.kind === "future" && isWorkday(row.day));
+  const futureWorkdays = futureRows.length;
+  // Gelecek özel çalışma günü kendi hedefiyle, diğer iş günleri günlük hedefle
+  const futureTarget = futureRows.reduce((t, row) =>
+    t + (row.day.special ? row.day.special.targetMinutes * 60 : dailyTargetSeconds), 0);
   const todayOpen = rows.some((row) => row.kind === "today");
   // Ay hedefi: geçmiş günlerin (izin düşülmüş) hedefi + bugün + kalan iş günleri
-  const monthTarget = started.reduce((t, r) => t + r.expected, 0) + futureWorkdays * dailyTargetSeconds;
+  const monthTarget = started.reduce((t, r) => t + r.expected, 0) + futureTarget;
   const net = started.reduce((t, r) => t + r.net, 0);
   const remaining = Math.max(0, monthTarget - net);
   const remainingWorkdays = futureWorkdays + (todayOpen ? 1 : 0);
@@ -629,7 +640,12 @@ export function PdksPersonelAylikScreen() {
                             {showDiff ? `${rowDiff < 0 ? "−" : "+"}${formatPdksDuration(Math.abs(rowDiff))}` : ""}
                           </td>
                           <td className="px-3 py-2 text-[#60748b] dark:text-muted-foreground">
-                            {[row.remote ? "Uzaktan" : null, row.day.holiday?.name, row.leaveText || null].filter(Boolean).join(" · ")}
+                            {[
+                              row.day.special ? `Özel çalışma günü${row.day.special.note ? ` (${row.day.special.note})` : ""}` : null,
+                              row.remote ? "Uzaktan" : null,
+                              row.day.holiday?.name,
+                              row.leaveText || null,
+                            ].filter(Boolean).join(" · ")}
                           </td>
                         </tr>
                         {expanded && (

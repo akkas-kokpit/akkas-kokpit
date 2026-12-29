@@ -7,6 +7,7 @@ const TEAM_ROLES_WITH_DATES = {
   id: true,
   roles: {
     select: {
+      roleId: true,
       createdAt: true,
       role: {
         select: {
@@ -77,7 +78,11 @@ export async function findPermissionNews(
         },
       },
       teamMemberships: {
-        select: { createdAt: true, team: { select: TEAM_ROLES_WITH_DATES } },
+        select: {
+          createdAt: true,
+          roleBlocks: { select: { roleId: true } },
+          team: { select: TEAM_ROLES_WITH_DATES },
+        },
       },
       managedTeams: { select: TEAM_ROLES_WITH_DATES },
       extraPermissions: { select: { permission: true, createdAt: true } },
@@ -116,12 +121,19 @@ export async function findPermissionNews(
       ...user.teamMemberships.map((item) => ({
         joinedAt: item.createdAt.getTime(),
         team: item.team,
+        blocked: new Set(item.roleBlocks.map((b) => b.roleId)),
       })),
-      ...user.managedTeams.map((team) => ({ joinedAt: 0, team })),
+      ...user.managedTeams.map((team) => ({
+        joinedAt: 0,
+        team,
+        blocked: new Set<number>(),
+      })),
     ];
-    for (const { joinedAt, team } of teamSources) {
+    for (const { joinedAt, team, blocked } of teamSources) {
       for (const teamRole of team.roles) {
         if (teamRole.role.isSystem) continue;
+        // Bu üyeye geçmeyen ekip rolü sayılmaz
+        if (blocked.has(teamRole.roleId)) continue;
         for (const item of teamRole.role.permissions) {
           note(
             item.permission,

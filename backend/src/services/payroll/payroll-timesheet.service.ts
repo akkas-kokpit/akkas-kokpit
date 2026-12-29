@@ -56,6 +56,8 @@ export type TimesheetFigures = {
   holidayDays: number;
   annualLeaveDays: number;
   paidLeaveDays: number;
+  /** Ücretli izinlerin içinden engelli / süreğen hastalıklı çocuk izni */
+  childCareLeaveDays: number;
   sickDays: number;
   unpaidLeaveDays: number;
   absentDays: number;
@@ -168,6 +170,7 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
       holidayDays: 0,
       annualLeaveDays: 0,
       paidLeaveDays: 0,
+      childCareLeaveDays: 0,
       sickDays: 0,
       unpaidLeaveDays: 0,
       absentDays: 0,
@@ -180,7 +183,8 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
       lateDeductionMinutes: 0,
       noAttendanceData: !tracked,
     };
-    const add = (bucket: LeaveBucket, days: number) => {
+    const add = (bucket: LeaveBucket, days: number, type?: string | null) => {
+      if (type === "DISABLED_CHILD") figures.childCareLeaveDays += days;
       if (bucket === "annual") figures.annualLeaveDays += days;
       else if (bucket === "paid") figures.paidLeaveDays += days;
       else if (bucket === "sick") figures.sickDays += days;
@@ -207,7 +211,7 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
 
       // İstirahat ve ücretsiz izin: takvim günü olarak, gün türüne bakmadan
       if (fullLeave && ["sick", "unpaid", "absent"].includes(leaveBucket(fullLeave.type))) {
-        add(leaveBucket(fullLeave.type), 1);
+        add(leaveBucket(fullLeave.type), 1, fullLeave.type);
         continue;
       }
 
@@ -217,7 +221,7 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
       const calculationEnd = now.getTime() < end.getTime() ? now : end;
       let netSeconds = 0;
       for (const session of daySessions) {
-        netSeconds += calculateSession(session, calculationEnd, countingStartOn(date, shift), end).netSeconds;
+        netSeconds += calculateSession(session, calculationEnd, countingStartOn(date, shift), end, shift.breaks).netSeconds;
       }
       const worked = daySessions.length > 0;
 
@@ -231,11 +235,11 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
 
       // İş günü
       if (fullLeave) {
-        add(leaveBucket(fullLeave.type), 1);
+        add(leaveBucket(fullLeave.type), 1, fullLeave.type);
         continue;
       }
       for (const leave of dayLeaves) {
-        if (leave.period === "MORNING" || leave.period === "AFTERNOON") add(leaveBucket(leave.type), 0.5);
+        if (leave.period === "MORNING" || leave.period === "AFTERNOON") add(leaveBucket(leave.type), 0.5, leave.type);
       }
 
       if (!tracked || future) {

@@ -46,5 +46,7 @@ export const updateUserAccessSchema = z.object({
   body: z.object({
     roleIds: z.array(z.number().int().positive()).max(50),
     extraPermissions: permissionList,
+    // Gönderilmezse kişinin kapatılan izinlerine dokunulmaz (eski ekranlar)
+    deniedPermissions: permissionList.optional(),
   }),
 });

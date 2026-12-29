@@ -311,8 +311,8 @@ async function requestAndSubscribeInner(): Promise<string> {
 
 export type TestPushType = "daily-report" | "daily-entry" | "greeting";
 
-/** Bildirimi gönderilecek yılbaşı, kandil ve bayram kutlaması */
-export type PushGreeting = { id: string; day: string; hour: number; title: string };
+/** Bildirimi gönderilecek kutlama; günü kişiye göre değişen doğum gününde day null */
+export type PushGreeting = { id: string; day: string | null; hour: number; title: string };
 
 export async function getPushGreetings(): Promise<PushGreeting[]> {
   return (await apiFetch<{ greetings: PushGreeting[] }>("/push/greetings")).greetings;

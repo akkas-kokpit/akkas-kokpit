@@ -8,13 +8,17 @@ import { ArrowRight, CarFront, ChevronRight, Lock } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { PushHomeCard } from "@/components/push-notifications";
+import { BirthdayBand } from "@/components/season/birthday-band";
+import { BirthdayGift } from "@/components/season/birthday-gift";
 import { GreetingCard } from "@/components/season/greeting-card";
 import { HolyBand } from "@/components/season/holy-night";
 import { WinterBand, WinterMeadow } from "@/components/season/winter-home";
+import { useBirthday } from "@/hooks/use-birthday";
 import { useHolyDay, useWinter } from "@/hooks/use-season";
 import { cn } from "@/lib/utils";
 import { fetchMyDay } from "@/lib/daily-entries";
 
+import { BirthdayStrip } from "../birthday-strip";
 import { navigationItems, type NavigationItem } from "../../_lib/navigation";
 import { hasPermission } from "../../_lib/permissions";
 import { canSeeNavItem, useRecordAccess } from "../../_lib/record-access";
@@ -96,6 +100,10 @@ export function HomeScreen() {
   const user = useSessionUser();
   const winter = useWinter();
   const holy = useHolyDay();
+  const birthday = useBirthday(user.id);
+  // Kandil ve bayramda bant o güne ait kalır; hediye kutusu yine çıkar
+  const birthdayBand = birthday.active && !holy;
+  const winterBand = winter.active && !birthdayBand;
   const fullName = `${user.firstName} ${user.lastName}`.trim().replace(/\s+/g, " ");
 
   const today = new Date().toLocaleDateString("tr-TR", {
@@ -145,6 +153,11 @@ export function HomeScreen() {
 
   return (
     <div className={cn("flex w-full flex-col gap-6", winter.active && "season-home")}>
+      {/* Doğum günü: hediye kutusu yılda bir kez kendiliğinden çıkar */}
+      {birthday.giftOpen && (
+        <BirthdayGift person={user} fullName={fullName} onClose={birthday.closeGift} />
+      )}
+
       {/* Yeni yıl kartı: yalnızca o günlerde çıkar (lib/season.ts) */}
       <GreetingCard userId={user.id} fullName={fullName} />
 
@@ -153,15 +166,18 @@ export function HomeScreen() {
         aria-labelledby="welcome-title"
         className={cn(
           "relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-2xl bg-primary dark:bg-sidebar-accent px-6 py-5 text-white md:px-8",
-          winter.active && "pt-6 pb-20 md:pt-8 md:pb-16",
+          winterBand && "pt-6 pb-20 md:pt-8 md:pb-16",
+          birthdayBand && "flex-col flex-nowrap items-start justify-start pt-14 pb-7 md:pt-14",
           holy && "flex-col flex-nowrap items-start justify-start pt-7 pb-16",
         )}
       >
         {/* Kış teması günlerinde zemin karlı gece manzarası olur */}
-        {winter.active && <WinterBand />}
+        {winterBand && <WinterBand />}
+        {/* Kişinin doğum gününde flamalar ve balonlar */}
+        {birthdayBand && <BirthdayBand />}
         {/* Kandil, Ramazan ve bayramlarda camili gece manzarası */}
         {holy && <HolyBand mahya={holy.mahya ?? ""} />}
-        {!winter.active && !holy && <svg
+        {!winterBand && !holy && !birthdayBand && <svg
           aria-hidden="true"
           viewBox="0 0 420 420"
           fill="none"
@@ -177,10 +193,14 @@ export function HomeScreen() {
             id="welcome-title"
             className={cn(
               "leading-tight font-semibold",
-              holy ? "pr-20 text-base text-[#ffdf9e] lg:pr-0" : "text-2xl",
+              holy && "pr-20 text-base text-[#ffdf9e] lg:pr-0",
+              birthdayBand && "text-base text-[#ffdf9e]",
+              !holy && !birthdayBand && "text-2xl",
             )}
           >
-            Hoş geldiniz{fullName ? `, Sayın ${fullName}` : ""}
+            {birthdayBand
+              ? "Bugün sizin gününüz"
+              : `Hoş geldiniz${fullName ? `, Sayın ${fullName}` : ""}`}
           </h1>
           <p className="text-sm text-sidebar-primary">{today}</p>
           {holy && (
@@ -191,13 +211,30 @@ export function HomeScreen() {
               <p className="mt-2 text-[15px] leading-relaxed text-[#d4f1f8]">{holy.text}</p>
             </div>
           )}
+          {birthdayBand && (
+            <div className="birthday-band-text mt-3">
+              <h2 className="text-2xl leading-tight font-semibold md:text-[28px]">
+                İyi ki doğdunuz{fullName ? `, Sayın ${fullName}` : ""}
+              </h2>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#d4f1f8]">
+                Yeni yaşınızın size sağlık, huzur ve mutluluk getirmesini dileriz.
+              </p>
+              <button
+                type="button"
+                onClick={birthday.openGift}
+                className="mt-4 min-h-10 rounded-lg border border-[#6ad6f0] px-4 text-sm font-medium transition-colors hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+              >
+                Hediyeyi tekrar aç
+              </button>
+            </div>
+          )}
         </div>
 
         {loaded && (
           <p
             className={cn(
               "relative rounded-full bg-white/10 px-4 py-1.5 text-sm text-[#e6f7f9]",
-              winter.active && "bg-sidebar",
+              winterBand && "bg-sidebar",
             )}
           >
             {actionTotal === 0 && infoTotal === 0 ? (
@@ -220,6 +257,9 @@ export function HomeScreen() {
           </p>
         )}
       </section>
+
+      {/* Bugün doğum günü olan çalışanlar; kimse yoksa çıkmaz */}
+      <BirthdayStrip userId={user.id} />
 
       {/* Bu cihazda telefon bildirimi kapalıysa: nedeni ve "Bildirimleri aç" (rapor yazanlar) */}
       {hasPermission(user, "my-report:write") && <PushHomeCard />}
