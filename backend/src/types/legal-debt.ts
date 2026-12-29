@@ -30,6 +30,8 @@ export type LegalDebtItem = {
     result: LegalDebtResult | null;
     customerStatus: LegalCustomerStatus | null;
     noticeDelivery: LegalNoticeDelivery | null;
+    noticeSentAt: string | null;
+    noticeDeliveredAt: string | null;
     noticeAmount: number | null;
     accelerationAmount: number | null;
     balance: number | null;
@@ -38,7 +40,11 @@ export type LegalDebtItem = {
     contact: string | null;
     /** Girilen ödemelerin toplamı */
     collected: number;
+    /** Tarihi bu ay olan ödemeler */
+    collectedThisMonth: number;
     lastNote: { date: string; text: string } | null;
+    /** Aktarıldığı hukuki dosya */
+    caseId: number | null;
 };
 
 export type LegalDebtDetail = LegalDebtItem & {

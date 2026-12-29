@@ -423,3 +423,25 @@ input[type="time"] {
   width: calc(100vw / var(--payroll-zoom)) !important;
   height: calc(100dvh / var(--payroll-zoom)) !important;
 }
+
+/**
+ * Kişi kartı ve kişi ekle/düzenle paneli: masaüstünde küçük ölçü. Boşluk, yükseklik ve
+ * ikonlar %80'e iner; yazılar okunsun diye 11 pikselin altına düşürülmez.
+ * Aynı bölümleri kullanan Profilim etkilenmez, telefonda küçültme yok.
+ */
+@media (min-width: 48rem) {
+  .person-card-scale {
+    --spacing: 0.2rem;
+    --text-xs: 0.6875rem;
+    --text-sm: 0.75rem;
+    --text-base: 0.8125rem;
+    --text-lg: 0.9375rem;
+    --text-xl: 1rem;
+  }
+  .person-card-scale :is([class~="text-[13px]"], [class~="text-[14px]"], [class~="text-[15px]"]) {
+    font-size: 0.75rem;
+  }
+  .person-card-scale [class~="text-[12px]"] {
+    font-size: 0.6875rem;
+  }
+}

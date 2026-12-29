@@ -6,6 +6,7 @@ import type {
     LegalDebtItem,
     LegalDebtResult,
     LegalDebtStage,
+    LegalNoticeDelivery,
 } from "../types/legal-debt.js";
 import { normalizeSearch } from "./customer-search.js";
 import { HTTP_STATUS } from "./http-status.js";
@@ -21,7 +22,7 @@ import { todayString } from "./isg-tracking-dates.js";
 
 export type ParsedDebtRow = {
     source: string;
-    stage: LegalDebtStage;
+    stage: SheetStage;
     unit: string;
     debtorName: string;
     date: string | null;
@@ -36,7 +37,10 @@ export type ParsedDebtRow = {
 };
 
 /** Sayfa adından aşama. "İHTAR SONRASI KAPANANLAR" ihtardan önce denenir. */
-function stageOfSheet(name: string): LegalDebtStage | null {
+/** Excel'de sayfası olan aşamalar */
+type SheetStage = Exclude<LegalDebtStage, "TRANSFERRED">;
+
+function stageOfSheet(name: string): SheetStage | null {
     const key = normalizeSearch(name);
     if (key.includes("kapan")) return "CLOSED";
     if (key.includes("arabul")) return "MEDIATION";
@@ -59,7 +63,7 @@ function columnOf(header: string): Column | null {
     return key.endsWith("tarihli not") || key === "son not" ? "note" : null;
 }
 
-function cellValue(cell: ExcelJS.Cell): string | number | Date | null {
+export function cellValue(cell: ExcelJS.Cell): string | number | Date | null {
     const value = cell.value;
     if (value === null || value === undefined) return null;
     if (typeof value === "number" || typeof value === "string" || value instanceof Date) return value;
@@ -70,7 +74,7 @@ function cellValue(cell: ExcelJS.Cell): string | number | Date | null {
     return cell.text || null;
 }
 
-function cellText(cell: ExcelJS.Cell | null, max: number): string | null {
+export function cellText(cell: ExcelJS.Cell | null, max: number): string | null {
     if (!cell) return null;
     const value = cellValue(cell);
     const text = value instanceof Date ? trDate(value.toISOString().slice(0, 10)) : String(value ?? "").trim();
@@ -89,7 +93,7 @@ export function parseAmount(value: string | number | Date | null): number | null
 }
 
 /** Date hücresi ya da "17.12.2026"; okunamazsa undefined */
-function parseDate(value: string | number | Date | null): string | null | undefined {
+export function parseDate(value: string | number | Date | null): string | null | undefined {
     if (value === null) return null;
     if (value instanceof Date) return Number.isNaN(value.getTime()) ? undefined : value.toISOString().slice(0, 10);
     const match = /^\s*(\d{1,2})[./](\d{1,2})[./](\d{4})\s*$/.exec(String(value));
@@ -99,7 +103,7 @@ function parseDate(value: string | number | Date | null): string | null | undefi
     return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : undefined;
 }
 
-function invalidFile(message: string): AppError {
+export function invalidFile(message: string): AppError {
     return new AppError(message, { statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY, code: "LEGAL_IMPORT_INVALID" });
 }
 
@@ -214,12 +218,18 @@ const SHEETS: { stage: LegalDebtStage; name: string }[] = [
     { stage: "NOTICE", name: "İHTAR" },
     { stage: "MEDIATION", name: "ARABULUCUYA GİDENLER" },
     { stage: "ENFORCEMENT", name: "İCRA" },
+    { stage: "TRANSFERRED", name: "HUKUKİ DOSYAYA AKTARILAN" },
     { stage: "CLOSED", name: "KAPANANLAR" },
 ];
 const STATUS_LABELS: Record<LegalCustomerStatus, string> = {
     ACTIVE: "Aktif",
     PASSIVE: "Pasif",
     TERMINATED: "Feshedildi",
+};
+const DELIVERY_LABELS: Record<LegalNoticeDelivery, string> = {
+    WAITING: "Tebliğ bekleniyor",
+    DELIVERED: "Tebliğ edildi",
+    RETURNED: "Adrese ulaşılamadı",
 };
 const RESULT_LABELS: Record<LegalDebtResult, string> = {
     COLLECTED: "Tahsil edildi",
@@ -242,6 +252,8 @@ const COLUMNS = [
     { header: "FİRMA", key: "debtor", width: 40 },
     { header: "GÜNCEL BAKİYESİ", key: "balance", width: 17 },
     { header: "İHTAR ÇEKİLEN TUTAR", key: "notice", width: 20 },
+    { header: "GÖNDERİLDİĞİ TARİH", key: "sentAt", width: 18 },
+    { header: "TEBLİĞ TARİHİ", key: "deliveredAt", width: 18 },
     { header: "MUACCELİYET", key: "acceleration", width: 14 },
     { header: "TAHSİL EDİLEN", key: "collected", width: 15 },
     { header: "İLETİŞİM", key: "contact", width: 32 },
@@ -279,6 +291,12 @@ export async function buildLegalDebtWorkbook(
         for (const { item, notes } of items.filter((entry) => entry.item.stage === stage)) {
             const row = sheet.addRow({
                 date: trDate(item.stageDate),
+                sentAt: trDate(item.noticeSentAt),
+                deliveredAt: item.noticeDeliveredAt
+                    ? trDate(item.noticeDeliveredAt)
+                    : item.noticeDelivery
+                      ? DELIVERY_LABELS[item.noticeDelivery]
+                      : "",
                 unit: item.company.name,
                 debtor: item.debtorName,
                 balance: item.balance,

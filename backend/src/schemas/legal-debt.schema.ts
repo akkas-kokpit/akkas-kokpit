@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-import { LEGAL_DOCUMENT_TYPES } from "./legal.schema.js";
+import { LEGAL_CASE_TYPES, LEGAL_DOCUMENT_TYPES } from "./legal.schema.js";
 
 /* Hukuk Takip → Alacak Takibi uçlarının istek kontrolleri */
 
-export const LEGAL_DEBT_STAGES = ["NOTICE", "MEDIATION", "ENFORCEMENT", "CLOSED"] as const;
+export const LEGAL_DEBT_STAGES = ["NOTICE", "MEDIATION", "ENFORCEMENT", "TRANSFERRED", "CLOSED"] as const;
 export const LEGAL_DEBT_RESULTS = ["COLLECTED", "PARTIAL", "UNCOLLECTED", "DROPPED"] as const;
 export const LEGAL_CUSTOMER_STATUSES = ["ACTIVE", "PASSIVE", "TERMINATED"] as const;
 export const LEGAL_NOTICE_DELIVERIES = ["WAITING", "DELIVERED", "RETURNED"] as const;
@@ -32,7 +32,8 @@ const signedMoney = z
     .refine(twoDecimals, "Tutar en fazla iki ondalık olabilir.");
 const money = signedMoney.refine((value) => value >= 0, "Tutar eksi olamaz.");
 
-const stage = z.enum(LEGAL_DEBT_STAGES, { message: "Aşama seçiniz." });
+/** Hukuki dosyaya aktarma kendi ucundan yapılır (transfer) */
+const stage = z.enum(LEGAL_DEBT_STAGES, { message: "Aşama seçiniz." }).exclude(["TRANSFERRED"]);
 const result = z.enum(LEGAL_DEBT_RESULTS, { message: "Sonuç seçiniz." });
 
 const fields = {
@@ -43,6 +44,8 @@ const fields = {
     collectorId: id.nullable().optional(),
     customerStatus: z.enum(LEGAL_CUSTOMER_STATUSES).nullable().optional(),
     noticeDelivery: z.enum(LEGAL_NOTICE_DELIVERIES).nullable().optional(),
+    noticeSentAt: dateString.nullable().optional(),
+    noticeDeliveredAt: dateString.nullable().optional(),
     noticeAmount: money.nullable().optional(),
     accelerationAmount: money.nullable().optional(),
     balance: signedMoney.nullable().optional(),
@@ -72,6 +75,20 @@ export const moveLegalDebtSchema = z.object({
             message: "Kapatırken sonuç seçilmelidir.",
             path: ["result"],
         }),
+});
+
+/** İcradaki alacak Hukuki Dosyalar'a geçer */
+export const transferLegalDebtSchema = z.object({
+    params,
+    body: z
+        .object({
+            ...stepFields,
+            court: text(200),
+            type: z.enum(LEGAL_CASE_TYPES, { message: "Dosya türü seçiniz." }),
+            /** Aynı dosya zaten kayıtlıysa veriler ona eklenir */
+            useExisting: z.boolean().optional(),
+        })
+        .strict(),
 });
 
 export const updateLegalDebtStepSchema = z.object({ params, body: z.object(stepFields).strict() });
@@ -127,6 +144,7 @@ export const importLegalDebtsSchema = z.object({
 export type CreateLegalDebtInput = z.infer<typeof createLegalDebtSchema>["body"];
 export type UpdateLegalDebtInput = z.infer<typeof updateLegalDebtSchema>["body"];
 export type MoveLegalDebtInput = z.infer<typeof moveLegalDebtSchema>["body"];
+export type TransferLegalDebtInput = z.infer<typeof transferLegalDebtSchema>["body"];
 export type LegalDebtStepInput = z.infer<typeof updateLegalDebtStepSchema>["body"];
 export type LegalDebtPaymentInput = z.infer<typeof paymentBody>;
 export type LegalDebtNoteInput = z.infer<typeof noteBody>;

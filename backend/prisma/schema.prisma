@@ -153,6 +153,8 @@ model User {
   legalLawyer              LegalLawyer?
   /// Alacak Takibi: tahsilat sorumlusu olduğu dosyalar
   legalDebtsCollecting     LegalDebt[]
+  /// Hukuk Takip → Özel Dosyalar: muhatabı olduğu dosyalar
+  legalPrivateCases        LegalCase[]
   // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
   roleAssignments          UserRoleAssignment[]
   extraPermissions         UserPermission[]
@@ -6050,12 +6052,21 @@ enum LegalCaseType {
   ENFORCEMENT // İcra takibi
   MEDIATION // Arabuluculuk
   NOTICE // İhtarname
+  INSTRUCTION // Talimat (başka yerdeki dairenin asıl dosya adına yaptığı işlem)
+  MISC // Değişik iş (tedbir, delil tespiti)
+}
+
+/// İcranın gidişi; boşsa takip sürüyor
+enum LegalFollowState {
+  OBJECTED // Borçlu itiraz etti, durduruldu
+  STOPPED // Durduruldu
+  LAPSED // Takipsizlik: işlem yapılmadığı için kapandı
 }
 
 enum LegalCaseStatus {
   PREPARATION // Hazırlık
-  PENDING // Derdest
-  DECIDED // Karar verildi
+  PENDING // Açık
+  DECIDED // Karara çıkmış
   APPEAL // İstinafta
   CASSATION // Temyizde
   FINALIZED // Kesinleşti
@@ -6141,11 +6152,19 @@ model LegalLawyerCompany {
 
 model LegalCase {
   id        Int             @id @default(autoincrement())
-  companyId Int
+  /// Grup firmasının dosyası; müşteri adına takip ediliyorsa boş, clientName dolu
+  companyId Int?
+  clientName String?
+  /// Özel dosya: yalnızca muhatabı, avukatı ve "tümü" izni olan görür
+  isPrivate  Boolean         @default(false)
+  /// Özel dosyanın muhatabı
+  personId   Int?
+  /// Alacak Takibi'nden aktarıldıysa kaynağı
+  debtId     Int?
   lawyerId  Int?
   type      LegalCaseType   @default(LAWSUIT)
   status    LegalCaseStatus @default(PREPARATION)
-  subject   String
+  subject   String?
   /// Mahkeme / icra dairesi / arabulucu / noter
   court     String?
   /// Esas no / dosya no
@@ -6155,12 +6174,19 @@ model LegalCase {
   counterparty       String?
   counterpartyLawyer String?
   openedAt           DateTime?     @db.Date
-  /// Dava değeri (TL)
+  /// Dosya borcu (kalan) ya da dava değeri (TL)
   amount             Decimal?      @db.Decimal(14, 2)
+  followState        LegalFollowState?
+  /// Dosyaya yatan para
+  paidAmount         Decimal?      @db.Decimal(14, 2)
+  paidAt             DateTime?     @db.Date
   risk               LegalRisk?
   /// Yalnızca karar verilen, kesinleşen ve kapanan dosyada
   outcome            LegalOutcome?
   description        String?       @db.Text
+
+  /// Doluysa pasife düştü: listede gri ve en altta
+  passiveAt   DateTime?
 
   createdById Int
   updatedById Int?
@@ -6169,8 +6195,10 @@ model LegalCase {
   deletedAt   DateTime?
   deletedById Int?
 
-  company   GroupCompany     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company   GroupCompany?    @relation(fields: [companyId], references: [id], onDelete: Restrict)
   lawyer    LegalLawyer?     @relation(fields: [lawyerId], references: [id], onDelete: Restrict)
+  person    User?            @relation(fields: [personId], references: [id], onDelete: Restrict)
+  debt      LegalDebt?       @relation(fields: [debtId], references: [id], onDelete: Restrict)
   notes     LegalCaseNote[]
   hearings  LegalHearing[]
   deadlines LegalDeadline[]
@@ -6179,6 +6207,8 @@ model LegalCase {
 
   @@index([companyId, deletedAt])
   @@index([lawyerId, deletedAt])
+  @@index([personId])
+  @@index([debtId])
 }
 
 /// Son durum notları: en yenisi listede "son durum" olarak görünür
@@ -6295,6 +6325,7 @@ enum LegalDebtStage {
   NOTICE // İhtar
   MEDIATION // Arabuluculuk
   ENFORCEMENT // İcra
+  TRANSFERRED // Hukuki dosyaya aktarıldı
   CLOSED // Kapandı
 }
 
@@ -6343,6 +6374,10 @@ model LegalDebt {
   result         LegalDebtResult?
   customerStatus LegalCustomerStatus?
   noticeDelivery LegalNoticeDelivery?
+  /// İhtarın gönderildiği tarih (ihtar aşamasının tarihiyle aynı tutulur)
+  noticeSentAt      DateTime? @db.Date
+  /// Tebliğ edildiği tarih; yalnızca noticeDelivery = DELIVERED iken
+  noticeDeliveredAt DateTime? @db.Date
   /// İhtar çekilen tutar (TL)
   noticeAmount       Decimal?  @db.Decimal(14, 2)
   /// Muacceliyet (TL): ihtar tutarının sözleşmeden doğan kısmı
@@ -6368,6 +6403,8 @@ model LegalDebt {
   payments  LegalDebtPayment[]
   notes     LegalDebtNote[]
   documents LegalDebtDocument[]
+  /// Aktarıldığı hukuki dosya
+  cases     LegalCase[]
 
   @@index([companyId, deletedAt])
   @@index([lawyerId, deletedAt])

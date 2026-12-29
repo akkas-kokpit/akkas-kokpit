@@ -280,7 +280,8 @@ export function PersonProfileScreen() {
     }
 
     return (
-        <div className="flex flex-col gap-4">
+        // person-card-scale: masaüstünde küçük ölçü (globals.css), telefonda aynı
+        <div className="person-card-scale flex flex-col gap-4">
             <Link
                 href={backHref}
                 className="inline-flex w-fit items-center gap-1.5 rounded-md py-1 pr-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

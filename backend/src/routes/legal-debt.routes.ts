@@ -14,6 +14,7 @@ import {
     legalDebtPaymentSchema,
     moveLegalDebtSchema,
     searchLegalDebtCustomersSchema,
+    transferLegalDebtSchema,
     updateLegalDebtSchema,
     updateLegalDebtStepSchema,
     uploadLegalDebtDocumentSchema,
@@ -21,13 +22,12 @@ import {
 
 /**
  * Hukuk Takip → Alacak Takibi (/api/legal/debts). Oturum kontrolü legal.routes.ts'te.
- * - legal:view          yalnızca avukatı olduğu alacak dosyaları
  * - legal-debts:view    bütün alacak dosyaları (davalar görünmez)
  * - legal-debts:manage  ekler, düzenler, Excel'den yükler
  */
 export const legalDebtRouter = Router();
 
-const view = requirePermission("legal:view");
+const view = requirePermission("legal-debts:view");
 const manage = requirePermission("legal-debts:manage");
 
 legalDebtRouter.get("/", view, c.list);
@@ -51,6 +51,7 @@ legalDebtRouter.get("/:id", view, validate(legalDebtIdSchema), c.get);
 legalDebtRouter.put("/:id", manage, validate(updateLegalDebtSchema), c.update);
 legalDebtRouter.delete("/:id", manage, validate(legalDebtIdSchema), c.remove);
 legalDebtRouter.post("/:id/steps", manage, validate(moveLegalDebtSchema), c.move);
+legalDebtRouter.post("/:id/transfer", manage, validate(transferLegalDebtSchema), c.transfer);
 legalDebtRouter.post("/:id/payments", manage, validate(legalDebtPaymentSchema), c.addPayment);
 legalDebtRouter.post("/:id/notes", manage, validate(legalDebtNoteSchema), c.addNote);
 /* Yetki ve parametre kontrolü dosya yüklemeden önce yapılır. */

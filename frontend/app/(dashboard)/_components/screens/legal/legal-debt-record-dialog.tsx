@@ -3,7 +3,8 @@
 import { useState } from "react";
 
 import { todayString } from "@/lib/isg-tracking";
-import { moneyInput, parseMoney } from "@/lib/legal";
+import { ApiError } from "@/lib/api";
+import { CASE_TYPE_LABELS, moneyInput, parseMoney, type LegalCaseType } from "@/lib/legal";
 import {
   DEBT_RESULT_LABELS,
   DEBT_STAGES,
@@ -11,6 +12,7 @@ import {
   PAYMENT_METHOD_LABELS,
   moveLegalDebt,
   saveLegalDebtRecord,
+  transferLegalDebt,
   updateLegalDebtStep,
   type LegalDebtDetail,
   type LegalDebtNote,
@@ -56,14 +58,25 @@ export function LegalDebtRecordDialog({
 
 function StepForm({ debt, record, onClose, onSaved }: FormProps<LegalDebtStep>) {
   const save = useSave();
-  const next = DEBT_STAGES[Math.min(DEBT_STAGES.indexOf(debt.stage) + 1, DEBT_STAGES.length - 1)]!;
+  /** Hukuki dosyaya yalnızca icradan ve bir kez aktarılır */
+  const stages = DEBT_STAGES.filter(
+    (value) =>
+      value !== debt.stage && (value !== "TRANSFERRED" || (debt.stage === "ENFORCEMENT" && debt.caseId === null)),
+  );
+  const next = stages.find((value) => DEBT_STAGES.indexOf(value) > DEBT_STAGES.indexOf(debt.stage)) ?? stages[0]!;
   const [stage, setStage] = useState<LegalDebtStage>(
     record?.stage ?? (debt.stage === "CLOSED" ? "ENFORCEMENT" : next),
   );
   const [result, setResult] = useState<LegalDebtResult | "">("");
   const [date, setDate] = useState(record ? (record.date ?? "") : todayString());
-  const [fileNo, setFileNo] = useState(record?.fileNo ?? "");
+  const lastFileNo = debt.steps.filter((step) => step.stage === "ENFORCEMENT").at(-1)?.fileNo ?? "";
+  const [fileNo, setFileNo] = useState(record ? (record.fileNo ?? "") : stage === "TRANSFERRED" ? lastFileNo : "");
   const [note, setNote] = useState(record?.note ?? "");
+  const [court, setCourt] = useState("");
+  const [caseType, setCaseType] = useState<LegalCaseType>("ENFORCEMENT");
+  /** Aynı dosya Hukuki Dosyalar'da var; onay verilirse veriler ona eklenir */
+  const [existing, setExisting] = useState(false);
+  const transferring = !record && stage === "TRANSFERRED";
   const closing = !record && stage === "CLOSED";
 
   function submit() {
@@ -72,6 +85,21 @@ function StepForm({ debt, record, onClose, onSaved }: FormProps<LegalDebtStep>) 
     const input = { date, fileNo: nullable(fileNo), note: nullable(note) };
     void save.run(async () => {
       if (record) onSaved(await updateLegalDebtStep(record.id, input), "Aşama güncellendi.");
+      else if (transferring) {
+        try {
+          const saved = await transferLegalDebt(debt.id, {
+            ...input,
+            court: nullable(court),
+            type: caseType,
+            useExisting: existing,
+          });
+          onSaved(saved, "Hukuki Dosyalar'a aktarıldı.");
+        } catch (error) {
+          // Pencere açık kalır: uyarı görünür, düğme "Var olan dosyaya ekle" olur
+          if (error instanceof ApiError && error.code === "LEGAL_CASE_EXISTS") setExisting(true);
+          throw error;
+        }
+      }
       else {
         const saved = await moveLegalDebt(debt.id, { ...input, stage, result: closing ? result || null : null });
         onSaved(saved, closing ? "Dosya kapatıldı." : `${DEBT_STAGE_LABELS[stage]} listesine geçti.`);
@@ -84,7 +112,9 @@ function StepForm({ debt, record, onClose, onSaved }: FormProps<LegalDebtStep>) 
       title={record ? `${DEBT_STAGE_LABELS[record.stage]} aşamasını düzenle` : "Aşama değiştir"}
       subtitle={record ? undefined : `Şu an: ${DEBT_STAGE_LABELS[debt.stage]}. Önceki aşamalar geçmişte kalır.`}
       editing={record !== null}
-      submitLabel={record ? "Kaydet" : closing ? "Dosyayı kapat" : "Geçir"}
+      submitLabel={
+        record ? "Kaydet" : closing ? "Dosyayı kapat" : existing ? "Var olan dosyaya ekle" : transferring ? "Aktar" : "Geçir"
+      }
       save={save}
       onClose={onClose}
       onSubmit={submit}
@@ -95,11 +125,17 @@ function StepForm({ debt, record, onClose, onSaved }: FormProps<LegalDebtStep>) 
             className={inputClass}
             value={stage}
             disabled={save.busy}
-            onChange={(e) => setStage(e.target.value as LegalDebtStage)}
+            onChange={(e) => {
+              const value = e.target.value as LegalDebtStage;
+              setStage(value);
+              // Hukuki dosyaya icranın dosya numarasıyla geçer
+              if (value === "TRANSFERRED" && !fileNo) setFileNo(lastFileNo);
+              setExisting(false);
+            }}
           >
-            {DEBT_STAGES.filter((value) => value !== debt.stage).map((value) => (
+            {stages.map((value) => (
               <option key={value} value={value}>
-                {DEBT_STAGE_LABELS[value]}
+                {value === "TRANSFERRED" ? "Hukuki dosyaya aktar" : DEBT_STAGE_LABELS[value]}
               </option>
             ))}
           </select>
@@ -121,14 +157,48 @@ function StepForm({ debt, record, onClose, onSaved }: FormProps<LegalDebtStep>) 
           </select>
         </Field>
       )}
-      {(stage === "MEDIATION" || stage === "ENFORCEMENT") && (
+      {transferring && (
+        <>
+          <p className="text-sm text-muted-foreground sm:col-span-2">
+            Notlar, belgeler, ödemeler, tutarlar, tebliğ tarihi, iletişim ve aşama geçmişi hukuki dosyaya gelir. Alacak
+            burada da &quot;Hukuki dosyaya aktarıldı&quot; olarak kalır.
+          </p>
+          <Field label="Dosya türü" required>
+            <select
+              className={inputClass}
+              value={caseType}
+              disabled={save.busy}
+              onChange={(e) => setCaseType(e.target.value as LegalCaseType)}
+            >
+              <LabelOptions labels={CASE_TYPE_LABELS} />
+            </select>
+          </Field>
+          <Field label="Birim (mahkeme / icra dairesi)" error={save.fieldErrors.court}>
+            <input
+              className={inputClass}
+              value={court}
+              maxLength={200}
+              disabled={save.busy}
+              placeholder="Örn. İstanbul 14. İcra Dairesi"
+              onChange={(e) => {
+                setCourt(e.target.value);
+                setExisting(false);
+              }}
+            />
+          </Field>
+        </>
+      )}
+      {(stage === "MEDIATION" || stage === "ENFORCEMENT" || stage === "TRANSFERRED") && (
         <Field label="Dosya no" className="sm:col-span-2" error={save.fieldErrors.fileNo}>
           <input
             className={inputClass}
             value={fileNo}
             maxLength={100}
             disabled={save.busy}
-            onChange={(e) => setFileNo(e.target.value)}
+            onChange={(e) => {
+              setFileNo(e.target.value);
+              setExisting(false);
+            }}
           />
         </Field>
       )}

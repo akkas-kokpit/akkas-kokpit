@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { unlink } from "node:fs/promises";
+import { copyFile, unlink } from "node:fs/promises";
 import path from "node:path";
 
 /**
@@ -41,6 +41,13 @@ export function newLegalStoredName(originalName: string): string {
 export function legalFilePath(storedName: string): string {
     // basename: adın içinde klasör geçişi ("../") olsa bile klasör dışına çıkılmaz.
     return path.join(LEGAL_FILE_DIR, path.basename(storedName));
+}
+
+/** Alacak dosyasındaki belge hukuki dosyaya kopyalanır: biri kaldırılınca öbürü etkilenmez */
+export async function copyLegalFile(storedName: string): Promise<string> {
+    const copy = newLegalStoredName(storedName);
+    await copyFile(legalFilePath(storedName), legalFilePath(copy));
+    return copy;
 }
 
 export async function removeLegalFile(storedName: string): Promise<void> {
