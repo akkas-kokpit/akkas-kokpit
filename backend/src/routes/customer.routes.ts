@@ -47,6 +47,8 @@ type FirmPerson = {
   role: string | null;
   phone: string | null;
   email: string | null;
+  /** DİA cari kartından aktarılan kişi (birden çok numara / e-posta olabilir) */
+  fromCari?: boolean;
 };
 
 /* =================================================================
@@ -367,7 +369,8 @@ async function registryContact(customerId: number) {
       city: true,
       contacts: {
         orderBy: { lastSeenAt: "desc" },
-        take: 10,
+        // DİA cari kartından gelen kişiler de var (yetkili, muhtelif cep/telefon/e-posta)
+        take: 20,
         select: {
           fullName: true,
           role: true,
@@ -428,11 +431,17 @@ async function registryContact(customerId: number) {
         role: person.role,
         phone: person.phone,
         email: person.email,
+        fromCari: person.sourceType === "CARI",
       }),
     ),
     personsFrom: newest
       ? {
-          source: newest.sourceType === "CHECKUP" ? ("checkup" as const) : ("visit" as const),
+          source:
+            newest.sourceType === "CHECKUP"
+              ? ("checkup" as const)
+              : newest.sourceType === "CARI"
+                ? ("cari" as const)
+                : ("visit" as const),
           date: newest.lastSeenAt,
         }
       : null,

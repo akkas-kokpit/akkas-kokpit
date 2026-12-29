@@ -39,7 +39,7 @@ import type { CollectionMode, Prisma, ReminderKind, ReplyAction } from "../gener
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 import type { Db } from "./customer-registry.js";
-import { isFirmRef } from "../utils/cari-code.js";
+import { codeKeyOf, isFirmRef, unitKeyOf } from "../utils/cari-code.js";
 
 export const MEDIA_TYPES = ["image", "document", "audio", "video", "sticker"] as const;
 export type MediaType = (typeof MEDIA_TYPES)[number];
@@ -1291,6 +1291,45 @@ async function currentFirmBalance(db: Db, firmRef: string) {
 const userName = (u: { firstName: string; lastName: string } | null) =>
   u ? `${u.firstName} ${u.lastName}`.trim() : null;
 
+/**
+ * Firma kaydındaki (Kişiler) görüşülen kişiler: müşteri ziyareti, Check-Up ve DİA cari kartından
+ * aktarılanlar. Firma, son yüklemelerdeki eşleşmeden (cari kodu → Kokpit firması) bulunur.
+ */
+async function registryContactsOf(db: Db, firmRef: string) {
+  const balance = await db.receivableBalance.findFirst({
+    where: { firmKey: { startsWith: `${firmRef}|` }, customerId: { not: null } },
+    orderBy: { id: "desc" },
+    select: { customer: { select: { id: true, mergedIntoId: true } } },
+  });
+  let customerId = balance?.customer?.mergedIntoId ?? balance?.customer?.id;
+  // Bakiye satırı firmaya bağlı değilse cari kodundan (k:<grup şirketi>:<kod>; iletişim aktarımında açılan firmalar)
+  const ref = /^k:([^:]*):(.+)$/.exec(firmRef);
+  if (!customerId && ref) {
+    const code = await db.customerCode.findUnique({
+      where: { unitKey_code: { unitKey: unitKeyOf(ref[1]), code: codeKeyOf(ref[2]) } },
+      select: { customer: { select: { id: true, mergedIntoId: true } } },
+    });
+    customerId = code?.customer.mergedIntoId ?? code?.customer.id;
+  }
+  if (!customerId) return [];
+  const rows = await db.customerContact.findMany({
+    where: { customerId },
+    orderBy: { lastSeenAt: "desc" },
+    take: 40,
+    select: { id: true, fullName: true, role: true, phone: true, email: true, sourceType: true, lastSeenAt: true },
+  });
+  return rows.map((c) => ({
+    id: c.id,
+    name: c.fullName,
+    role: c.role,
+    phone: c.phone,
+    email: c.email,
+    source: c.sourceType,
+    /** DİA kişilerinin tarihi anlamlı değil (2000) */
+    seenAt: c.sourceType === "CARI" ? null : c.lastSeenAt.toISOString(),
+  }));
+}
+
 export async function getFirmDetail(db: Db, firmRef: string) {
   const [firm, current, settings] = await Promise.all([
     db.receivableFirm.findUnique({
@@ -1352,6 +1391,7 @@ export async function getFirmDetail(db: Db, firmRef: string) {
   const state: FirmState & { sharedWith?: string[] } =
     (await loadFirmStates(db, [firmRef])).get(firmRef) ?? DEFAULT_FIRM_STATE;
   const phones = await phonesOfFirm(db, firmRef, firm?.id ?? null);
+  const registryContacts = await registryContactsOf(db, firmRef);
   const [messages, replies] = await Promise.all([
     firm
       ? db.receivableMessage.findMany({
@@ -1449,6 +1489,8 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       note: c.note,
       updatedAt: c.updatedAt.toISOString(),
     })),
+    /** Kişiler firma kaydında (ziyaret, Check-Up, DİA cari kartı): yalnız gösterilir */
+    registryContacts,
     /** Firmaya yazılan notlar, en yeni önce */
     notes: (firm?.notes ?? []).map((n) => ({
       id: n.id,
