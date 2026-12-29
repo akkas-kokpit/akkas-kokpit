@@ -2,15 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Briefcase,
   CalendarClock,
   CircleAlert,
   FileSpreadsheet,
   HandCoins,
   Loader2,
+  Lock,
   Plus,
   Scale,
   Search,
+  Upload,
   UsersRound,
   Wallet,
 } from "lucide-react";
@@ -24,13 +25,16 @@ import {
   CASE_STATUS_LABELS,
   CASE_TYPE_LABELS,
   LEGAL_WARNING_DAYS,
+  clientNames,
   downloadLegalExcel,
   fetchLegalCases,
   fetchLegalCompanies,
   fetchLegalLawyers,
-  isOpenCase,
+  isActiveCase,
   lawyerCovers,
   legalDueStatus,
+  ownerKey,
+  ownerName,
   moneyLabel,
   type LegalCase,
   type LegalCaseStatus,
@@ -44,21 +48,24 @@ import { buttonClass, inputClass, primaryButtonClass } from "@/app/(dashboard)/_
 import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
 
 import { LegalCaseDialog } from "./legal-case-dialog";
+import { LegalCaseImport } from "./legal-case-import";
 import { LegalCasesTable } from "./legal-cases-table";
 import { LegalDebtsTab } from "./legal-debts-tab";
 import { LegalLawyersTab } from "./legal-lawyers-tab";
-import { Field, LabelOptions, NoticeBar, readableError, useNotice } from "./legal-ui";
+import { LegalPrivateTab } from "./legal-private-tab";
+import { Field, LabelOptions, NoticeBar, OwnerOptions, readableError, useNotice } from "./legal-ui";
 
-type Tab = "cases" | "debts" | "lawyers";
+type Tab = "cases" | "debts" | "private" | "lawyers";
 
 /** slug: adresteki ?sekme= değeri; ayrıntıdan geri dönünce aynı sekme açılır */
 const TABS: { value: Tab; slug: string; label: string; icon: typeof Scale }[] = [
-  { value: "cases", slug: "dosyalar", label: "Dosyalar", icon: Scale },
   { value: "debts", slug: "alacak", label: "Alacak Takibi", icon: HandCoins },
+  { value: "cases", slug: "dosyalar", label: "Hukuki Dosyalar", icon: Scale },
+  { value: "private", slug: "ozel", label: "Özel Dosyalar", icon: Lock },
   { value: "lawyers", slug: "avukatlar", label: "Avukatlar", icon: UsersRound },
 ];
 
-type StatusFilter = "OPEN" | "ALL" | LegalCaseStatus;
+type StatusFilter = "ALL" | "ACTIVE" | "PASSIVE" | LegalCaseStatus;
 /** Kartlardan gelen süzgeç */
 type AlertFilter = "HEARING" | "DEADLINE" | null;
 
@@ -67,36 +74,44 @@ type Data = { cases: LegalCase[]; lawyers: LegalLawyer[]; companies: LegalCompan
 const NO_LAWYER = "none";
 
 /**
- * Hukuk Takip: firma ve avukat seçilir, altında dosyalar listelenir.
- * Kartlar seçili firma ve avukata göre sayılır. "Tüm davalar" izni olmayan kişiye
- * backend yalnızca kendi dosyalarını gönderir; ona Avukatlar sekmesi gösterilmez.
- * Yalnızca Alacak Takibi izni olan kişi (tahsilat ekibi) Dosyalar sekmesini de görmez.
+ * Hukuk Takip: Alacak Takibi, Hukuki Dosyalar, Özel Dosyalar ve Avukatlar sekmeleri.
+ * Hukuki Dosyalar'da firma (ya da müşteri) ve avukat seçilir, altında dosyalar listelenir;
+ * pasife düşen dosyalar gri ve en alttadır.
+ * Kartlar seçili firma ve avukata göre sayılır. Her sekme kendi izniyle açılır;
+ * "herkesinki" izni olmayan kişiye backend yalnızca kendi dosyalarını gönderir.
  */
 export function LegalScreen() {
   const user = useSessionUser();
   const router = useRouter();
-  const canManage = hasPermission(user, "legal:manage");
-  const canViewAll = hasPermission(user, "legal:view-all");
+  const canViewCases = hasPermission(user, "legal-cases:view");
+  const canManage = hasPermission(user, "legal-cases:manage");
+  const canManageAll = hasPermission(user, "legal-cases:manage-all");
+  const canViewLawyers = hasPermission(user, "legal-lawyers:view");
   const canViewDebts = hasPermission(user, "legal-debts:view");
   const canManageDebts = hasPermission(user, "legal-debts:manage");
+  const canViewPrivate = hasPermission(user, "legal-private:view");
 
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [companyId, setCompanyId] = useState("");
+  /** Firma "3" ya da müşteri "m:Kurukahveci" (ownerKey) */
+  const [owner, setOwner] = useState("");
   const [lawyerId, setLawyerId] = useState("");
-  const [status, setStatus] = useState<StatusFilter>("OPEN");
+  const [status, setStatus] = useState<StatusFilter>("ALL");
   const [type, setType] = useState<LegalCaseType | "">("");
   const [alert, setAlert] = useState<AlertFilter>(null);
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const { notice, notify, clear } = useNotice();
 
   const load = useCallback(async () => {
+    // Alacak Takibi ve Özel Dosyalar kendi verisini yükler
+    if (!canViewCases && !canViewLawyers) return;
     try {
       // Avukat listesi istenince unvanı "Avukat" olan yeni kişiler de eklenir
       const [cases, lawyers, companies] = await Promise.all([
-        fetchLegalCases(),
+        canViewCases ? fetchLegalCases() : [],
         fetchLegalLawyers(),
         fetchLegalCompanies(),
       ]);
@@ -105,7 +120,7 @@ export function LegalScreen() {
     } catch (error) {
       setLoadError(readableError(error));
     }
-  }, []);
+  }, [canViewCases, canViewLawyers]);
 
   useEffect(() => {
     // Sayfa açılınca veriler bir kez yüklenir; sonra her kayıttan sonra yenilenir
@@ -113,22 +128,28 @@ export function LegalScreen() {
     void load();
   }, [load]);
 
-  // Tahsilat çalışanı ayrıca bir davanın avukatıysa Dosyalar da görünür
-  const showCases = canViewAll || !canViewDebts || (data?.cases.length ?? 0) > 0;
-  const tabs = TABS.filter(({ value }) => (value === "cases" ? showCases : value === "debts" || canViewAll));
+  const visible: Record<Tab, boolean> = {
+    debts: canViewDebts,
+    cases: canViewCases,
+    private: canViewPrivate,
+    lawyers: canViewLawyers,
+  };
+  /** Kendi dosyasını yönetenin avukat kaydı: eklediği dosyanın avukatı kendisidir */
+  const ownLawyerId = data?.lawyers.find((l) => l.userId === user.id && l.selectable)?.id ?? null;
+  const tabs = TABS.filter(({ value }) => visible[value]);
   const slug = useSearchParams().get("sekme");
-  const tab = (tabs.find((item) => item.slug === slug) ?? tabs[0]!).value;
+  const tab = (tabs.find((item) => item.slug === slug) ?? tabs[0])?.value;
 
   /** Seçili firmaya bakan ya da orada dosyası olan avukatlar */
   const lawyerOptions = useMemo(() => {
     if (!data) return [];
     const withCase = new Set(
-      data.cases.filter((c) => !companyId || String(c.company.id) === companyId).map((c) => c.lawyer?.id),
+      data.cases.filter((c) => !owner || ownerKey(c) === owner).map((c) => c.lawyer?.id),
     );
     return data.lawyers.filter(
-      (l) => withCase.has(l.id) || (l.selectable && (!companyId || lawyerCovers(l, Number(companyId)))),
+      (l) => withCase.has(l.id) || (l.selectable && (!owner || lawyerCovers(l, owner))),
     );
-  }, [data, companyId]);
+  }, [data, owner]);
 
   const lawyerValue =
     lawyerId === NO_LAWYER || lawyerOptions.some((l) => String(l.id) === lawyerId) ? lawyerId : "";
@@ -138,42 +159,44 @@ export function LegalScreen() {
     () =>
       (data?.cases ?? []).filter(
         (item) =>
-          (!companyId || String(item.company.id) === companyId) &&
+          (!owner || ownerKey(item) === owner) &&
           (!lawyerValue || (lawyerValue === NO_LAWYER ? !item.lawyer : String(item.lawyer?.id) === lawyerValue)),
       ),
-    [data, companyId, lawyerValue],
+    [data, owner, lawyerValue],
   );
 
   const today = todayString();
   const hearingSoon = (item: LegalCase) =>
-    isOpenCase(item) && legalDueStatus(item.nextHearing?.date ?? null, today) === "SOON";
+    isActiveCase(item) && legalDueStatus(item.nextHearing?.date ?? null, today) === "SOON";
   const deadlineDue = (item: LegalCase) =>
-    isOpenCase(item) && ["SOON", "OVERDUE"].includes(legalDueStatus(item.nextDeadline?.dueDate ?? null, today));
+    isActiveCase(item) && ["SOON", "OVERDUE"].includes(legalDueStatus(item.nextDeadline?.dueDate ?? null, today));
 
-  const open = scoped.filter(isOpenCase);
+  const active = scoped.filter(isActiveCase);
+  const clients = useMemo(() => clientNames(data?.cases ?? []), [data]);
   const query = search.trim().toLocaleLowerCase("tr");
-  /** Durum dışındaki süzgeçlere (tür, arama) uyan dosyalar */
   const matching = scoped.filter((item) => {
     if (type && item.type !== type) return false;
+    if (alert === "HEARING" && !hearingSoon(item)) return false;
+    if (alert === "DEADLINE" && !deadlineDue(item)) return false;
+    if (status === "ACTIVE" && !isActiveCase(item)) return false;
+    if (status === "PASSIVE" && !item.isPassive) return false;
+    if (status !== "ALL" && status !== "ACTIVE" && status !== "PASSIVE" && item.status !== status) return false;
     if (!query) return true;
-    return [item.subject, item.fileNo, item.decisionNo, item.court, item.counterparty, item.company.name, item.lawyer?.name]
+    return [item.subject, item.fileNo, item.decisionNo, item.court, item.counterparty, ownerName(item), item.lawyer?.name]
       .filter(Boolean)
       .join(" ")
       .toLocaleLowerCase("tr")
       .includes(query);
   });
-  const rows = matching.filter((item) => {
-    if (alert === "HEARING" && !hearingSoon(item)) return false;
-    if (alert === "DEADLINE" && !deadlineDue(item)) return false;
-    return status === "OPEN" ? isOpenCase(item) : status === "ALL" || item.status === status;
-  });
-  /** "Açık dosyalar" seçiliyken görünmeyenler: yeni eklenen kapanmış dosya kaybolmuş sanılmasın */
-  const hiddenClosed = status === "OPEN" && !alert ? matching.length - rows.length : 0;
+  /** Pasife düşenler en altta */
+  const rows = [...matching.filter((item) => !item.isPassive), ...matching.filter((item) => item.isPassive)];
+  const passiveCount = rows.filter((item) => item.isPassive).length;
 
-  /** Kart: açık dosyalara döner ve süzgeci açar, ikinci tıklamada kapatır */
-  function pickAlert(next: AlertFilter) {
-    setAlert(alert === next ? null : next);
-    setStatus("OPEN");
+  /** Kart süzgeci açar, ikinci tıklamada bütün dosyalara döner */
+  function pickCard(nextStatus: StatusFilter, nextAlert: AlertFilter) {
+    const isOn = status === nextStatus && alert === nextAlert;
+    setStatus(isOn ? "ALL" : nextStatus);
+    setAlert(isOn ? null : nextAlert);
     setType("");
   }
 
@@ -192,15 +215,10 @@ export function LegalScreen() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Hukuk Takip"
-        description={
-          canViewAll
-            ? "Firmaların davaları ve ödenmeyen alacakları"
-            : canViewDebts
-              ? "Borcunu ödemeyen müşteriler: ihtar, arabuluculuk, icra"
-              : "Avukatı olduğunuz davalar ve alacak dosyaları"
-        }
+        description="Alacaklar, hukuki dosyalar ve özel dosyalar"
         actions={
-          tab === "cases" && (
+          tab === "cases" &&
+          !importing && (
             <>
               <button
                 type="button"
@@ -216,6 +234,12 @@ export function LegalScreen() {
                 )}
                 <span className="hidden sm:inline">Excel&apos;e aktar</span>
               </button>
+              {canManageAll && (
+                <button type="button" className={buttonClass} disabled={!data} onClick={() => setImporting(true)}>
+                  <Upload className="size-4" aria-hidden />
+                  <span className="hidden sm:inline">Excel&apos;den yükle</span>
+                </button>
+              )}
               {canManage && (
                 <button type="button" className={primaryButtonClass} disabled={!data} onClick={() => setAdding(true)}>
                   <Plus className="size-4" aria-hidden />
@@ -254,6 +278,12 @@ export function LegalScreen() {
 
       {tab === "debts" ? (
         <LegalDebtsTab canManage={canManageDebts} notify={notify} />
+      ) : tab === "private" ? (
+        <LegalPrivateTab
+          canManage={hasPermission(user, "legal-private:manage")}
+          canSeeAll={hasPermission(user, "legal-private:manage-all")}
+          notify={notify}
+        />
       ) : loadError && !data ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-card px-4 py-10 text-center">
           <p className="text-sm text-destructive">{loadError}</p>
@@ -269,25 +299,28 @@ export function LegalScreen() {
         <LegalLawyersTab
           lawyers={data.lawyers}
           companies={data.companies}
-          canManage={canManage}
+          canManage={hasPermission(user, "legal-lawyers:manage")}
           notify={notify}
           reload={load}
+        />
+      ) : importing ? (
+        <LegalCaseImport
+          companies={data.companies}
+          lawyers={data.lawyers}
+          onClose={() => setImporting(false)}
+          onImported={({ count, skipped }) => {
+            setImporting(false);
+            notify("success", `${count} dosya yüklendi.${skipped ? ` ${skipped} dosya zaten kayıtlıydı, atlandı.` : ""}`);
+            void load();
+          }}
         />
       ) : (
         <>
           <div className="grid gap-x-10 gap-y-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 sm:p-5">
-            <Field label="Firma">
-              <select
-                className={inputClass}
-                value={companyId}
-                onChange={(e) => setCompanyId(e.target.value)}
-              >
+            <Field label="Firma / müşteri">
+              <select className={inputClass} value={owner} onChange={(e) => setOwner(e.target.value)}>
                 <option value="">Tümü</option>
-                {data.companies.map((company) => (
-                  <option key={company.id} value={company.id}>
-                    {company.name}
-                  </option>
-                ))}
+                <OwnerOptions companies={data.companies} clients={clients} />
               </select>
             </Field>
             <Field label="Avukat / hukuk bürosu">
@@ -298,45 +331,36 @@ export function LegalScreen() {
                     {lawyer.name}
                   </option>
                 ))}
-                {canViewAll && <option value={NO_LAWYER}>Avukatı belirlenmemiş</option>}
+                {canManageAll && <option value={NO_LAWYER}>Avukatı belirlenmemiş</option>}
               </select>
             </Field>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
-            <StatCard
-              icon={Briefcase}
-              tone="sky"
-              label="Açık dosya"
-              value={open.length}
-              hint={`Toplam ${scoped.length} dosya`}
-              active={status === "OPEN" && !alert}
-              onClick={() => pickAlert(null)}
-            />
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
             <StatCard
               icon={CalendarClock}
               tone="amber"
               label={`${LEGAL_WARNING_DAYS} gün içinde duruşma`}
-              value={open.filter(hearingSoon).length}
-              hint="Açık dosyalar"
+              value={active.filter(hearingSoon).length}
+              hint="Aktif dosyalar"
               active={alert === "HEARING"}
-              onClick={() => pickAlert("HEARING")}
+              onClick={() => pickCard("ACTIVE", "HEARING")}
             />
             <StatCard
               icon={CircleAlert}
               tone="rose"
               label="Yaklaşan / geçen son tarih"
-              value={open.filter(deadlineDue).length}
+              value={active.filter(deadlineDue).length}
               hint={`${LEGAL_WARNING_DAYS} gün içinde ya da gecikmiş`}
               active={alert === "DEADLINE"}
-              onClick={() => pickAlert("DEADLINE")}
+              onClick={() => pickCard("ACTIVE", "DEADLINE")}
             />
             <StatCard
               icon={Wallet}
               tone="violet"
-              label="Açık dosyaların değeri"
-              value={moneyLabel(open.reduce((sum, item) => sum + (item.amount ?? 0), 0))}
-              hint="Değeri girilmiş dosyalar"
+              label="Aktif dosyaların tutarı"
+              value={moneyLabel(active.reduce((sum, item) => sum + (item.amount ?? 0), 0))}
+              hint="Dosya borcu ve dava değeri"
             />
           </div>
 
@@ -350,8 +374,9 @@ export function LegalScreen() {
                 setAlert(null);
               }}
             >
-              <option value="OPEN">Açık dosyalar</option>
-              <option value="ALL">Bütün durumlar</option>
+              <option value="ALL">Bütün dosyalar</option>
+              <option value="ACTIVE">Aktif dosyalar</option>
+              <option value="PASSIVE">Pasif dosyalar</option>
               <LabelOptions labels={CASE_STATUS_LABELS} />
             </select>
             <select
@@ -368,21 +393,14 @@ export function LegalScreen() {
               <input
                 type="search"
                 className={cn(inputClass, "pl-8")}
-                placeholder="Konu, dosya no, mahkeme, karşı taraf ara"
+                placeholder="Karşı taraf, dosya no, birim, konu ara"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <span className="text-sm text-muted-foreground">{rows.length} dosya</span>
-            {hiddenClosed > 0 && (
-              <button
-                type="button"
-                className="text-sm font-medium text-primary underline-offset-2 hover:underline"
-                onClick={() => setStatus("ALL")}
-              >
-                {hiddenClosed} kesinleşmiş / kapanmış dosya gizli, göster
-              </button>
-            )}
+            <span className="text-sm text-muted-foreground">
+              {rows.length} dosya{passiveCount > 0 && ` · ${passiveCount} pasif (gri, en altta)`}
+            </span>
           </div>
 
           <LegalCasesTable
@@ -392,9 +410,7 @@ export function LegalScreen() {
                 ? "Bu seçime uyan dosya yok."
                 : canManage
                   ? 'Henüz dosya yok. "Dosya ekle" ile başlayın.'
-                  : canViewAll
-                    ? "Henüz dosya yok."
-                    : "Avukatı olduğunuz dosya yok."
+                  : "Avukatı olduğunuz dosya yok."
             }
           />
         </>
@@ -404,9 +420,11 @@ export function LegalScreen() {
         <LegalCaseDialog
           item={null}
           companies={data.companies}
+          clients={clients}
           lawyers={data.lawyers}
+          lockedLawyerId={canManageAll ? undefined : ownLawyerId}
           defaults={{
-            companyId: companyId ? Number(companyId) : null,
+            owner,
             lawyerId: lawyerValue && lawyerValue !== NO_LAWYER ? Number(lawyerValue) : null,
           }}
           onClose={() => setAdding(false)}

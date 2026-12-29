@@ -4,6 +4,7 @@ import {
   fetchLegalBlob,
   parseMoney,
   saveBlob,
+  type LegalCaseType,
   type LegalDocument,
   type LegalDocumentType,
 } from "@/lib/legal";
@@ -20,6 +21,7 @@ export const DEBT_STAGE_LABELS = {
   NOTICE: "İhtar",
   MEDIATION: "Arabuluculuk",
   ENFORCEMENT: "İcra",
+  TRANSFERRED: "Hukuki dosyaya aktarıldı",
   CLOSED: "Kapandı",
 } as const;
 export type LegalDebtStage = keyof typeof DEBT_STAGE_LABELS;
@@ -68,13 +70,21 @@ export type LegalDebt = {
   result: LegalDebtResult | null;
   customerStatus: LegalCustomerStatus | null;
   noticeDelivery: LegalNoticeDelivery | null;
+  /** İhtarın gönderildiği tarih */
+  noticeSentAt: string | null;
+  /** Tebliğ edildiği tarih */
+  noticeDeliveredAt: string | null;
   noticeAmount: number | null;
   accelerationAmount: number | null;
   balance: number | null;
   balanceDate: string | null;
   contact: string | null;
   collected: number;
+  /** Tarihi bu ay olan ödemeler */
+  collectedThisMonth: number;
   lastNote: { date: string; text: string } | null;
+  /** Aktarıldığı hukuki dosya */
+  caseId: number | null;
 };
 
 export type LegalDebtStep = {
@@ -119,6 +129,10 @@ export type LegalDebtInput = {
   collectorId: number | null;
   customerStatus: LegalCustomerStatus | null;
   noticeDelivery: LegalNoticeDelivery | null;
+  /** İhtarın gönderildiği tarih */
+  noticeSentAt: string | null;
+  /** Tebliğ edildiği tarih */
+  noticeDeliveredAt: string | null;
   noticeAmount: number | null;
   accelerationAmount: number | null;
   balance: number | null;
@@ -210,6 +224,14 @@ export function moveLegalDebt(
   input: StepInput & { stage: LegalDebtStage; result: LegalDebtResult | null },
 ): Promise<LegalDebtDetail> {
   return send(`/${id}/steps`, "POST", input);
+}
+
+/** İcradaki alacağı Hukuki Dosyalar'a aktarır; notlar, belgeler ve ödemeler birlikte gelir */
+export function transferLegalDebt(
+  id: number,
+  input: StepInput & { court: string | null; type: LegalCaseType; useExisting: boolean },
+): Promise<LegalDebtDetail> {
+  return send(`/${id}/transfer`, "POST", input);
 }
 
 export function updateLegalDebtStep(id: number, input: StepInput): Promise<LegalDebtDetail> {

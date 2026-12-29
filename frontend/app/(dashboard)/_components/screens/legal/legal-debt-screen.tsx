@@ -29,7 +29,7 @@ import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
 
 import { LegalDebtDialog } from "./legal-debt-dialog";
 import { LegalDebtRecordDialog, type DebtRecordTarget } from "./legal-debt-record-dialog";
-import { DebtStageBadge } from "./legal-debt-ui";
+import { DebtStageBadge, deliveryLabel } from "./legal-debt-ui";
 import {
   DocumentUpload,
   Info,
@@ -58,6 +58,8 @@ function DebtDetail({ id }: { id: number }) {
   const user = useSessionUser();
   const router = useRouter();
   const canManage = hasPermission(user, "legal-debts:manage");
+  // Tahsilat ekibi mahkeme dosyalarını göremez
+  const canOpenCase = hasPermission(user, "legal-cases:manage-all");
 
   const [debt, setDebt] = useState<LegalDebtDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -185,6 +187,17 @@ function DebtDetail({ id }: { id: number }) {
 
       <NoticeBar key={notice?.id} notice={notice} onClose={clear} />
 
+      {debt.caseId !== null && (
+        <p className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900 dark:border-violet-900 dark:bg-violet-950 dark:text-violet-200">
+          Bu alacak Hukuki Dosyalar&apos;a aktarıldı. Yeni ödemeyi buraya girin, hukuki dosyada da görünür.{" "}
+          {canOpenCase && (
+            <Link href={`/hukuk/${debt.caseId}`} className="font-medium underline underline-offset-2">
+              Hukuki dosyayı aç
+            </Link>
+          )}
+        </p>
+      )}
+
       <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <DebtStageBadge stage={debt.stage} />
@@ -213,6 +226,8 @@ function DebtDetail({ id }: { id: number }) {
             value={moneyLabel(debt.noticeAmount)}
             sub={debt.accelerationAmount !== null ? `Muacceliyet: ${moneyLabel(debt.accelerationAmount)}` : null}
           />
+          <Info label="İhtarın gönderildiği tarih" value={dateLabel(debt.noticeSentAt)} />
+          <Info label="Tebliğ tarihi" value={deliveryLabel(debt)} />
           <Info label="Tahsil edilen" value={moneyLabel(debt.collected)} />
           <Info label="Alacaklı firma" value={debt.company.name} />
           <Info label="Avukat" value={debt.lawyer?.name ?? "Belirlenmedi"} />
@@ -268,7 +283,11 @@ function DebtDetail({ id }: { id: number }) {
                           setRemoval({
                             kind: "steps",
                             id: step.id,
-                            text: `Dosya "${DEBT_STAGE_LABELS[debt.steps.at(-2)!.stage]}" aşamasına döner.`,
+                            text: `Dosya "${DEBT_STAGE_LABELS[debt.steps.at(-2)!.stage]}" aşamasına döner.${
+                              step.stage === "TRANSFERRED"
+                                ? " Hukuki Dosyalar'daki dosya silinmez, yalnızca bağlantısı kopar; gerekmiyorsa oradan ayrıca kaldırın."
+                                : ""
+                            }`,
                           }),
                         )}
                     </span>

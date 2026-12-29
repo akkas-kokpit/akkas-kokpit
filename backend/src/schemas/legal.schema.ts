@@ -5,7 +5,8 @@ import { z } from "zod";
  * Metinler serviste ayrıca kırpılır; burada sadece biçim ve uzunluk kontrolü var.
  */
 
-export const LEGAL_CASE_TYPES = ["LAWSUIT", "ENFORCEMENT", "MEDIATION", "NOTICE"] as const;
+export const LEGAL_CASE_TYPES = ["LAWSUIT", "ENFORCEMENT", "INSTRUCTION", "MISC", "MEDIATION", "NOTICE"] as const;
+export const LEGAL_FOLLOW_STATES = ["OBJECTED", "STOPPED", "LAPSED"] as const;
 export const LEGAL_CASE_STATUSES = [
     "PREPARATION",
     "PENDING",
@@ -90,15 +91,12 @@ const lawyerFields = {
 export const createLegalLawyerSchema = z.object({
     body: z
         .object({
-            userId: id.optional(),
-            name: z.string().trim().min(1, "Avukat ya da büro adı zorunludur.").max(200).optional(),
-            ...lawyerFields,
+            userId: id,
+            companyIds: lawyerFields.companyIds,
+            barNo: lawyerFields.barNo,
+            powerOfAttorneyEnd: lawyerFields.powerOfAttorneyEnd,
         })
-        .strict()
-        .refine((body) => (body.userId === undefined) !== (body.name === undefined), {
-            message: "Kokpit'ten bir kişi seçin ya da avukat / büro adı yazın.",
-            path: ["name"],
-        }),
+        .strict(),
 });
 
 export const updateLegalLawyerSchema = z.object({
@@ -115,6 +113,16 @@ export const updateLegalLawyerSchema = z.object({
 /* ---------------------------------- Davalar -------------------------------- */
 
 const caseFields = {
+    /** Dosya ya grup firmasının (companyId) ya da müşterinindir (clientName) */
+    companyId: id.nullable().optional(),
+    clientName: optionalText(200),
+    /** Yalnızca özel dosyada: dosya muhatabı */
+    personId: id.nullable().optional(),
+    subject: optionalText(300),
+    followState: z.enum(LEGAL_FOLLOW_STATES).nullable().optional(),
+    paidAmount: money.nullable().optional(),
+    paidAt: dateString.nullable().optional(),
+    isPassive: z.boolean().optional(),
     lawyerId: id.nullable().optional(),
     court: optionalText(200),
     fileNo: optionalText(100),
@@ -135,10 +143,8 @@ const caseStatus = z.enum(LEGAL_CASE_STATUSES, { message: "Durum seçiniz." });
 export const createLegalCaseSchema = z.object({
     body: z
         .object({
-            companyId: id,
             type: caseType,
             status: caseStatus,
-            subject: requiredText(300, "Konu zorunludur."),
             ...caseFields,
         })
         .strict(),
@@ -148,10 +154,8 @@ export const updateLegalCaseSchema = z.object({
     params: idParams,
     body: z
         .object({
-            companyId: id.optional(),
             type: caseType.optional(),
             status: caseStatus.optional(),
-            subject: requiredText(300, "Konu boş bırakılamaz.").optional(),
             ...caseFields,
         })
         .strict(),
@@ -209,6 +213,39 @@ export const exportLegalCasesSchema = z.object({
     body: z.object({ ids: z.array(id).max(20_000) }).strict(),
 });
 
+/** Ön izlemede onaylanan satırlar */
+const importRow = z
+    .object({
+        companyId: id.nullable(),
+        clientName: z.string().trim().min(1).max(200).nullable(),
+        lawyerId: id.nullable(),
+        type: caseType,
+        status: caseStatus,
+        court: z.string().max(200).nullable(),
+        fileNo: z.string().max(100).nullable(),
+        openedAt: dateString.nullable(),
+        counterparty: z.string().max(300).nullable(),
+        partyRole: z.enum(LEGAL_PARTY_ROLES).nullable(),
+        subject: z.string().max(300).nullable(),
+        amount: money.nullable(),
+        paidAmount: money.nullable(),
+        paidAt: dateString.nullable(),
+        followState: z.enum(LEGAL_FOLLOW_STATES).nullable(),
+        isPassive: z.boolean(),
+        description: z.string().max(5000).nullable(),
+        notes: z.array(z.string().trim().min(1).max(5000)).max(5),
+    })
+    .strict()
+    .refine((row) => (row.companyId === null) !== (row.clientName === null), {
+        message: "Dosyanın firması ya da müşterisi seçilmelidir.",
+        path: ["companyId"],
+    });
+
+export const importLegalCasesSchema = z.object({
+    body: z.object({ rows: z.array(importRow).min(1, "Yüklenecek satır seçilmedi.").max(2000) }).strict(),
+});
+
+export type LegalCaseImportRow = z.infer<typeof importRow>;
 export type LegalDocumentTypeValue = (typeof LEGAL_DOCUMENT_TYPES)[number];
 export type CreateLegalCompanyInput = z.infer<typeof createLegalCompanySchema>["body"];
 export type UpdateLegalCompanyInput = z.infer<typeof updateLegalCompanySchema>["body"];

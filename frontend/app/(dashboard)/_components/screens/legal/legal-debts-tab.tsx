@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Briefcase, FileSpreadsheet, HandCoins, Loader2, Plus, Search, Upload, Wallet } from "lucide-react";
+import { CalendarCheck, FileSpreadsheet, HandCoins, Loader2, Plus, Search, Upload, Wallet } from "lucide-react";
 
 import { StatCard } from "@/components/ui/stat-card";
 import { moneyLabel } from "@/lib/legal";
@@ -23,7 +23,7 @@ import { buttonClass, inputClass, primaryButtonClass } from "@/app/(dashboard)/_
 
 import { LegalDebtDialog } from "./legal-debt-dialog";
 import { LegalDebtImport } from "./legal-debt-import";
-import { DebtStageBadge } from "./legal-debt-ui";
+import { DebtStageBadge, deliveryLabel } from "./legal-debt-ui";
 import { EmptyRow, dateLabel, readableError, tdClass, thClass, type NotifyFn } from "./legal-ui";
 
 type StageFilter = LegalDebtStage | "ALL";
@@ -121,6 +121,7 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
   );
   const rows = stage === "ALL" ? matching : matching.filter((item) => item.stage === stage);
   const open = matching.filter((item) => item.stage !== "CLOSED");
+  const monthLabel = new Date().toLocaleDateString("tr-TR", { month: "long", year: "numeric", timeZone: "Europe/Istanbul" });
   const count = (value: StageFilter) =>
     value === "ALL" ? matching.length : matching.filter((item) => item.stage === value).length;
 
@@ -128,11 +129,11 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
     <section className="flex flex-col gap-4">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
         <StatCard
-          icon={Briefcase}
+          icon={CalendarCheck}
           tone="sky"
-          label="Açık alacak dosyası"
-          value={open.length}
-          hint={`Toplam ${matching.length} dosya`}
+          label="Bu ay tahsil edilen"
+          value={moneyLabel(matching.reduce((sum, item) => sum + item.collectedThisMonth, 0))}
+          hint={`${monthLabel} tarihli ödemeler`}
         />
         <StatCard
           icon={Wallet}
@@ -146,7 +147,7 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
           tone="emerald"
           label="Tahsil edilen"
           value={moneyLabel(matching.reduce((sum, item) => sum + item.collected, 0))}
-          hint="Dosyalara girilen ödemeler"
+          hint="Bütün zamanların toplamı"
         />
       </div>
 
@@ -227,12 +228,14 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full min-w-[1060px] text-sm">
+        <table className="w-full min-w-[1260px] text-sm">
           <thead className="border-b border-border bg-secondary/40">
             <tr>
               <th className={thClass}>Müşteri</th>
               <th className={thClass}>Aşama</th>
+              <th className={thClass}>Gönderildiği tarih</th>
               <th className={cn(thClass, "text-right")}>İhtar tutarı</th>
+              <th className={thClass}>Tebliğ tarihi</th>
               <th className={cn(thClass, "text-right")}>Tahsil edilen</th>
               <th className={cn(thClass, "text-right")}>Güncel bakiye</th>
               <th className={thClass}>İletişim</th>
@@ -242,7 +245,7 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
           </thead>
           <tbody className="divide-y divide-border">
             {rows.length === 0 ? (
-              <EmptyRow colSpan={8}>
+              <EmptyRow colSpan={10}>
                 {debts.length === 0
                   ? canManage
                     ? 'Henüz alacak dosyası yok. "Alacak ekle" ya da "Excel\'den yükle" ile başlayın.'
@@ -279,9 +282,11 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
                       <p className="text-xs">{item.result ? DEBT_RESULT_LABELS[item.result] : "Sonuç girilmedi"}</p>
                     )}
                   </td>
+                  <td className={cn(tdClass, "whitespace-nowrap tabular-nums")}>{dateLabel(item.noticeSentAt)}</td>
                   <td className={cn(tdClass, "whitespace-nowrap text-right tabular-nums")}>
                     {moneyLabel(item.noticeAmount)}
                   </td>
+                  <td className={cn(tdClass, "whitespace-nowrap tabular-nums")}>{deliveryLabel(item)}</td>
                   <td className={cn(tdClass, "whitespace-nowrap text-right tabular-nums")}>
                     {item.collected ? moneyLabel(item.collected) : "—"}
                   </td>

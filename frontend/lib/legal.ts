@@ -1,6 +1,7 @@
 import { API_URL, ApiError, apiFetch } from "@/lib/api";
 import { clearSession, getAccessToken } from "@/lib/auth-storage";
 import { daysUntil, todayString, type DueStatus } from "@/lib/isg-tracking";
+import type { LegalDebtDetail } from "@/lib/legal-debt";
 
 /*
  * Hukuk Takip: grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri.
@@ -14,8 +15,10 @@ const BASE = "/legal";
 /* --------------------------------- Türler --------------------------------- */
 
 export const CASE_TYPE_LABELS = {
-  LAWSUIT: "Dava",
-  ENFORCEMENT: "İcra takibi",
+  LAWSUIT: "Hukuk davası",
+  ENFORCEMENT: "İcra",
+  INSTRUCTION: "Talimat",
+  MISC: "Değişik iş",
   MEDIATION: "Arabuluculuk",
   NOTICE: "İhtarname",
 } as const;
@@ -23,14 +26,22 @@ export type LegalCaseType = keyof typeof CASE_TYPE_LABELS;
 
 export const CASE_STATUS_LABELS = {
   PREPARATION: "Hazırlık",
-  PENDING: "Derdest",
-  DECIDED: "Karar verildi",
+  PENDING: "Açık",
+  DECIDED: "Karara çıkmış",
   APPEAL: "İstinafta",
   CASSATION: "Temyizde",
   FINALIZED: "Kesinleşti",
   CLOSED: "Kapandı",
 } as const;
 export type LegalCaseStatus = keyof typeof CASE_STATUS_LABELS;
+
+/** İcranın gidişi; boşsa takip sürüyor */
+export const FOLLOW_STATE_LABELS = {
+  OBJECTED: "İtiraz var, durdurulmuş",
+  STOPPED: "Durdurulmuş",
+  LAPSED: "Takipsizlik, kapalı",
+} as const;
+export type LegalFollowState = keyof typeof FOLLOW_STATE_LABELS;
 
 export const PARTY_ROLE_LABELS = {
   CLAIMANT: "Davacı / alacaklı",
@@ -96,11 +107,16 @@ export type LegalCandidate = { id: number; fullName: string; title: string | nul
 
 export type LegalCase = {
   id: number;
-  company: { id: number; name: string };
+  /** Grup firması; müşteri adına takip edilen dosyada boş, clientName dolu */
+  company: { id: number; name: string } | null;
+  clientName: string | null;
+  /** Özel Dosyalar'dan; muhatabı person'da */
+  isPrivate: boolean;
+  person: { id: number; name: string } | null;
   lawyer: { id: number; name: string } | null;
   type: LegalCaseType;
   status: LegalCaseStatus;
-  subject: string;
+  subject: string | null;
   court: string | null;
   fileNo: string | null;
   decisionNo: string | null;
@@ -108,7 +124,13 @@ export type LegalCase = {
   counterparty: string | null;
   counterpartyLawyer: string | null;
   openedAt: string | null;
+  /** Dosya borcu (kalan) ya da dava değeri */
   amount: number | null;
+  paidAmount: number | null;
+  paidAt: string | null;
+  followState: LegalFollowState | null;
+  /** Pasife düştü: listede gri ve en altta */
+  isPassive: boolean;
   risk: LegalRisk | null;
   outcome: LegalOutcome | null;
   description: string | null;
@@ -152,6 +174,8 @@ export type LegalDocument = {
 };
 
 export type LegalCaseDetail = LegalCase & {
+  /** Alacak Takibi'nden aktarıldıysa oradaki kayıt */
+  debt: LegalDebtDetail | null;
   notes: LegalNote[];
   hearings: LegalHearing[];
   deadlines: LegalDeadline[];
@@ -160,11 +184,14 @@ export type LegalCaseDetail = LegalCase & {
 };
 
 export type LegalCaseInput = {
-  companyId: number;
+  companyId: number | null;
+  clientName: string | null;
+  /** Yalnızca özel dosyada */
+  personId?: number;
   lawyerId: number | null;
   type: LegalCaseType;
   status: LegalCaseStatus;
-  subject: string;
+  subject: string | null;
   court: string | null;
   fileNo: string | null;
   decisionNo: string | null;
@@ -173,9 +200,46 @@ export type LegalCaseInput = {
   counterpartyLawyer: string | null;
   openedAt: string | null;
   amount: number | null;
+  paidAmount: number | null;
+  paidAt: string | null;
+  followState: LegalFollowState | null;
   risk: LegalRisk | null;
   outcome: LegalOutcome | null;
   description: string | null;
+};
+
+/** Avukatların Excel'inden okunan satır */
+export type LegalCasePreviewRow = {
+  source: string;
+  sheet: string;
+  type: LegalCaseType;
+  status: LegalCaseStatus;
+  court: string | null;
+  fileNo: string | null;
+  openedAt: string | null;
+  counterparty: string | null;
+  partyRole: LegalPartyRole | null;
+  subject: string | null;
+  amount: number | null;
+  paidAmount: number | null;
+  paidAt: string | null;
+  followState: LegalFollowState | null;
+  isPassive: boolean;
+  description: string | null;
+  notes: string[];
+  warnings: string[];
+  /** Kokpit'te ya da Excel'in üst satırlarında aynı dosya var */
+  exists: boolean;
+};
+export type LegalCasePreview = {
+  rows: LegalCasePreviewRow[];
+  sheets: { name: string; companyId: number | null; isClient: boolean }[];
+  skippedSheets: string[];
+};
+export type LegalCaseImportRow = Omit<LegalCasePreviewRow, "source" | "sheet" | "warnings" | "exists"> & {
+  companyId: number | null;
+  clientName: string | null;
+  lawyerId: number | null;
 };
 
 export type LegalLawyerInput = {
@@ -224,14 +288,47 @@ export function isOpenCase(item: Pick<LegalCase, "status">): boolean {
   return item.status !== "FINALIZED" && item.status !== "CLOSED";
 }
 
+/** Üzerinde çalışılan dosya: kapanmamış ve pasife düşmemiş. Uyarılar ve sayılar yalnızca bunlardan gelir. */
+export function isActiveCase(item: Pick<LegalCase, "status" | "isPassive">): boolean {
+  return isOpenCase(item) && !item.isPassive;
+}
+
+/** Dosyanın sahibi: grup firması, müşteri ya da özel dosyada muhatabı */
+export function ownerName(item: Pick<LegalCase, "company" | "clientName" | "person">): string {
+  return item.company?.name ?? item.clientName ?? item.person?.name ?? "";
+}
+
+/** Seçim kutularında sahip: firma "3", müşteri "m:Kurukahveci" */
+export function ownerKey(item: Pick<LegalCase, "company" | "clientName">): string {
+  return item.company ? String(item.company.id) : clientKey(item.clientName ?? "");
+}
+export function clientKey(name: string): string {
+  return `m:${name}`;
+}
+/** "m:Kurukahveci" → "Kurukahveci"; firmaysa null */
+export function clientOf(key: string): string | null {
+  return key.startsWith("m:") ? key.slice(2) : null;
+}
+
+/** Dosyaları takip edilen müşterilerin adları */
+export function clientNames(cases: Pick<LegalCase, "clientName">[]): string[] {
+  return [...new Set(cases.flatMap((item) => item.clientName ?? []))].sort((a, b) => a.localeCompare(b, "tr"));
+}
+
+/** Dosya karşı tarafın adıyla anılır; yazılmamışsa konu ya da dosya no */
+export function caseTitle(item: Pick<LegalCase, "counterparty" | "subject" | "fileNo" | "id">): string {
+  return item.counterparty ?? item.subject ?? item.fileNo ?? `Dosya ${item.id}`;
+}
+
 /** Sonuç yalnızca bu durumlarda girilir (backend ile aynı kural) */
 export function allowsOutcome(status: LegalCaseStatus): boolean {
   return status === "DECIDED" || status === "FINALIZED" || status === "CLOSED";
 }
 
-/** Avukat bu firmaya bakıyor mu: firması seçilmemişse hepsine */
-export function lawyerCovers(lawyer: LegalLawyer, companyId: number): boolean {
-  return lawyer.companyIds.length === 0 || lawyer.companyIds.includes(companyId);
+/** Avukat bu firmaya bakıyor mu: firması seçilmemişse hepsine. Müşteri dosyasına her avukat bakabilir. */
+export function lawyerCovers(lawyer: Pick<LegalLawyer, "companyIds">, owner: string): boolean {
+  const companyId = Number(owner);
+  return clientOf(owner) !== null || lawyer.companyIds.length === 0 || lawyer.companyIds.includes(companyId);
 }
 
 const moneyFormat = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" });
@@ -240,10 +337,12 @@ export function moneyLabel(value: number | null): string {
   return value === null ? "—" : moneyFormat.format(value);
 }
 
-/** "1.250.000,50" → 1250000.5; boşsa null, okunamıyorsa undefined */
+/** "1.250.000,50", "5.500,00 TL", "5500.00" → sayı; boşsa null, okunamıyorsa undefined */
 export function parseMoney(value: string): number | null | undefined {
-  const raw = value.replace(/[\s₺]/g, "");
+  // Excel'den ya da UYAP'tan yapıştırınca "TL" ve görünmeyen işaretler de gelebilir
+  const raw = value.replace(/[\s₺\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069]|TL|TRY/gi, "");
   if (!raw) return null;
+  if (/^\d+\.\d{1,2}$/.test(raw)) return Number(raw);
   if (!/^(\d{1,3}(\.\d{3})+|\d+)(,\d{1,2})?$/.test(raw)) return undefined;
   return Number(raw.replace(/\./g, "").replace(",", "."));
 }
@@ -271,7 +370,7 @@ export async function fetchLegalCandidates(): Promise<LegalCandidate[]> {
   return (await apiFetch<{ people: LegalCandidate[] }>(`${BASE}/lawyers/candidates`)).people;
 }
 
-export async function createLegalLawyer(input: LegalLawyerInput & { userId?: number }): Promise<void> {
+export async function createLegalLawyer(input: LegalLawyerInput & { userId: number }): Promise<void> {
   await send("/lawyers", "POST", input);
 }
 
@@ -282,22 +381,60 @@ export async function updateLegalLawyer(
   await send(`/lawyers/${id}`, "PATCH", input);
 }
 
-export async function fetchLegalCases(): Promise<LegalCase[]> {
-  return (await apiFetch<{ cases: LegalCase[] }>(`${BASE}/cases`)).cases;
+/** Özel dosyalar aynı işlemleri kendi adresinden yapar (backend: /api/legal/private) */
+const areaPath = (isPrivate: boolean) => (isPrivate ? "/private" : "");
+
+export async function fetchLegalCases(isPrivate = false): Promise<LegalCase[]> {
+  return (await apiFetch<{ cases: LegalCase[] }>(`${BASE}${areaPath(isPrivate)}/cases`)).cases;
 }
 
-export async function fetchLegalCase(id: number): Promise<LegalCaseDetail> {
-  return (await apiFetch<{ case: LegalCaseDetail }>(`${BASE}/cases/${id}`)).case;
+export async function fetchLegalCase(id: number, isPrivate = false): Promise<LegalCaseDetail> {
+  return (await apiFetch<{ case: LegalCaseDetail }>(`${BASE}${areaPath(isPrivate)}/cases/${id}`)).case;
+}
+
+/** Özel dosya formu: avukatlar ve muhatap olabilecek çalışanlar */
+export type LegalPrivateOptions = {
+  lawyers: { id: number; name: string; selectable: boolean }[];
+  people: { id: number; name: string }[];
+  /** Formu açan avukatsa kendi kaydı */
+  ownLawyerId: number | null;
+  /** Değilse avukat kutusu kilitlidir: dosyayı avukatı ekler */
+  canChooseLawyer: boolean;
+};
+export function fetchLegalPrivateOptions(): Promise<LegalPrivateOptions> {
+  return apiFetch<LegalPrivateOptions>(`${BASE}/private/options`);
 }
 
 /** id boşsa yeni dosya */
-export async function saveLegalCase(id: number | null, input: LegalCaseInput): Promise<LegalCaseDetail> {
-  const path = id ? `/cases/${id}` : "/cases";
+export async function saveLegalCase(
+  id: number | null,
+  input: LegalCaseInput,
+  isPrivate = false,
+): Promise<LegalCaseDetail> {
+  const path = `${areaPath(isPrivate)}/cases${id ? `/${id}` : ""}`;
   return (await send<{ case: LegalCaseDetail }>(path, id ? "PATCH" : "POST", input)).case;
 }
 
-export async function deleteLegalCase(id: number): Promise<void> {
-  await send(`/cases/${id}`, "DELETE");
+export async function setLegalCasePassive(
+  id: number,
+  isPassive: boolean,
+  isPrivate = false,
+): Promise<LegalCaseDetail> {
+  return (await send<{ case: LegalCaseDetail }>(`${areaPath(isPrivate)}/cases/${id}`, "PATCH", { isPassive })).case;
+}
+
+export function previewLegalCaseImport(file: File): Promise<LegalCasePreview> {
+  const body = new FormData();
+  body.append("file", file);
+  return apiFetch<LegalCasePreview>(`${BASE}/cases/import/preview`, { method: "POST", body });
+}
+
+export function importLegalCases(rows: LegalCaseImportRow[]): Promise<{ count: number; skipped: number }> {
+  return send("/cases/import", "POST", { rows });
+}
+
+export async function deleteLegalCase(id: number, isPrivate = false): Promise<void> {
+  await send(`${areaPath(isPrivate)}/cases/${id}`, "DELETE");
 }
 
 /** Alt kayıt ekler (recordId boş) ya da günceller; güncel dosyayı döndürür */
@@ -306,26 +443,29 @@ export async function saveLegalRecord<K extends LegalRecordKind>(
   caseId: number,
   recordId: number | null,
   input: LegalRecordInputs[K],
+  isPrivate = false,
 ): Promise<LegalCaseDetail> {
-  const path = recordId ? `/${kind}/${recordId}` : `/cases/${caseId}/${kind}`;
+  const path = areaPath(isPrivate) + (recordId ? `/${kind}/${recordId}` : `/cases/${caseId}/${kind}`);
   return (await send<{ case: LegalCaseDetail }>(path, recordId ? "PUT" : "POST", input)).case;
 }
 
 export async function deleteLegalRecord(
   kind: LegalRecordKind | "documents",
   id: number,
+  isPrivate = false,
 ): Promise<LegalCaseDetail> {
-  return (await send<{ case: LegalCaseDetail }>(`/${kind}/${id}`, "DELETE")).case;
+  return (await send<{ case: LegalCaseDetail }>(`${areaPath(isPrivate)}/${kind}/${id}`, "DELETE")).case;
 }
 
 export async function uploadLegalDocument(
   caseId: number,
   type: LegalDocumentType,
   file: File,
+  isPrivate = false,
 ): Promise<LegalCaseDetail> {
   const form = new FormData();
   form.append("file", file);
-  const data = await apiFetch<{ case: LegalCaseDetail }>(`${BASE}/cases/${caseId}/documents/${type}`, {
+  const data = await apiFetch<{ case: LegalCaseDetail }>(`${BASE}${areaPath(isPrivate)}/cases/${caseId}/documents/${type}`, {
     method: "POST",
     body: form,
   });
@@ -378,8 +518,8 @@ export function saveBlob(blob: Blob, fileName: string, openInTab: boolean): void
 }
 
 /** PDF ve görseller yeni sekmede açılır, Word dosyaları iner */
-export async function openLegalDocument(document: LegalDocument): Promise<void> {
-  const blob = await fetchLegalBlob(`/documents/${document.id}/file`, "Dosya açılamadı.");
+export async function openLegalDocument(document: LegalDocument, isPrivate = false): Promise<void> {
+  const blob = await fetchLegalBlob(`${areaPath(isPrivate)}/documents/${document.id}/file`, "Dosya açılamadı.");
   saveBlob(blob, document.fileName, blob.type === "application/pdf" || blob.type.startsWith("image/"));
 }
 

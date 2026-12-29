@@ -187,19 +187,22 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
 /**
  * Başka bir izni de açan izinler: Görev Raporları'nda "ekibinin işleri" ve
  * "Bütün görevleri yönet" sayfayı da açar (sayfa izni = "kendi işleri").
- * Hukuk Takip'te de aynı: sayfa izni = "kendi davaları".
  */
 const IMPLIED_PERMISSIONS: readonly { when: Permission; add: Permission }[] = [
   { when: "task-reports:team", add: "task-reports:view" },
   { when: "tasks:manage-all", add: "task-reports:view" },
-  { when: "legal:view-all", add: "legal:view" },
-  { when: "legal:manage", add: "legal:view-all" },
-  { when: "legal:manage", add: "legal:view" },
-  // Alacak Takibi ayrı verilebilir (tahsilat ekibi davaları görmez); davaların tamamını gören bunu da görür
-  { when: "legal:manage", add: "legal-debts:manage" },
-  { when: "legal:view-all", add: "legal-debts:view" },
+  // Hukuk Takip: her sekmenin kendi izni var, "yönet" o sekmenin "görüntüle"sini açar
+  { when: "legal-cases:manage-all", add: "legal-cases:manage" },
+  { when: "legal-cases:manage", add: "legal-cases:view" },
   { when: "legal-debts:manage", add: "legal-debts:view" },
+  { when: "legal-private:manage-all", add: "legal-private:manage" },
+  { when: "legal-private:manage", add: "legal-private:view" },
+  { when: "legal-lawyers:manage", add: "legal-lawyers:view" },
+  // Sekmelerden biri açıksa sayfa da açılır (sayfa izni Yetkilendirme'de görünmez)
+  { when: "legal-cases:view", add: "legal:view" },
   { when: "legal-debts:view", add: "legal:view" },
+  { when: "legal-private:view", add: "legal:view" },
+  { when: "legal-lawyers:view", add: "legal:view" },
   // Firma atayan kişi Firmalar sayfasını da görür
   { when: "isg-firms:assign", add: "isg-firms:manage" },
 ];
