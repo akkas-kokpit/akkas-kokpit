@@ -17,6 +17,7 @@ type AutoVisit = {
   phone?: string | null;
   services: string[];
   otherService: string | null;
+  notes: string | null;
   potentialJobs: string | null;
 };
 
@@ -137,6 +138,17 @@ function visitSentence(visit: AutoVisit): string {
   return sentences.join(" ");
 }
 
+/** Ziyaret notu: görüşme cümlesinin altında ayrı paragraf, satırlar korunur */
+function visitNoteHtml(notes: string | null): string {
+  const lines = (notes ?? "")
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map(escapeHtml);
+  if (lines.length === 0) return "";
+  return ` “${lines.join(" ")}” notu düşüldü.`;
+}
+
 function offerSentence(offer: AutoOffer): string {
   const period = offer.paymentPeriod
     ? offer.paymentPeriod.toLocaleLowerCase("tr-TR")
@@ -170,7 +182,8 @@ export function buildAutoReportHtml(content: AutoReportContent): string {
   const visits = content.visits.map(
     (visit) =>
       `<strong>${escapeHtml(capitalizeWords(visit.firmName))}</strong>` +
-      ` firması: ${escapeHtml(visitSentence(visit))}`,
+      ` firması: ${escapeHtml(visitSentence(visit))}` +
+      visitNoteHtml(visit.notes),
   );
 
   const offers = content.offers.map(
