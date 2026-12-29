@@ -153,7 +153,7 @@ export function NewRequestPanel({
     "w-full rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
-    <SidePanel label="Yeni talep" onClose={onClose}>
+    <SidePanel label="Yeni talep" onClose={onClose} zoom={0.75}>
       {result ? (
         <div className="flex flex-col items-center gap-4 px-6 py-14 text-center">
           <span className="flex size-14 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
