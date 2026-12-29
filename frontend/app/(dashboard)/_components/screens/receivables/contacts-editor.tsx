@@ -152,7 +152,55 @@ export function ContactsEditor({
           }}
         />
       )}
+
+      <RegistryContacts contacts={firm.registryContacts ?? []} />
     </section>
+  );
+}
+
+const SOURCE_LABEL = { VISIT: "Ziyaret", CHECKUP: "Check-Up", MANUAL: "Elle", CARI: "DİA cari kartı" } as const;
+
+/**
+ * Firma kaydındaki kişiler (müşteri ziyareti, Check-Up, DİA cari kartı): yalnız gösterilir.
+ * WhatsApp numarası olarak kullanmak için yukarıdan "Kişi ekle" ile eklenir.
+ */
+function RegistryContacts({ contacts }: { contacts: NonNullable<ReceivableFirmDetail["registryContacts"]> }) {
+  const [open, setOpen] = useState(false);
+  if (!contacts.length) return null;
+  const shown = open ? contacts : contacts.slice(0, 5);
+  return (
+    <div className="flex flex-col gap-1 border-t border-border pt-2">
+      <h4 className="font-semibold text-muted-foreground">
+        Firma kaydındaki kişiler ({contacts.length}) · ziyaret, Check-Up ve DİA cari kartı
+      </h4>
+      <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
+        {shown.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-2 py-1.5">
+            <span className="font-medium text-foreground">{c.name}</span>
+            {c.role && <span className="text-muted-foreground">{c.role}</span>}
+            {c.phone && <span className="tabular-nums">{c.phone}</span>}
+            {c.email && (
+              <a href={`mailto:${c.email.split(/[,\s]+/)[0]}`} className="text-sky-700 hover:underline">
+                {c.email}
+              </a>
+            )}
+            <span className="ml-auto text-[10px] text-muted-foreground">
+              {SOURCE_LABEL[c.source]}
+              {c.seenAt ? ` · ${new Date(c.seenAt).toLocaleDateString("tr-TR")}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {contacts.length > 5 && (
+        <button type="button" className="self-start text-[11px] text-sky-700 hover:underline" onClick={() => setOpen((v) => !v)}>
+          {open ? "Daha az göster" : `Hepsini göster (${contacts.length})`}
+        </button>
+      )}
+      <p className="text-[11px] text-muted-foreground">
+        Bu kişiler müşteri ziyareti, Check-Up ve teklif formlarında da önerilir. WhatsApp mesajı için yukarıdan &quot;Kişi
+        ekle&quot; ile ekleyin.
+      </p>
+    </div>
   );
 }
 
