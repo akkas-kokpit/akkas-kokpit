@@ -28,6 +28,7 @@ import { registryIdOf } from "@/lib/customers";
 import {
   assignIsgFirms,
   listIsgFirm,
+  setIsgNickname,
   setIsgPhysician,
   setIsgVisitor,
   unlistIsgFirm,
@@ -49,11 +50,13 @@ import { cn } from "@/lib/utils";
 
 import {
   ISG_ZOOM_CLASS,
+  SUGGEST_FIELD_CLASS,
   formatIsgDate,
   ISG_INPUT_CLASS,
   ISG_SELECT_CLASS,
   useIsgExpert,
 } from "./isg-shared";
+import { SuggestInput } from "./isg-suggest-input";
 
 type ShowToast = ReturnType<typeof useToasts>["showToast"];
 
@@ -62,8 +65,26 @@ const errorMessage = (error: unknown) =>
     ? error.message
     : "Bir hata oluştu, tekrar deneyin.";
 
-/** Uzman filtresi: hepsi, kendi firmalarım, atanmamışlar ya da bir uzman */
-type ExpertFilter = "all" | "mine" | "unassigned" | `expert:${number}`;
+/**
+ * Uzman filtresi. "mine" ve "expert": uzmanın listesindeki (gittiği) firmalar;
+ * "assignedMe" ve "assigned": kâğıt üzerinde atalı olduğu firmalar;
+ * "noGoer": hiçbir uzmanın listesinde olmayanlar.
+ */
+type ExpertFilter =
+  | "all"
+  | "mine"
+  | "assignedMe"
+  | "unassigned"
+  | "noGoer"
+  | `expert:${number}`
+  | `assigned:${number}`;
+
+const FILTER_TITLE: Partial<Record<ExpertFilter, string>> = {
+  mine: "Listenizdeki, yani gittiğiniz firmalar",
+  assignedMe: "Size atanmış firmalar; gitmiyor olabilirsiniz",
+  unassigned: "Atalı uzmanı olmayan firmalar",
+  noGoer: "Hiçbir uzmanın listesinde olmayan firmalar",
+};
 
 /** Ekranda bir seferde gösterilen satır (çok firmada sayfa ağırlaşmasın) */
 const PAGE_SIZE = 200;
@@ -72,7 +93,8 @@ const PAGE_SIZE = 200;
  * İSG → Firmalar: Akkaş OSGB'nin hizmet verdiği bütün firmalar ve sorumlu
  * uzmanları, herkes için tek liste. Yönetici Kokpit'teki OSGB birimli
  * firmaları aktarır ve firmaları uzmanlara atar (tek tek ya da toplu).
- * Uzman kendi firmalarını düzenler; takvimde sağdaki liste onun firmalarıdır.
+ * Atama, gitmek demek değildir: takvimde sağdaki liste uzmanın kendi eklediği ya
+ * da giden uzman seçildiği firmalardır.
  */
 export function IsgFirmsScreen() {
   const expert = useIsgExpert();
@@ -141,18 +163,22 @@ export function IsgFirmsScreen() {
   const counts = useMemo(() => {
     const active = firms.filter((firm) => firm.status === "ACTIVE");
     const byExpert = new Map<number, number>();
+    const assignedTo = new Map<number, number>();
+    const add = (map: Map<number, number>, id: number) =>
+      map.set(id, (map.get(id) ?? 0) + 1);
     for (const firm of active) {
-      if (firm.expertId)
-        byExpert.set(firm.expertId, (byExpert.get(firm.expertId) ?? 0) + 1);
+      if (firm.expertId) add(assignedTo, firm.expertId);
+      for (const person of firm.listedBy) add(byExpert, person.id);
     }
     return {
       active: active.length,
       ended: firms.length - active.length,
       unassigned: active.filter((firm) => !firm.expertId).length,
-      mine: active.filter(
-        (firm) => firm.expertId === expert.me || firm.isListed,
-      ).length,
+      noGoer: active.filter((firm) => !firm.listedBy.length).length,
+      mine: active.filter((firm) => firm.isListed).length,
+      assignedMe: active.filter((firm) => firm.expertId === expert.me).length,
       byExpert,
+      assignedTo,
     };
   }, [firms, expert.me]);
 
@@ -160,13 +186,17 @@ export function IsgFirmsScreen() {
     const q = search.trim().toLocaleLowerCase("tr-TR");
     return firms.filter((firm) => {
       if (!showEnded && firm.status !== "ACTIVE") return false;
-      if (filter === "mine" && firm.expertId !== expert.me && !firm.isListed)
-        return false;
+      if (filter === "mine" && !firm.isListed) return false;
+      if (filter === "assignedMe" && firm.expertId !== expert.me) return false;
       if (filter === "unassigned" && firm.expertId) return false;
+      if (filter === "noGoer" && firm.listedBy.length) return false;
+      const personId = Number(filter.split(":")[1]);
       if (
         filter.startsWith("expert:") &&
-        firm.expertId !== Number(filter.slice(7))
+        !firm.listedBy.some((person) => person.id === personId)
       )
+        return false;
+      if (filter.startsWith("assigned:") && firm.expertId !== personId)
         return false;
       if (!q) return true;
       return [
@@ -204,6 +234,9 @@ export function IsgFirmsScreen() {
       return next;
     });
 
+  // Listeden çıkarmadan önce sorulur
+  const [unlisting, setUnlisting] = useState<IsgFirmWithStats | null>(null);
+
   /** Uzman firmayı kendi listesine ekler / çıkarır; atama değişmez */
   const setListed = async (firm: IsgFirmWithStats, listed: boolean) => {
     try {
@@ -223,15 +256,29 @@ export function IsgFirmsScreen() {
     }
   };
 
-  const assign = async (ids: number[], expertId: number | null) => {
+  const assign = async (
+    ids: number[],
+    expertId: number | null,
+    alsoVisitor = false,
+  ) => {
     try {
-      const result = await assignIsgFirms(ids, expertId);
+      const result = await assignIsgFirms(ids, expertId, alsoVisitor);
       const name = expert.experts.find((item) => item.id === expertId)?.name;
       showToast({
         kind: "success",
         title: expertId
           ? `${result.updated} firma ${name ?? "uzmana"} adlı uzmana atandı.`
           : `${result.updated} firmanın ataması kaldırıldı.`,
+        description: alsoVisitor
+          ? "Giden uzman da o oldu, firma listesine eklendi."
+          : "Uzmanların firma listesi ve takvimi değişmedi.",
+        // Atamak gitmek değildir; istenirse tek dokunuşla giden uzman da o olur
+        ...(expertId && !alsoVisitor
+          ? {
+              actionLabel: "Giden de bu kişi olsun",
+              onAction: () => void setVisitor(ids, expertId),
+            }
+          : {}),
       });
       setSelected(new Set());
       reload();
@@ -289,7 +336,7 @@ export function IsgFirmsScreen() {
             </h1>
             <p
               className="text-sm text-muted-foreground"
-              title="Akkaş OSGB'nin hizmet verdiği bütün firmalar ve sorumlu uzmanları. Takvimde her uzmana kendi firmaları çıkar."
+              title="Akkaş OSGB'nin hizmet verdiği bütün firmalar, atalı ve giden uzmanları. Takvimde her uzmana kendi listesindeki firmalar çıkar."
             >
               {counts.active} firma · {counts.active - counts.unassigned}{" "}
               atanmış · {counts.unassigned} atanmamış
@@ -307,7 +354,13 @@ export function IsgFirmsScreen() {
                 ...(counts.mine > 0
                   ? ([["mine", "Benim firmalarım", counts.mine]] as const)
                   : []),
+                ...(counts.assignedMe > 0
+                  ? ([["assignedMe", "Bana atalı", counts.assignedMe]] as const)
+                  : []),
                 ["unassigned", "Atanmamış", counts.unassigned],
+                ...(manager || canAssign
+                  ? ([["noGoer", "Gideni yok", counts.noGoer]] as const)
+                  : []),
               ] as const
             ).map(([value, label, count]) => (
               <button
@@ -316,6 +369,7 @@ export function IsgFirmsScreen() {
                 role="tab"
                 aria-selected={filter === value}
                 onClick={() => setFilter(value)}
+                title={FILTER_TITLE[value]}
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5",
                   filter === value
@@ -327,7 +381,7 @@ export function IsgFirmsScreen() {
                 <span
                   className={cn(
                     "rounded-full px-1.5 text-xs tabular-nums",
-                    value === "unassigned" && count > 0
+                    (value === "unassigned" || value === "noGoer") && count > 0
                       ? "bg-amber-100 text-amber-900"
                       : "bg-muted text-muted-foreground",
                   )}
@@ -384,7 +438,7 @@ export function IsgFirmsScreen() {
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
               Uzman
               <select
-                value={filter.startsWith("expert:") ? filter : ""}
+                value={filter.includes(":") ? filter : ""}
                 onChange={(event) =>
                   setFilter((event.target.value || "all") as ExpertFilter)
                 }
@@ -392,11 +446,22 @@ export function IsgFirmsScreen() {
                 className={cn(ISG_SELECT_CLASS, "w-56 text-foreground")}
               >
                 <option value="">Herkes</option>
-                {expert.experts.map((item) => (
-                  <option key={item.id} value={`expert:${item.id}`}>
-                    {item.name} ({counts.byExpert.get(item.id) ?? 0})
-                  </option>
-                ))}
+                <optgroup label="Gittiği firmalar (listesi)">
+                  {expert.experts.map((item) => (
+                    <option key={item.id} value={`expert:${item.id}`}>
+                      {item.name} ({counts.byExpert.get(item.id) ?? 0})
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Atalı olduğu firmalar">
+                  {expert.experts
+                    .filter((item) => counts.assignedTo.get(item.id))
+                    .map((item) => (
+                      <option key={item.id} value={`assigned:${item.id}`}>
+                        {item.name} ({counts.assignedTo.get(item.id)})
+                      </option>
+                    ))}
+                </optgroup>
               </select>
             </label>
           )}
@@ -599,29 +664,29 @@ export function IsgFirmsScreen() {
                           {firm.expertName ?? "Atanmamış"}
                           {firm.expertId === expert.me ? " (ben)" : ""}
                         </span>
-                        {!manager &&
-                          (firm.expertId !== expert.me || firm.isHidden) &&
-                          firm.status === "ACTIVE" && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setListed(firm, !firm.isListed)}
-                              title={
-                                firm.isListed
-                                  ? "Firma takviminizdeki listeden çıkar"
-                                  : "Firma takviminizdeki listede görünür, sorumlu uzmanı değişmez"
-                              }
-                            >
-                              {firm.isListed ? (
-                                <X aria-hidden />
-                              ) : (
-                                <Plus aria-hidden />
-                              )}
-                              {firm.isListed
-                                ? "Listemden çıkar"
-                                : "Listeme ekle"}
-                            </Button>
-                          )}
+                        {!manager && firm.status === "ACTIVE" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              firm.isListed
+                                ? setUnlisting(firm)
+                                : void setListed(firm, true)
+                            }
+                            title={
+                              firm.isListed
+                                ? "Firma takviminizdeki listeden çıkar"
+                                : "Firma takviminizdeki listede görünür, ataması değişmez"
+                            }
+                          >
+                            {firm.isListed ? (
+                              <X aria-hidden />
+                            ) : (
+                              <Plus aria-hidden />
+                            )}
+                            {firm.isListed ? "Listemden çıkar" : "Listeme ekle"}
+                          </Button>
+                        )}
                       </span>
                     )}
                   </td>
@@ -749,6 +814,7 @@ export function IsgFirmsScreen() {
       {editing && (
         <EditFirmPanel
           firm={editing}
+          manager={manager}
           canAssign={canAssign}
           experts={expert.experts}
           physicianSuggestions={physicianSuggestions}
@@ -760,6 +826,18 @@ export function IsgFirmsScreen() {
           }}
         />
       )}
+      <ConfirmDialog
+        open={unlisting !== null}
+        title={`${unlisting?.displayName ?? "Firma"} listenizden çıkarılsın mı?`}
+        description="Takvimdeki ziyaretleri silinmez, ataması değişmez. İsterseniz yeniden ekleyebilirsiniz."
+        confirmLabel="Listemden çıkar"
+        destructive
+        onCancel={() => setUnlisting(null)}
+        onConfirm={() => {
+          if (unlisting) void setListed(unlisting, false);
+          setUnlisting(null);
+        }}
+      />
     </div>
   );
 }
@@ -804,6 +882,12 @@ function VisitorCell({
       visitor.id !== firm.visitorId ||
       visitor.visits > 1,
   );
+  // Listesine ekleyip takvimine henüz koymamış uzmanlar
+  const listedOnly = firm.listedBy.filter(
+    (person) =>
+      person.id !== firm.visitorId &&
+      !firm.visitors.some((visitor) => visitor.id === person.id),
+  );
 
   return (
     <>
@@ -837,7 +921,8 @@ function VisitorCell({
           {firm.visitorId === me ? " (ben)" : ""}
         </span>
       ) : (
-        fromCalendar.length === 0 && (
+        fromCalendar.length === 0 &&
+        listedOnly.length === 0 && (
           <span className="text-muted-foreground">–</span>
         )
       )}
@@ -858,7 +943,39 @@ function VisitorCell({
           ))}
         </span>
       )}
+      {listedOnly.length > 0 && (
+        <span
+          className="block max-w-56 text-xs text-muted-foreground"
+          title="Firma bu uzmanların listesinde, bu ay takvime konmamış"
+        >
+          Listesinde: {listedOnly.map((person) => person.name).join(", ")}
+        </span>
+      )}
     </>
+  );
+}
+
+/** Atarken: firmaya giden de aynı kişi mi (listesine girer) */
+function AlsoVisitor({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label
+      className="inline-flex cursor-pointer items-center gap-1.5 text-sm select-none"
+      title="İşaretlerseniz firma uzmanın listesine de eklenir. İşaretlemezseniz yalnız atanır."
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="size-4 accent-teal-600"
+      />
+      Giden uzman da bu kişi olsun
+    </label>
   );
 }
 
@@ -874,7 +991,7 @@ function BulkAssignBar({
 }: {
   count: number;
   experts: IsgExpert[];
-  onAssign: (expertId: number | null) => Promise<void>;
+  onAssign: (expertId: number | null, alsoVisitor: boolean) => Promise<void>;
   onSetVisitor: (expertId: number | null) => Promise<void>;
   physicians: string[];
   onSetPhysician: (name: string | null) => Promise<void>;
@@ -884,6 +1001,7 @@ function BulkAssignBar({
     "assigned",
   );
   const [target, setTarget] = useState("");
+  const [alsoVisitor, setAlsoVisitor] = useState(false);
   const [busy, setBusy] = useState(false);
 
   return (
@@ -929,6 +1047,9 @@ function BulkAssignBar({
             {role === "assigned" ? "Atamayı kaldır" : "Seçimi kaldır"}
           </option>
         </select>
+        {role === "assigned" && target && target !== "none" && (
+          <AlsoVisitor checked={alsoVisitor} onChange={setAlsoVisitor} />
+        )}
         <Button
           size="sm"
           disabled={!target || busy}
@@ -938,9 +1059,12 @@ function BulkAssignBar({
             if (role === "physician")
               await onSetPhysician(cleared ? null : target);
             else
-              await (role === "assigned" ? onAssign : onSetVisitor)(
-                cleared ? null : Number(target),
-              );
+              await (role === "assigned"
+                ? onAssign(
+                    cleared ? null : Number(target),
+                    !cleared && alsoVisitor,
+                  )
+                : onSetVisitor(cleared ? null : Number(target)));
             setBusy(false);
             setTarget("");
           }}
@@ -1181,11 +1305,7 @@ function LinkOfficialFirm({
             !cancelled &&
             setFound({
               query: q,
-              firms: rows.filter(
-                (row) =>
-                  row.official &&
-                  (row.expertId === null || row.expertId === firm.expertId),
-              ),
+              firms: rows.filter((row) => row.official),
             }),
         )
         .catch(() => undefined);
@@ -1194,7 +1314,7 @@ function LinkOfficialFirm({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [open, q, firm.expertId]);
+  }, [open, q]);
   const results = q.length >= 2 && found?.query === q ? found.firms : null;
 
   return (
@@ -1260,7 +1380,7 @@ function LinkOfficialFirm({
               <p>
                 <strong>{firm.displayName}</strong> ile{" "}
                 <strong>{picked.name}</strong> tek kayıt olacak. Unvan
-                Kokpit&apos;teki olur, takvimde ve listelerde kısa ad{" "}
+                Kokpit&apos;teki olur, uzmanın takviminde kısa ad{" "}
                 <strong>{firm.shortName ?? firm.name}</strong> olarak kalır.
               </p>
               <div className="flex gap-2">
@@ -1311,6 +1431,10 @@ function AddFirmsPanel({
   onSaved: () => void;
   showToast: ShowToast;
 }) {
+  const physicianOptions = physicianSuggestions.map((name) => ({
+    id: name,
+    label: name,
+  }));
   const [mode, setMode] = useState<"single" | "bulk">("single");
   // Yönetici uzman seçer (boş = atanmamış); uzmanın eklediği firma kendisine atanır
   const [expertId, setExpertId] = useState(
@@ -1336,6 +1460,7 @@ function AddFirmsPanel({
     [bulk],
   );
 
+  const [alsoVisitor, setAlsoVisitor] = useState(false);
   const submit = async () => {
     setSaving(true);
     setErrors({});
@@ -1350,6 +1475,8 @@ function AddFirmsPanel({
         monthlyVisits: Number(monthlyVisits) || 0,
         note: mode === "single" ? note : null,
       });
+      if (canAssign && expertId && alsoVisitor && result.firmIds.length)
+        await setIsgVisitor(result.firmIds, Number(expertId));
       showToast({
         kind: "success",
         title:
@@ -1471,7 +1598,7 @@ function AddFirmsPanel({
 
         {canAssign ? (
           <Field
-            label="Sorumlu uzman"
+            label="Atalı uzman"
             htmlFor="isg-firm-expert"
             hint="Boş bırakırsanız firma atanmamış olarak eklenir."
           >
@@ -1488,6 +1615,9 @@ function AddFirmsPanel({
                 </option>
               ))}
             </select>
+            {expertId && (
+              <AlsoVisitor checked={alsoVisitor} onChange={setAlsoVisitor} />
+            )}
           </Field>
         ) : (
           <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
@@ -1504,19 +1634,15 @@ function AddFirmsPanel({
               : undefined
           }
         >
-          <Input
+          <SuggestInput
             id="isg-firm-physician"
-            list="isg-physicians"
             value={physicianName}
-            onChange={(event) => setPhysicianName(event.target.value)}
-            className={ISG_INPUT_CLASS}
+            onValueChange={setPhysicianName}
+            options={physicianOptions}
+            arrowClassName=""
+            className={cn(SUGGEST_FIELD_CLASS, ISG_INPUT_CLASS, "pr-9")}
             placeholder="Örn. Dr. Betül"
           />
-          <datalist id="isg-physicians">
-            {physicianSuggestions.map((value) => (
-              <option key={value} value={value} />
-            ))}
-          </datalist>
         </Field>
 
         <Field
@@ -1569,6 +1695,7 @@ function AddFirmsPanel({
 
 function EditFirmPanel({
   firm,
+  manager,
   canAssign,
   experts,
   physicianSuggestions,
@@ -1576,12 +1703,18 @@ function EditFirmPanel({
   onSaved,
 }: {
   firm: IsgFirmWithStats;
+  /** Ortak kısa adı değiştirebilir */
+  manager: boolean;
   canAssign: boolean;
   experts: IsgExpert[];
   physicianSuggestions: string[];
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
+  const physicianOptions = physicianSuggestions.map((name) => ({
+    id: name,
+    label: name,
+  }));
   const [name, setName] = useState(firm.name);
   const [shortName, setShortName] = useState(firm.shortName ?? "");
   const [customerId, setCustomerId] = useState<number | null>(firm.customerId);
@@ -1593,7 +1726,12 @@ function EditFirmPanel({
   );
   const [note, setNote] = useState(firm.note ?? "");
   const [expertId, setExpertId] = useState<number | null>(firm.expertId);
+  const [alsoVisitor, setAlsoVisitor] = useState(false);
+  const reassigned = expertId !== firm.expertId;
   const readOnly = !firm.canEdit;
+  // Yönetici ortak kısa adı, uzman kendi takvimindekini değiştirir
+  const canRename = manager || firm.isListed;
+  const renameOnly = readOnly && firm.isListed;
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -1617,18 +1755,24 @@ function EditFirmPanel({
 
   const save = () =>
     run(
-      () =>
-        updateIsgFirm(firm.id, {
+      async () => {
+        if (!manager && firm.isListed && shortName !== (firm.shortName ?? ""))
+          await setIsgNickname(firm.id, shortName.trim() || null);
+        if (readOnly) return;
+        await updateIsgFirm(firm.id, {
           name,
-          shortName: shortName.trim() || null,
+          ...(manager ? { shortName: shortName.trim() || null } : {}),
           customerId,
           district,
           physicianName,
           monthlyVisits: Number(monthlyVisits) || 0,
           note,
-          ...(expertId !== firm.expertId ? { expertId } : {}),
-        }),
-      expertId !== firm.expertId
+          ...(reassigned ? { expertId } : {}),
+        });
+        if (reassigned && expertId && alsoVisitor)
+          await setIsgVisitor([firm.id], expertId);
+      },
+      reassigned
         ? expertId
           ? `Firma ${experts.find((item) => item.id === expertId)?.name ?? "diğer uzman"} adlı uzmana atandı.`
           : "Firmanın uzman ataması kaldırıldı."
@@ -1652,7 +1796,7 @@ function EditFirmPanel({
         <div>
           <h2 className="text-lg font-semibold">{firm.displayName}</h2>
           <p className="text-sm text-muted-foreground">
-            Uzman: {firm.expertName ?? "atanmamış"} · Gidilen ziyaret:{" "}
+            Atalı uzman: {firm.expertName ?? "atanmamış"} · Gidilen ziyaret:{" "}
             {firm.doneVisitCount} · Son ziyaret:{" "}
             {formatIsgDate(firm.lastVisitDate)}
           </p>
@@ -1665,7 +1809,7 @@ function EditFirmPanel({
             onLink={(official) =>
               run(
                 () => linkIsgFirm(firm.id, official.id),
-                `${firm.displayName} Kokpit kaydıyla eşleşti; kısa adı aynı kaldı.`,
+                `${firm.displayName} Kokpit kaydıyla eşleşti; takvimdeki adı aynı kaldı.`,
               )
             }
           />
@@ -1675,19 +1819,25 @@ function EditFirmPanel({
           <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
             {firm.expertId
               ? "Bu firma başka bir uzmana atanmış. Bilgilerini o uzman ya da İSG yöneticisi değiştirebilir."
-              : "Bu firma henüz kimseye atanmamış. Atamayı yetkili kişi yapar; siz listenize ekleyebilirsiniz."}
+              : "Bu firma henüz kimseye atanmamış. Atamayı yetkili kişi yapar."}{" "}
+            {renameOnly
+              ? "Kısa adını kendi takviminiz için değiştirebilirsiniz."
+              : "Listenize eklerseniz kendi takviminiz için kısa ad verebilirsiniz."}
           </p>
         )}
 
-        <fieldset
-          disabled={readOnly}
-          className="flex flex-col gap-5 disabled:opacity-70"
-        >
+        <fieldset disabled={!canRename} className="disabled:opacity-70">
           <Field
-            label="Kısa ad (takvimde görünen)"
+            label={
+              manager ? "Ortak kısa ad" : "Kısa ad (yalnız sizin takviminizde)"
+            }
             htmlFor="isg-edit-short"
             error={errors.shortName}
-            hint={`Boş bırakılırsa unvandan kısaltılır: “${firm.displayName}”. Aramada kısa ad da çalışır.`}
+            hint={
+              manager
+                ? "Kendi kısa adını yazmamış uzmanların takviminde görünür. Boşsa unvandan kısaltılır."
+                : "Takviminize sığacak bir ad yazabilirsiniz; öteki uzmanlarda değişmez. Boşsa ortak ad görünür."
+            }
           >
             <Input
               id="isg-edit-short"
@@ -1698,7 +1848,12 @@ function EditFirmPanel({
               className={ISG_INPUT_CLASS}
             />
           </Field>
+        </fieldset>
 
+        <fieldset
+          disabled={readOnly}
+          className="flex flex-col gap-5 disabled:opacity-70"
+        >
           <Field
             label="Resmi unvan"
             htmlFor="isg-edit-name"
@@ -1784,22 +1939,22 @@ function EditFirmPanel({
           <Field label="İşyeri hekimi" htmlFor="isg-edit-physician">
             <div className="relative">
               <Stethoscope
-                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute top-1/2 left-2.5 z-10 size-4 -translate-y-1/2 text-muted-foreground"
                 aria-hidden
               />
-              <Input
+              <SuggestInput
                 id="isg-edit-physician"
-                list="isg-edit-physicians"
                 value={physicianName}
-                onChange={(event) => setPhysicianName(event.target.value)}
-                className={cn(ISG_INPUT_CLASS, "pl-8")}
+                onValueChange={setPhysicianName}
+                options={physicianOptions}
+                arrowClassName=""
+                className={cn(
+                  SUGGEST_FIELD_CLASS,
+                  ISG_INPUT_CLASS,
+                  "pr-9 pl-8",
+                )}
               />
             </div>
-            <datalist id="isg-edit-physicians">
-              {physicianSuggestions.map((value) => (
-                <option key={value} value={value} />
-              ))}
-            </datalist>
           </Field>
 
           <Field label="Not" htmlFor="isg-edit-note">
@@ -1813,9 +1968,9 @@ function EditFirmPanel({
 
           {canAssign && (
             <Field
-              label="Sorumlu uzman"
+              label="Atalı uzman"
               htmlFor="isg-edit-expert"
-              hint="Başka uzmana atanınca şimdiki sorumlusunun bugün ve sonrasındaki planlı ziyaretleri de o uzmana geçer."
+              hint="Atama kimsenin firma listesini ve takvimini değiştirmez."
             >
               <select
                 id="isg-edit-expert"
@@ -1834,13 +1989,26 @@ function EditFirmPanel({
                   </option>
                 ))}
               </select>
+              {reassigned && !!expertId && (
+                <AlsoVisitor checked={alsoVisitor} onChange={setAlsoVisitor} />
+              )}
             </Field>
           )}
         </fieldset>
 
         {formError && <p className="text-sm text-destructive">{formError}</p>}
 
-        {readOnly ? (
+        {renameOnly ? (
+          <div className="flex justify-end gap-2 border-t border-border pt-4">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Vazgeç
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving && <LoaderCircle className="animate-spin" aria-hidden />}
+              Kaydet
+            </Button>
+          </div>
+        ) : readOnly ? (
           <div className="flex justify-end border-t border-border pt-4">
             <Button type="button" variant="outline" onClick={onClose}>
               Kapat
@@ -1905,7 +2073,7 @@ function EditFirmPanel({
       <ConfirmDialog
         open={confirmRelease}
         title="Atama kaldırılsın mı?"
-        description="Firma silinmez, “Atanmamış” olur. Takvimdeki ziyaretleri yerinde kalır."
+        description="Firma silinmez, “Atanmamış” olur. Uzmanların firma listesi ve takvimdeki ziyaretler değişmez."
         confirmLabel="Atamayı kaldır"
         destructive
         onCancel={() => setConfirmRelease(false)}

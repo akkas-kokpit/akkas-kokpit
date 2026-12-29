@@ -351,6 +351,7 @@ model User {
   isgEntriesCreated          IsgCalendarEntry[]           @relation("IsgEntryCreatedBy")
   isgDayNotes                IsgDayNote[]
   isgListedFirms             IsgListedFirm[]
+  isgFirmNicknames           IsgFirmNickname[]
   isgFirmsVisited            IsgFirm[]                    @relation("IsgFirmVisitor")
   isgMonthPlans              IsgMonthPlan[]
   isgCheckNotes              IsgCheckNote[]               @relation("IsgCheckNoteExpert")
@@ -4744,6 +4745,7 @@ model IsgFirm {
   matchesAsOfficial IsgFirmMatch[]     @relation("IsgFirmMatchOfficial")
   visitor           User?              @relation("IsgFirmVisitor", fields: [visitorId], references: [id], onDelete: SetNull)
   listedBy          IsgListedFirm[]
+  nicknames         IsgFirmNickname[]
 
   @@unique([matchKey])
   @@index([expertId, status])
@@ -6555,6 +6557,21 @@ model IsgListedFirm {
   firmId    Int
   /// true: uzmana atalı ama uzman kendi listesinden çıkardı (atama değişmez)
   hidden    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  expert User    @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  firm   IsgFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+
+  @@id([expertId, firmId])
+  @@index([firmId])
+}
+
+/// Uzmanın firmaya kendi takviminde verdiği kısa ad. Ortak kısa ad (IsgFirm.shortName)
+/// ve öteki uzmanların takvimi değişmez; firma listeden çıkıp dönerse ad kalır.
+model IsgFirmNickname {
+  expertId  Int
+  firmId    Int
+  shortName String
   createdAt DateTime @default(now())
 
   expert User    @relation(fields: [expertId], references: [id], onDelete: Cascade)

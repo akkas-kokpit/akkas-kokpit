@@ -180,6 +180,15 @@ export const setIsgPhysicianSchema = z.object({
   }),
 });
 
+/** Uzmanın kendi takvimindeki kısa ad; boş = ortak ad */
+export const setIsgNicknameSchema = z.object({
+  params: idParams,
+  body: z.object({
+    expertId: id("Uzman seçimi geçersiz.").optional(),
+    shortName: optionalText(60, "Kısa ad"),
+  }),
+});
+
 export const assignIsgFirmsSchema = z.object({
   body: z.object({
     firmIds: z
@@ -188,6 +197,8 @@ export const assignIsgFirmsSchema = z.object({
       .max(2000, "Bir seferde en fazla 2000 firma atanabilir."),
     /** null = atamayı kaldır */
     expertId: id("Uzman seçimi geçersiz.").nullable(),
+    /** Giden uzman da bu kişi olsun */
+    alsoVisitor: z.boolean().optional(),
   }),
 });
 
@@ -272,6 +283,10 @@ export const undoIsgImportSchema = z.object({
       listedFirmIds: idList.optional(),
       noteDates: z.array(date).max(31),
       shortNames: z
+        .array(z.object({ firmId: z.number().int().positive(), shortName: z.string().max(60) }))
+        .max(1000)
+        .optional(),
+      nicknames: z
         .array(z.object({ firmId: z.number().int().positive(), shortName: z.string().max(60) }))
         .max(1000)
         .optional(),
