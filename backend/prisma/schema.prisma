@@ -4968,6 +4968,8 @@ model PayrollWageCard {
   /// Devreden matrahın yılı ve son ayı; bu aydan sonraki ilk bordroda kullanılır
   openingYear      Int?
   openingMonth     Int?
+  /// Demo maaş: yalnız bilgi. Bordroya, SGK'ya, vergiye ve ödeme listelerine girmez
+  demoSalary       Decimal?                @db.Decimal(14, 2)
   note             String?
   isActive         Boolean                 @default(true)
   updatedById      Int?

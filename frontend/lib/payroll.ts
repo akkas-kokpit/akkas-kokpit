@@ -105,6 +105,8 @@ export type WageCard = {
   openingTaxBase: string;
   openingYear: number | null;
   openingMonth: number | null;
+  /** Demo maaş: yalnız bilgi; hiçbir hesaba girmez */
+  demoSalary?: string | null;
   note: string | null;
   isActive: boolean;
   updatedAt: string;

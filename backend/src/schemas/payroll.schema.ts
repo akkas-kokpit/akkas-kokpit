@@ -68,6 +68,11 @@ export const wageCardSchema = z.object({
       openingTaxBase: amount("Devreden matrah").default("0"),
       openingYear: z.coerce.number().int().min(2000).max(2100).nullish().transform((v) => v ?? null),
       openingMonth: z.coerce.number().int().min(1).max(12).nullish().transform((v) => v ?? null),
+      /** Demo maaş: yalnız bilgi, hesaba girmez */
+      demoSalary: z
+        .union([amount("Demo maaş"), z.literal(""), z.null()])
+        .optional()
+        .transform((v) => (v === "" || v == null ? null : v)),
       note: optionalNote,
       isActive: z.boolean().default(true),
       /** SGK kanun no; null = boş (hazine indiriminden), gönderilmezse değişmez */

@@ -285,6 +285,7 @@ type CardRow = {
   openingTaxBase: Decimalish;
   openingYear: number | null;
   openingMonth: number | null;
+  demoSalary: Decimalish | null;
   note: string | null;
   isActive: boolean;
   updatedAt: Date;
@@ -301,6 +302,8 @@ function serializeCard(card: CardRow) {
     openingTaxBase: toFixed2(m(card.openingTaxBase)),
     openingYear: card.openingYear,
     openingMonth: card.openingMonth,
+    /** Demo maaş: yalnız bilgi, hiçbir hesaba girmez */
+    demoSalary: card.demoSalary != null ? toFixed2(m(card.demoSalary)) : null,
     note: card.note,
     isActive: card.isActive,
     updatedAt: card.updatedAt,
@@ -345,6 +348,8 @@ export type WageCardInput = {
   openingTaxBase: string;
   openingYear: number | null;
   openingMonth: number | null;
+  /** Demo maaş: yalnız bilgi, hesaba girmez */
+  demoSalary?: string | null;
   note: string | null;
   isActive: boolean;
   /**
