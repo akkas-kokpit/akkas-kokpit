@@ -794,6 +794,28 @@ export type BankExportResult = {
 
 export const fetchBankScreen = (year: number, month: number) => apiFetch<BankScreen>(`/payroll/bank?${q(year, month)}`);
 
+/** Demo maaş farkı (bilgi): demo maaşla hesaplanacak net − bordrodaki net (esas ücret) */
+export type DemoSalaryDifferences = {
+  year: number;
+  month: number;
+  rows: {
+    sicilNo: string;
+    name: string;
+    company: string | null;
+    method: PaymentMethod;
+    premiumDays: number;
+    wage: string;
+    demoSalary: string;
+    bordroNet: string;
+    demoNet: string;
+    difference: string;
+  }[];
+  totals: { bordroNet: string; demoNet: string; difference: string };
+};
+
+export const fetchDemoSalaryDifferences = (year: number, month: number) =>
+  apiFetch<DemoSalaryDifferences>(`/payroll/demo-diff?${q(year, month)}`);
+
 export const createBankExport = (body: {
   year: number;
   month: number;

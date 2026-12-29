@@ -10,12 +10,14 @@ import {
   createBankExport,
   fetchBankPayments,
   fetchBankScreen,
+  fetchDemoSalaryDifferences,
   setBankPaymentStatus,
   formatAmount,
   MONTH_NAMES,
   type BankExportResult,
   type BankPaymentRow,
   type BankScreen,
+  type DemoSalaryDifferences,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
@@ -114,6 +116,63 @@ async function downloadResult(result: BankExportResult) {
   download(result.fileName, new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
 }
 
+/** Demo maaş farkı (bilgi): ödeme kararı alınırsa fark sonraki ayın bordrosuna ek ödeme olarak girilir */
+async function downloadDemoDiff(data: DemoSalaryDifferences) {
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Akkaş Kokpit";
+  const sheet = workbook.addWorksheet("Demo Maaş Farkı");
+  sheet.columns = [{ width: 6 }, { width: 11 }, { width: 28 }, { width: 20 }, { width: 8 }, { width: 15 }, { width: 15 }, { width: 16 }, { width: 16 }, { width: 18 }];
+  sheet.getCell("A1").value = `DEMO MAAŞ FARKI — ${MONTH_NAMES[data.month - 1]} ${data.year}`;
+  sheet.getCell("A1").font = { bold: true, size: 13 };
+  sheet.getCell("A2").value =
+    "Bilgi amaçlıdır; ödeme yapılmaz. Ödeme kararı alınırsa fark bir sonraki ayın bordrosuna ek ödeme olarak girilir ve vergisi orada kesilir. Yalnız esas ücret karşılaştırılır.";
+  sheet.mergeCells(2, 1, 2, 10);
+  sheet.getRow(2).alignment = { wrapText: true };
+  sheet.getRow(2).height = 30;
+  const headRow = 4;
+  const head = sheet.getRow(headRow);
+  ["Sıra", "Sicil No", "Adı Soyadı", "Firma", "Gün", "Aylık Ücret", "Demo Maaş", "Bordro Neti", "Demo Neti", "Fark (sonraki aya)"].forEach((label, i) => {
+    const cell = head.getCell(i + 1);
+    cell.value = label;
+    cell.font = { bold: true };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE9E9E9" } };
+  });
+  data.rows.forEach((row, index) => {
+    sheet.getRow(headRow + 1 + index).values = [
+      index + 1,
+      row.sicilNo,
+      row.name,
+      row.company ?? "",
+      row.premiumDays,
+      Number(row.wage),
+      Number(row.demoSalary),
+      Number(row.bordroNet),
+      Number(row.demoNet),
+      Number(row.difference),
+    ];
+  });
+  const first = headRow + 1;
+  const last = headRow + data.rows.length;
+  const total = sheet.getRow(last + 1);
+  total.getCell(3).value = `TOPLAM (${data.rows.length} kişi)`;
+  for (const col of ["H", "I", "J"]) total.getCell(col).value = { formula: `SUM(${col}${first}:${col}${last})` };
+  total.font = { bold: true };
+  const thin = { style: "thin" as const, color: { argb: "FF888888" } };
+  for (let r = headRow; r <= last + 1; r += 1) {
+    for (let c = 1; c <= 10; c += 1) sheet.getRow(r).getCell(c).border = { top: thin, left: thin, bottom: thin, right: thin };
+  }
+  sheet.getColumn(2).numFmt = "@";
+  for (const c of [6, 7, 8, 9, 10]) sheet.getColumn(c).numFmt = "#,##0.00";
+  sheet.views = [{ state: "frozen", ySplit: headRow }];
+  sheet.pageSetup = { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  const buffer = await workbook.xlsx.writeBuffer();
+  download(
+    `demo-maas-farki-${data.year}-${String(data.month).padStart(2, "0")}.xlsx`,
+    new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+  );
+}
+
 const RETURN_REASONS = ["IBAN hatalı", "Hesap kapalı", "Ad soyad uyuşmuyor", "Hesap bloke", "Diğer"];
 
 function StatusBadge({ row }: { row: BankPaymentRow }) {
@@ -196,6 +255,20 @@ export function BankaMaasScreen() {
     }
   }
   const payerMissing = company ? !company.payer.bankIban || !company.payer.companyName : false;
+
+  async function demoDiff() {
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await fetchDemoSalaryDifferences(year, month);
+      if (data.rows.length === 0) setError("Bu ayın bordrosunda demo maaşı girilmiş kimse yok (Ücret Kartları → Demo maaş).");
+      else await downloadDemoDiff(data);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function create() {
     if (!company) return;
@@ -305,6 +378,21 @@ export function BankaMaasScreen() {
         {screen && screen.companies[0]?.slipCount === 0 && (
           <p className="mt-2 text-xs text-muted-foreground">Bu ay bordro yok. Önce Personel Puantaj Listesi&apos;nden fişleri oluşturup hesaplayın.</p>
         )}
+      </section>
+
+      <section className="flex max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4 text-sm">
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold">Demo maaş farkı (bilgi)</div>
+          <p className="text-xs text-muted-foreground">
+            Bankaya her zaman bordrodaki net gider. Bu liste demo maaşı girilenler için demo maaşla hesaplanacak net ile bordro neti
+            arasındaki farkı gösterir; ödeme yapmaz. Fark ödenmeye karar verilirse bir sonraki ayın bordrosuna Ek Ödeme fişiyle (Net)
+            girilir, vergisi orada kesilir.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void demoDiff()}>
+          <FileSpreadsheet aria-hidden />
+          Demo Maaş Farkı (Excel)
+        </Button>
       </section>
 
       {result && (
