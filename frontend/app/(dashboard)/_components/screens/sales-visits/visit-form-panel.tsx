@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { getFieldErrors } from "@/lib/api";
 import {
   describeSource,
+  formPerson,
   registryIdOf,
   type CustomerOption,
   type FirmContact,
@@ -313,7 +314,7 @@ export function VisitFormPanel({
     autoFill("employeeCount", contact.employeeCount?.toString());
 
     // Formda tek kişi var: en son görüşülen kişi
-    const person = contact.persons[0];
+    const person = contact.persons[0] ? formPerson(contact.persons[0]) : null;
     if (person && contact.personsFrom) {
       autoFill("contactName", person.fullName);
       autoFill("contactTitle", person.role);

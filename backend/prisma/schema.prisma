@@ -1784,6 +1784,8 @@ enum ContactSourceType {
   VISIT
   CHECKUP
   MANUAL
+  /// DİA cari kartındaki iletişim bilgileri (bir kerelik aktarım, 29 Aralık 2026)
+  CARI
 }
 
 /// Firma kaydı: cari (muhasebe) firmaları ve yetkili kullanıcıların eklediği firmalar.

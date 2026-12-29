@@ -6,7 +6,7 @@ import { CustomerNameInput } from "@/components/customer-name-input";
 import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import { getFieldErrors } from "@/lib/api";
-import { describeSource, registryIdOf, type FirmContact } from "@/lib/customers";
+import { describeSource, formPerson, registryIdOf, type FirmContact } from "@/lib/customers";
 
 import {
   amountInWords,
@@ -101,7 +101,7 @@ export function OfferFormPanel({
 
   /** Firma seçilince Kokpit'te kayıtlı ilk yetkili */
   function fillContactFromFirm(contact: FirmContact | null) {
-    const person = contact?.persons[0];
+    const person = contact?.persons[0] ? formPerson(contact.persons[0]) : null;
     if (!contact || !person) return;
        fillContact(
       person,

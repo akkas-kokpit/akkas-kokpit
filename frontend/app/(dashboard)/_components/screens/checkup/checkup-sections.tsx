@@ -12,6 +12,7 @@ import {
 } from "@/lib/checkups";
 import {
   describeSource,
+  formPersons,
   registryIdOf,
   type CustomerOption,
   type FirmContact,
@@ -286,7 +287,7 @@ export function CompanySection({
       (!hasAnyContact(values.contactPersons) ||
         JSON.stringify(values.contactPersons) === autoFilled.current.contacts)
     ) {
-      const persons: ContactPerson[] = contact.persons.map((person) => ({
+      const persons: ContactPerson[] = formPersons(contact.persons).map((person) => ({
         ...EMPTY_CONTACT,
         fullName: person.fullName,
         role: person.role ?? "",
