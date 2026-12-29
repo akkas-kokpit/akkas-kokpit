@@ -117,7 +117,17 @@ const USED = new Set<keyof ParameterValues>([
 ]);
 
 /** Sosyal yardımlardan hesapta kullanılanlar (Ek Ödeme → Yardım: 71 Yemek, 73 Çocuk, 74 Aile; muhtasar özel sağlık sigortası) */
-const USED_SOCIAL = new Set<keyof SocialValues>(["mealSgkDaily", "mealGvDaily", "mealDvDaily", "childSgkMonthly", "familySgkMonthly", "employerHealthInsuranceGvPercent"]);
+const USED_SOCIAL = new Set<keyof SocialValues>([
+  "mealSgkDaily",
+  "mealGvDaily",
+  "mealDvDaily",
+  "childSgkMonthly",
+  "childGvUnderSix",
+  "childGvMonthly",
+  "familySgkMonthly",
+  "kresGvMonthly",
+  "employerHealthInsuranceGvPercent",
+]);
 
 type NumKey = { [K in keyof ParameterValues]: ParameterValues[K] extends string ? K : never }[keyof ParameterValues];
 type FlagKey = { [K in keyof ParameterValues]: ParameterValues[K] extends boolean ? K : never }[keyof ParameterValues];
@@ -205,7 +215,7 @@ const ALLOWANCES: { title: string; fields: [keyof AllowanceValues, string, boole
 
 const SOCIAL: [keyof SocialValues, string, string?][][] = [
   [
-    ["mealSgkDaily", "Yemek Parası SSK Muafiyet Tutarı (Günlük)"],
+    ["mealSgkDaily", "Yemek Parası SSK Muafiyet Tutarı (Günlük)", "(Fiilen Çalışılan Gün; Nakit ve Kart)"],
     ["childSgkMonthly", "Çocuk Zammı SSK Muafiyet Tutarı (1 Çck / Aylık)", "(2 Çocuğa Kadar İstisna Uygulanır)"],
     ["familySgkMonthly", "Aile Zammı SSK Muafiyet Tutarı (Aylık)"],
     ["besGvPercent", "Bireysel Emeklilik GV Muafiyet Oranı %"],
@@ -213,10 +223,11 @@ const SOCIAL: [keyof SocialValues, string, string?][][] = [
     ["healthInsuranceGvPercent", "Özel Sağlık Sigortası GV Muafiyet Oranı %"],
   ],
   [
-    ["mealGvDaily", "Yemek Parası GV Muafiyet Tutarı (Günlük)"],
+    ["mealGvDaily", "Yemek Parası GV Muafiyet Tutarı (Günlük)", "(KDV Hariç; Kartla Ödemede KDV Dahil %10 Fazlası)"],
     ["mealDvDaily", "Yemek Parası DV Muafiyet Tutarı (Günlük)"],
-    ["childGvUnderSix", "Çocuk Zammı GV Muafiyet Tutarı (0-6 Yaş/Aylık)"],
-    ["childGvMonthly", "Çocuk Zammı GV Muafiyet Tutarı (1 Çck/Aylık)"],
+    ["childGvUnderSix", "Çocuk Zammı GV Muafiyet Tutarı (0-6 Yaş/Aylık)", "(Yaş Özlük Bilgisindeki Doğum Tarihinden; 2 Çocuğa Kadar)"],
+    ["childGvMonthly", "Çocuk Zammı GV Muafiyet Tutarı (1 Çck/Aylık)", "(6 Yaş Üstü; Doğum Tarihi Yoksa Bu Uygulanır)"],
+    ["kresGvMonthly", "Kreş Yardımı GV Muafiyet Tutarı (1 Çck/Aylık)", "(Bedel Doğrudan Kreşe Ödenirse; SGK'ya Tabi Değil)"],
     ["familyGvMonthly", "Aile Zammı GV Muafiyet Tutarı (Aylık)", "(Sadece Kamu Çalışanları İçin)"],
     ["employerHealthInsuranceGvPercent", "İşv Özel Sağlık Sig. GV Muafiyet Oranı"],
   ],
@@ -225,6 +236,7 @@ const SOCIAL: [keyof SocialValues, string, string?][][] = [
 const TABS = ["Gelir Vergisi Dilimleri", "Sigorta Matrah ve Oranları", "İhbar Tazminat Süreleri", "AGİ, Sakatlık İnd, Engelli, Eğitim Tazm.", "Sosyal Yardım Parametreleri"];
 
 const DISABLED_DEFAULTS = { disabledQuotaPercent: "3", disabledQuotaThreshold: "50", disabledPenalty: "37748" };
+const SOCIAL_DEFAULTS = { kresGvMonthly: "16515" };
 
 function fromSet(set: ParameterSet, copy: boolean, year?: number): Form {
   return {
@@ -254,7 +266,7 @@ function fromSet(set: ParameterSet, copy: boolean, year?: number): Form {
     ),
     notice: set.notice,
     allowances: { ...DISABLED_DEFAULTS, ...set.allowances },
-    social: set.social,
+    social: { ...SOCIAL_DEFAULTS, ...set.social },
   };
 }
 
@@ -506,7 +518,7 @@ export function ParametreScreen() {
                     {text}
                     {USED_SOCIAL.has(key) && <Used />}
                   </span>
-                  <NumField label={text} value={form.social[key]} disabled={readOnly} onChange={(v) => set({ social: { ...form.social, [key]: v ?? "0" } })} />
+                  <NumField label={text} value={form.social[key] ?? ""} disabled={readOnly} onChange={(v) => set({ social: { ...form.social, [key]: v ?? "0" } })} />
                 </div>
                 {note && <span className="text-xs italic text-muted-foreground md:pr-36 md:text-right">{note}</span>}
               </div>
