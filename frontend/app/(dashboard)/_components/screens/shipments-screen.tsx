@@ -181,7 +181,7 @@ export function ShipmentsScreen() {
     ];
 
     return (
-        <div className="flex flex-col gap-3">
+        <div className="compact-scale flex flex-col gap-3">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <CloseShipmentDialog
@@ -336,6 +336,7 @@ export function ShipmentsScreen() {
 
             {panel && options && (
                 <SidePanel
+                    compact
                     label={panel.mode === "edit" ? "Kargoyu düzenle" : "Yeni kargo"}
                     onClose={() => setPanel(null)}
                 >
@@ -408,7 +409,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 placeholder="Alıcı, gönderen veya takip no"
-                className="h-8 w-64 max-w-full rounded-lg border border-input bg-background pr-8 pl-8 text-sm placeholder:text-subtle"
+                className="h-8 w-64 max-w-full md:w-72 rounded-lg border border-input bg-background pr-8 pl-8 text-sm placeholder:text-subtle"
             />
             {value && (
                 <button
@@ -426,7 +427,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
 
 const th = "sticky top-0 z-10 bg-card px-3 py-2 font-medium shadow-[inset_0_-1px_0_var(--color-border)]";
 const td = "px-3 py-1.5 align-middle";
-const scrollBox = "max-h-[calc(100dvh-18rem)] min-h-64 overflow-auto";
+const scrollBox = "relative max-h-[calc(100dvh-18rem)] md:max-h-[calc(100dvh-23rem)] min-h-64 overflow-auto";
 
 /** Günü üstteki şeritten seçildiği için satırlarda yalnızca saat: "09:38" */
 function timeOnly(iso: string): string {

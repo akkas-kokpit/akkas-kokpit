@@ -92,7 +92,7 @@ function usePendingReturns(refreshKey: unknown) {
 
 // Araç geniş (plaka + model + bölge etiketi), açıklama dar: çoğu satırda boş
 const ROW_GRID =
-  "sm:grid sm:grid-cols-[minmax(240px,1.5fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,0.7fr)_260px] sm:items-center sm:gap-4";
+  "sm:grid sm:grid-cols-[minmax(240px,1.5fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,0.7fr)_260px] md:grid-cols-[minmax(200px,1.5fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,0.7fr)_232px] sm:items-center sm:gap-4";
 
 const BUTTON =
   "h-7 whitespace-nowrap rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50";
@@ -117,7 +117,7 @@ const BUTTON_EDIT = cn(
 
 /** Kırmızı çerçeveli: "Şimdi bitir" / "İptal et" */
 const BUTTON_DANGER =
-  "h-7 w-[88px] whitespace-nowrap rounded-md border border-red-300 px-2.5 text-center text-xs font-medium text-red-600 transition-colors hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:opacity-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950";
+  "h-7 w-[88px] md:w-[76px] whitespace-nowrap rounded-md border border-red-300 px-2.5 text-center text-xs font-medium text-red-600 transition-colors hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:opacity-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950";
 
 /** Kare ikon butonu: "Detay" */
 const ICON_BUTTON =

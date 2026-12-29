@@ -23,6 +23,8 @@ interface SidePanelProps {
    * verir; panel yine sağ kenarda ve tam boyda açılır. Telefonda etkisizdir.
    */
   zoom?: number;
+  /** Sayfası .compact-scale ile küçültülmüş ekranlar (Resepsiyon): bilgisayarda form da aynı ölçüde açılır */
+  compact?: boolean;
 }
 
 /**
@@ -43,6 +45,7 @@ export function SidePanel({
   showClose = true,
   size = "md",
   zoom,
+  compact = false,
 }: SidePanelProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // Tıklama gri alanda mı başladı? (Yazı seçerken fare dışarıda bırakılırsa panel kapanmasın)
@@ -102,6 +105,7 @@ export function SidePanel({
             : size === "lg"
               ? "sm:max-w-2xl"
               : "sm:max-w-lg",
+          compact && "compact-scale md:max-w-[400px]",
         )}
       >
         {showClose && (

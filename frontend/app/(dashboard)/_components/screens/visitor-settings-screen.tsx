@@ -58,7 +58,7 @@ export function VisitorSettingsScreen() {
     );
 
     return (
-        <div className="flex flex-col gap-3">
+        <div className="compact-scale flex flex-col gap-3">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <header className="flex flex-col gap-0.5 rounded-2xl border border-border bg-card px-4 py-2.5">

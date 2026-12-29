@@ -106,7 +106,7 @@ export function CallbackDialog({
             onClick={(event) => {
                 if (event.target === event.currentTarget) onClose();
             }}
-            className="m-auto w-[min(440px,calc(100vw-32px))] rounded-xl border border-border bg-popover p-0 text-foreground shadow-xl backdrop:bg-black/40"
+            className="m-auto w-[min(440px,calc(100vw-32px))] md:max-w-[360px] rounded-xl border border-border bg-popover p-0 text-foreground shadow-xl backdrop:bg-black/40"
         >
             {call && (
                 <>

@@ -196,7 +196,7 @@ function EntryTransport({ entry }: { entry: OverviewEntry }) {
   return (
     <span
       title={plate ? `${label} · ${plate}` : label}
-      className="inline-flex h-[22px] max-w-full items-center gap-1 justify-self-start rounded-md border border-border bg-background px-1.5 text-xs whitespace-nowrap"
+      className="inline-flex h-5.5 max-w-full items-center gap-1 justify-self-start rounded-md border border-border bg-background px-1.5 text-xs whitespace-nowrap"
     >
       <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       {entry.transportMode !== "PUBLIC_TRANSPORT" && (
@@ -290,10 +290,10 @@ export function DailyOverviewScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="vehicle-compact-scale flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1.5">
-          <h1 className="text-[26px] font-semibold tracking-tight">
+          <h1 className="text-[26px] font-semibold tracking-tight md:text-xl">
             Günlük görünüm
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -503,8 +503,8 @@ export function DailyOverviewScreen() {
                           className={cn(
                             "grid items-start gap-3 border-b border-secondary px-4 py-2.5 text-sm last:border-b-0",
                             mixed
-                              ? "grid-cols-[44px_136px_minmax(0,1fr)]"
-                              : "grid-cols-[44px_minmax(0,1fr)]",
+                              ? "grid-cols-[44px_136px_minmax(0,1fr)] md:grid-cols-[36px_116px_minmax(0,1fr)]"
+                              : "grid-cols-[44px_minmax(0,1fr)] md:grid-cols-[36px_minmax(0,1fr)]",
                           )}
                         >
                           <span

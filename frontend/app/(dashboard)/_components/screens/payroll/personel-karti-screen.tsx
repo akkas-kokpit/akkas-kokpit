@@ -102,6 +102,13 @@ const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString
 /* Form parçaları (DİA düzeni: etiket solda, alan sağda)                     */
 /* ------------------------------------------------------------------------ */
 
+/** Bugün itibarıyla 6 yaşını doldurmamış çocuk sayısı (bordroda her ayın başına göre hesaplanır) */
+function underSixCount(children: { birthDate: string | null }[]) {
+  const limit = new Date();
+  limit.setFullYear(limit.getFullYear() - 6);
+  return children.filter((c) => c.birthDate && new Date(c.birthDate) > limit).length;
+}
+
 function Row({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
     <label className={cn("grid grid-cols-[10.5rem_minmax(0,1fr)] items-center gap-2 text-sm", className)}>
@@ -711,8 +718,20 @@ export function PersonelKartiScreen() {
                       onChange={(e) => set("childrenCount")(Math.max(0, Math.min(20, Number(e.target.value) || 0)))}
                       className="h-8 w-24 text-right"
                     />
-                    <span className="text-xs text-muted-foreground">Kişi Kartı&apos;nda {pr.children.length} çocuk kayıtlı</span>
+                    <span className="text-xs text-muted-foreground">
+                      Kişi Kartı&apos;nda {pr.children.length} çocuk kayıtlı
+                      {pr.children.length > 0 && (
+                        <>
+                          {" "}· 0-6 yaş: {underSixCount(pr.children)}
+                          {pr.children.some((c) => !c.birthDate) && " · doğum tarihi eksik olan 6 yaş üstü sayılır"}
+                        </>
+                      )}
+                    </span>
                   </Row>
+                  <p className="ml-[11rem] text-xs text-muted-foreground">
+                    Çocuk yardımında SGK ve gelir vergisi muafiyeti en çok 2 çocuk için; 0-6 yaş ve 6 yaş üstü tutarları Personel
+                    Parametreleri&apos;nden. Yaş, Kişi Kartı&apos;ndaki doğum tarihinden bulunur.
+                  </p>
                 </div>
                 <div className="flex flex-col gap-2">
                   <h3 className="text-sm font-semibold">İletişim ve banka</h3>

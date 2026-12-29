@@ -236,7 +236,7 @@ export function VehicleRequestsScreen() {
     const openCount = (pending ?? []).filter((request) => !request.isExpired).length;
 
     return (
-        <div className="flex flex-col gap-6">
+        <div className="vehicle-compact-scale flex flex-col gap-6">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <ConfirmDialog
@@ -343,7 +343,7 @@ export function VehicleRequestsScreen() {
             <div
                 className={cn(
                     "grid items-start gap-4",
-                    selected && "lg:grid-cols-[minmax(0,1fr)_400px]",
+                    selected && "lg:grid-cols-[minmax(0,1fr)_320px]",
                 )}
             >
                 <section

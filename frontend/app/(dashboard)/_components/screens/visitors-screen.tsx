@@ -270,7 +270,7 @@ export function VisitorsScreen() {
     ];
 
     return (
-        <div className="flex flex-col gap-2">
+        <div className="compact-scale flex flex-col gap-2">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <ConfirmDialog
@@ -462,6 +462,7 @@ export function VisitorsScreen() {
 
             {panel && options && (
                 <SidePanel
+                    compact
                     label={panel.mode === "edit" ? "Ziyareti düzenle" : "Yeni ziyaretçi"}
                     onClose={() => setPanel(null)}
                 >
@@ -522,7 +523,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 placeholder="Ad, firma veya ziyaret edilen"
-                className="h-8 w-64 max-w-full rounded-lg border border-input bg-background pr-8 pl-8 text-sm placeholder:text-subtle"
+                className="h-8 w-64 max-w-full md:w-72 rounded-lg border border-input bg-background pr-8 pl-8 text-sm placeholder:text-subtle"
             />
             {value && (
                 <button
@@ -570,7 +571,7 @@ function VisitTable({
                     : "Giriş";
 
     return (
-        <div className="max-h-[calc(100dvh-18rem)] min-h-64 overflow-auto">
+        <div className="relative max-h-[calc(100dvh-18rem)] md:max-h-[calc(100dvh-19.5rem)] min-h-64 overflow-auto">
             <table className="w-full min-w-[860px] border-collapse text-sm">
                 <thead>
                     <tr className="text-left text-xs text-muted-foreground">

@@ -1323,6 +1323,8 @@ type SheetForPay = {
   employerPaidSickDays: number;
   /** Rapor günü (işverenin ödeyeceği gün parametreden bulunurken) */
   sickDays?: unknown;
+  /** Fiilen çalışılan gün (yemek yardımı muafiyeti) */
+  workedDays?: number;
   lateDeductionMinutes: number;
 };
 
@@ -1371,47 +1373,79 @@ type CardForPay = NonNullable<Awaited<ReturnType<typeof prisma.payrollWageCard.f
   disability?: DisabilityInfo;
   /** Personel Kartı → çocuk sayısı (çocuk yardımı SGK muafiyeti, en çok 2 çocuk) */
   childrenCount?: number;
+  /** Özlük bilgilerindeki çocukların doğum tarihleri (0-6 yaş GV muafiyeti) */
+  childBirthDates?: (Date | null)[];
 };
 
 /** Muafiyeti Personel Parametreleri'nden gelen yardımlar: işlem kodu ya da adından */
-export function aidKindOf(row: { code?: string | null; title: string }): "MEAL" | "CHILD" | "FAMILY" | null {
+export type AidKind = "MEAL" | "CHILD" | "FAMILY" | "KRES";
+export function aidKindOf(row: { code?: string | null; title: string }): AidKind | null {
   if (row.code === "71" || /yemek/i.test(row.title)) return "MEAL";
+  if (row.code === "76" || /kreş|kres|gündüz bakım/i.test(row.title)) return "KRES";
   if (row.code === "73" || /çocuk|cocuk/i.test(row.title)) return "CHILD";
   if (row.code === "74" || /aile/i.test(row.title)) return "FAMILY";
   return null;
 }
 
+/** Çocuk bilgisi: kaç çocuk ve bunların kaçı ay başında 6 yaşını doldurmamış */
+export type ChildInfo = { count: number; underSix: number };
+
+/** Personel Kartı'ndaki çocuk sayısı ve özlük bilgilerindeki çocuk doğum tarihlerinden */
+export function childInfoOf(childrenCount: number, birthDates: (Date | null)[], year: number, month: number): ChildInfo {
+  const monthStart = Date.UTC(year, month - 1, 1);
+  const sixYearsAgo = Date.UTC(year - 6, month - 1, 1);
+  const underSix = birthDates.filter((d) => d && d.getTime() > sixYearsAgo && d.getTime() <= monthStart + 31 * 86400000).length;
+  const count = Math.max(childrenCount, birthDates.length);
+  return { count, underSix: Math.min(underSix, count) };
+}
+
 /**
  * Yardımın (nete eklenen, vergisiz kabul edilen kalem) muafiyet sınırları
  * (Personel Parametreleri → Sosyal Yardım). Sınırı aşan kısım brüte girer:
- * - Yemek: SGK / GV / DV günlük muafiyet × prim günü
- * - Çocuk: SGK aylık muafiyet × çocuk sayısı (en çok 2); GV ve DV'ye tabi (özel sektör)
+ * - Yemek (GVK 23/8, SGK SSİY 80): SGK / GV / DV günlük muafiyet × fiilen çalışılan gün
+ * - Çocuk: SGK aylık muafiyet (asgari ücretin %2'si) × en çok 2 çocuk; GV muafiyeti
+ *   0-6 yaş ve 6 yaş üstü için ayrı tutar, en çok 2 çocuk (önce 0-6 yaş); DV'ye tabi
  * - Aile: SGK aylık muafiyet; GV ve DV'ye tabi (GV muafiyeti yalnız kamu)
+ * - Kreş / gündüz bakımevi (GVK 23/1-16): bedel doğrudan kreşe ödenirse SGK'ya tabi
+ *   değil; GV muafiyeti çocuk başı aylık tutar × 0-6 yaş çocuk sayısı; DV'ye tabi
  * Dönen tutarlar brüte eklenen ve matrahlardan düşülecek kısımlardır.
  */
 export function aidExemptions(
-  aids: { kind: "MEAL" | "CHILD" | "FAMILY"; amount: Money }[],
+  aids: { kind: AidKind; amount: Money }[],
   params: PayrollYearParams,
-  premiumDays: number,
-  childrenCount: number,
+  mealDays: number,
+  children: ChildInfo | number,
 ) {
   const e = params.exemptions;
-  let gross = ZERO;
+  const child = typeof children === "number" ? { count: children, underSix: 0 } : children;
+  const total = (kind: AidKind) => aids.filter((a) => a.kind === kind).reduce((t, a) => t + a.amount, ZERO);
+  const meal = total("MEAL");
+  const childAid = total("CHILD");
+  const family = total("FAMILY");
+  const kres = total("KRES");
+  const gross = meal + childAid + family + kres;
+  if (!e) return { gross, sgkExcluded: gross, taxExcluded: gross, stampExcluded: gross };
+  const days = Math.max(0, mealDays);
+  const daily = (value: string) => ratio(money(value), days, 1);
+  const eligible = Math.min(2, Math.max(0, child.count));
+  const young = Math.min(child.underSix, eligible);
   let sgkExcluded = ZERO;
   let taxExcluded = ZERO;
   let stampExcluded = ZERO;
-  const total = (kind: string) => aids.filter((a) => a.kind === kind).reduce((t, a) => t + a.amount, ZERO);
-  const meal = total("MEAL");
-  const child = total("CHILD");
-  const family = total("FAMILY");
-  gross = meal + child + family;
-  if (!e) return { gross, sgkExcluded: gross, taxExcluded: gross, stampExcluded: gross };
-  const daily = (value: string) => ratio(money(value), premiumDays, 1);
+  // Yemek
   sgkExcluded += min(meal, daily(e.mealSgkDaily));
   taxExcluded += min(meal, daily(e.mealGvDaily));
   stampExcluded += min(meal, daily(e.mealDvDaily));
-  sgkExcluded += min(child, ratio(money(e.childSgkMonthly), Math.min(2, Math.max(0, childrenCount)), 1));
+  // Çocuk
+  sgkExcluded += min(childAid, ratio(money(e.childSgkMonthly), eligible, 1));
+  taxExcluded += min(childAid, ratio(money(e.childGvUnderSix), young, 1) + ratio(money(e.childGvMonthly), eligible - young, 1));
+  // Aile
   sgkExcluded += min(family, money(e.familySgkMonthly));
+  // Kreş: doğrudan kreşe ödenen bedel prime tabi değil
+  sgkExcluded += kres;
+  // Kreş okul öncesi: 0-6 yaş çocuk sayısı (doğum tarihi hiç girilmemişse çocuk sayısı, en az 1)
+  const kresChildren = child.underSix > 0 ? child.underSix : Math.max(1, child.count);
+  taxExcluded += min(kres, ratio(money(e.kresGvMonthly), kresChildren, 1));
   return { gross, sgkExcluded, taxExcluded, stampExcluded };
 }
 
@@ -1476,7 +1510,7 @@ export function incentiveFor(code: string | null | undefined, disabled: boolean)
  * "Emekli (SGDP)" → sgdp, "Çırak" ve "Stajyer" (3308 sayılı Kanun) → trainee
  */
 async function insuranceFlags(userIds: number[]) {
-  const [rows, sgkPeople] = await Promise.all([
+  const [rows, sgkPeople, children] = await Promise.all([
     prisma.payrollPersonnelCard.findMany({
       where: { userId: { in: userIds } },
       select: {
@@ -1494,9 +1528,16 @@ async function insuranceFlags(userIds: number[]) {
       where: { userId: { in: userIds }, kanunNo: { not: null } },
       select: { userId: true, kanunNo: true },
     }),
+    // Özlük bilgilerindeki çocuklar (0-6 yaş çocuk yardımı GV muafiyeti)
+    prisma.dependent.findMany({
+      where: { userId: { in: userIds }, relation: "CHILD" },
+      select: { userId: true, birthDate: true },
+    }),
   ]);
   const cardOf = new Map(rows.map((row) => [row.userId, row]));
   const kanunOf = new Map(sgkPeople.map((row) => [row.userId, row.kanunNo]));
+  const birthDatesOf = new Map<number, (Date | null)[]>();
+  for (const child of children) birthDatesOf.set(child.userId, [...(birthDatesOf.get(child.userId) ?? []), child.birthDate]);
   return (userId: number) => {
     const card = cardOf.get(userId);
     const group = card?.insuranceGroup;
@@ -1505,6 +1546,7 @@ async function insuranceFlags(userIds: number[]) {
       trainee: group === "CIRAK" || group === "STAJYER",
       incentive: kanunOf.get(userId) ?? null,
       childrenCount: card?.childrenCount ?? 0,
+      childBirthDates: birthDatesOf.get(userId) ?? [],
       disability: card
         ? {
             apply: card.applyDisabilityDeduction,
@@ -1599,8 +1641,9 @@ function computeSlip(
   const aid = aidExemptions(
     aidRows.map((row) => ({ kind: aidKindOf(row)!, amount: amountOf(row) })),
     params,
-    sheet.premiumDays,
-    card.childrenCount ?? 0,
+    // Yemek muafiyeti fiilen çalışılan gün üzerinden (puantajda yoksa prim günü)
+    sheet.workedDays && sheet.workedDays > 0 ? sheet.workedDays : sheet.premiumDays,
+    childInfoOf(card.childrenCount ?? 0, card.childBirthDates ?? [], year, month),
   );
   const exclusions = { sgkExcluded: aid.sgkExcluded, taxExcluded: aid.taxExcluded, stampExcluded: aid.stampExcluded };
   const grossWithout = max(

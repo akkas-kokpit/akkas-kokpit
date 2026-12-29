@@ -10,7 +10,8 @@
  * - Kesinti, Net     → netten düşülür (avans, icra, nafaka…)
  * - Kesinti, Brüt    → brütten düşülür
  * - Yardım, Net      → nete eklenir (vergisiz); 71 Yemek, 73 Çocuk, 74 Aile yardımında
- *   yalnız Personel Parametreleri → Sosyal Yardım muafiyetine kadar, aşan kısım SGK ve vergiye girer
+ *   yalnız Personel Parametreleri → Sosyal Yardım muafiyetine kadar, aşan kısım SGK ve vergiye girer;
+ *   76 Kreş Yardımı: doğrudan kreşe ödenen bedel SGK’ya tabi değil, GV muafiyeti çocuk başı aylık tutara kadar
  * - Yardım, Brüt     → brüte eklenir
  * Tutar boş bırakılıp Ödeme Türü Gün/Saat ile birim girilirse tutar ücretten
  * bulunur: Gün = aylık brüt / ay gün sayısı × birim, Saat = aylık brüt / (ay gün sayısı ×

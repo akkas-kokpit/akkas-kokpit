@@ -586,6 +586,7 @@ const parameterBody = z.object({
     mealSgkDaily: dec("Yemek parası SSK muafiyeti"),
     mealGvDaily: dec("Yemek parası GV muafiyeti"),
     mealDvDaily: dec("Yemek parası DV muafiyeti"),
+    kresGvMonthly: dec("Kreş yardımı GV muafiyeti").default("16515"),
     childSgkMonthly: dec("Çocuk zammı SSK muafiyeti"),
     childGvUnderSix: dec("Çocuk zammı GV muafiyeti (0-6 yaş)"),
     childGvMonthly: dec("Çocuk zammı GV muafiyeti"),

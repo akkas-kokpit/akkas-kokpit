@@ -797,10 +797,10 @@ export function AssignmentsScreen() {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="vehicle-compact-scale flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1.5">
-          <h1 className="text-[26px] font-semibold tracking-tight">Atamalar</h1>
+          <h1 className="text-[26px] font-semibold tracking-tight md:text-xl">Atamalar</h1>
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {isLoading
               ? "Yükleniyor..."
@@ -830,7 +830,7 @@ export function AssignmentsScreen() {
                   aria-pressed={isSelected}
                   onClick={() => changeDate(day.value)}
                   className={cn(
-                    "h-[34px] rounded-[7px] px-3.5 text-[13px] transition-colors",
+                    "h-8.5 rounded-[7px] px-3.5 text-[13px] transition-colors",
                     isSelected
                       ? "bg-input font-medium text-foreground"
                       : "text-muted-foreground hover:text-foreground",
@@ -1086,7 +1086,7 @@ export function AssignmentsScreen() {
                 {regionLabel(activeRegion as Region)} bölgesinde boş araç yok.
               </p>
             ) : (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-2">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-2 md:grid-cols-[repeat(auto-fill,minmax(160px,1fr))]">
                 {poolInRegion.map((card) => (
                   <VehicleDayCard
                     key={card.vehicle.id}
@@ -1130,7 +1130,7 @@ export function AssignmentsScreen() {
             </div>
 
             {listedInRegion.length > 0 && (
-              <div className="relative w-full max-w-[320px]">
+              <div className="relative w-full max-w-[320px] md:max-w-[240px]">
                 <Search
                   className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
                   aria-hidden
@@ -1214,7 +1214,7 @@ export function AssignmentsScreen() {
                 aria-hidden
                 className="absolute inset-0 bg-black/40 animate-in fade-in"
               />
-              <aside className="relative h-full w-full max-w-[420px] overflow-y-auto border-l border-border bg-background p-4 shadow-2xl animate-in slide-in-from-right">
+              <aside className="vehicle-compact-scale relative h-full w-full max-w-[420px] md:max-w-[340px] overflow-y-auto border-l border-border bg-background p-4 shadow-2xl animate-in slide-in-from-right">
                 <AssignmentFormPanel
                   key={
                     target.mode === "edit"

@@ -257,7 +257,7 @@ export function VisitorCalendar({
                 </p>
             )}
 
-            <div className={cn("grid", detailOpen && "lg:grid-cols-[minmax(0,1fr)_20rem]")}>
+            <div className={cn("grid", detailOpen && "lg:grid-cols-[minmax(0,1fr)_17rem]")}>
                 {/* Ay ızgarası */}
                 <div className="min-w-0 p-2">
                     <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-border bg-border">
@@ -286,7 +286,7 @@ export function VisitorCalendar({
                                     aria-pressed={isSelected}
                                     aria-label={`${longDay(date)}, ${list.length} ziyaret`}
                                     className={cn(
-                                        "flex min-h-12 flex-col gap-0.5 p-1 text-left transition-colors sm:min-h-[5.25rem]",
+                                        "flex min-h-12 flex-col gap-0.5 p-1 text-left transition-colors sm:min-h-[5.25rem] md:min-h-[4.25rem]",
                                         inMonth ? (isWeekend ? "bg-secondary/30" : "bg-card") : "bg-card/60",
                                         "hover:bg-secondary/60",
                                         isSelected && "relative z-[1] ring-2 ring-primary ring-inset",
@@ -521,7 +521,7 @@ function DayDetail({
                 </div>
             </div>
 
-            <div className="overflow-auto p-3 pt-2 lg:max-h-[calc(100dvh-16rem)]">
+            <div className="overflow-auto p-3 pt-2 lg:max-h-[calc(100dvh-22rem)]">
                 {loading ? (
                     <p className="py-4 text-sm text-muted-foreground">Yükleniyor...</p>
                 ) : view === "list" ? (
