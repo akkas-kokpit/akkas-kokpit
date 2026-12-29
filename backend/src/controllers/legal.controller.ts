@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 
+import type { Permission } from "../constants/permissions.js";
 import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import type { LegalCaseImportRow, LegalDocumentTypeValue } from "../schemas/legal.schema.js";
 import { auditLogService } from "../services/audit-log.service.js";
@@ -44,7 +45,12 @@ export class LegalController {
         const { id, permissions } = userOf(req);
         return this.isPrivate
             ? { id, viewAll: permissions.includes("legal-private:manage-all"), isPrivate: true }
-            : { id, viewAll: permissions.includes("legal:view-all") };
+            : { id, viewAll: permissions.includes("legal-cases:manage-all") };
+    }
+
+    /** Dosya ekleyen kişi firmaların, Avukatlar sekmesini gören kişi hem firmaların hem avukatların tamamını görür */
+    private seesAll(req: Request<unknown>, ...permissions: Permission[]): boolean {
+        return permissions.some((permission) => userOf(req).permissions.includes(permission));
     }
 
     /** Kayıt yazılamazsa işlem bozulmasın: hata sadece konsola düşer */
@@ -79,7 +85,12 @@ export class LegalController {
     /* ------------------------------- Firmalar ------------------------------- */
 
     listCompanies = handle(async (req, res) => {
-        res.status(HTTP_STATUS.OK).json({ companies: await this.service.listCompanies(this.actorOf(req)) });
+        res.status(HTTP_STATUS.OK).json({
+            companies: await this.service.listCompanies(
+                this.actorOf(req),
+                this.seesAll(req, "legal-cases:manage", "legal-lawyers:view"),
+            ),
+        });
     });
 
     createCompany = handle(async (req, res) => {
@@ -97,7 +108,9 @@ export class LegalController {
     /* ------------------------------- Avukatlar ------------------------------ */
 
     listLawyers = handle(async (req, res) => {
-        res.status(HTTP_STATUS.OK).json({ lawyers: await this.service.listLawyers(this.actorOf(req)) });
+        const actor = this.actorOf(req);
+        const viewAll = this.seesAll(req, "legal-cases:manage-all", "legal-lawyers:view");
+        res.status(HTTP_STATUS.OK).json({ lawyers: await this.service.listLawyers({ ...actor, viewAll }) });
     });
 
     listCandidates = handle(async (_req, res) => {

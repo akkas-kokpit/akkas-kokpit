@@ -44,6 +44,7 @@ export function LegalCaseDialog({
   clients = [],
   lawyers: companyLawyers = [],
   privateOptions,
+  lockedLawyerId,
   defaults,
   onClose,
   onSaved,
@@ -56,6 +57,8 @@ export function LegalCaseDialog({
   lawyers?: Pick<LegalLawyer, "id" | "name" | "selectable" | "companyIds">[];
   /** Doluysa özel dosya: firma yerine dosya muhatabı seçilir, avukat dosyayı ekleyendir */
   privateOptions?: LegalPrivateOptions;
+  /** Verilirse avukat değiştirilemez: kendi dosyasını yöneten, dosyanın avukatıdır */
+  lockedLawyerId?: number | null;
   /** Listede seçili firma ve avukat yeni dosyaya gelir */
   defaults?: { owner: string; lawyerId: number | null };
   onClose: () => void;
@@ -64,14 +67,14 @@ export function LegalCaseDialog({
   const isPrivate = privateOptions !== undefined;
   const people = privateOptions?.people ?? [];
   const lawyers = privateOptions?.lawyers.map((l) => ({ ...l, companyIds: [] })) ?? companyLawyers;
-  const lawyerLocked = isPrivate && !privateOptions.canChooseLawyer;
+  const lawyerLocked = lockedLawyerId !== undefined || (isPrivate && !privateOptions.canChooseLawyer);
   /** Kendi dosyasını yöneten muhatap, dosyayı başkasına geçiremez */
-  const personLocked = lawyerLocked && item !== null && item.lawyer?.id !== privateOptions.ownLawyerId;
+  const personLocked = isPrivate && lawyerLocked && item !== null && item.lawyer?.id !== privateOptions.ownLawyerId;
   const [owner, setOwner] = useState(item && !isPrivate ? ownerKey(item) : (defaults?.owner ?? ""));
   const [personId, setPersonId] = useState(String(item?.person?.id ?? ""));
   const [newClient, setNewClient] = useState("");
   const [lawyerId, setLawyerId] = useState(
-    String(item?.lawyer?.id ?? defaults?.lawyerId ?? privateOptions?.ownLawyerId ?? ""),
+    String(item?.lawyer?.id ?? lockedLawyerId ?? defaults?.lawyerId ?? privateOptions?.ownLawyerId ?? ""),
   );
   const [type, setType] = useState<LegalCaseType>(item?.type ?? "LAWSUIT");
   const [status, setStatus] = useState<LegalCaseStatus>(item?.status ?? "PENDING");
@@ -140,7 +143,7 @@ export function LegalCaseDialog({
             companyId: isPrivate ? null : companyId,
             clientName: isPrivate ? null : clientName,
             ...(isPrivate && { personId: Number(personId) }),
-            lawyerId: selectedLawyer ? Number(selectedLawyer) : null,
+            lawyerId: lockedLawyerId ?? (selectedLawyer ? Number(selectedLawyer) : null),
             type,
             status,
             subject: nullable(subject),
@@ -218,6 +221,8 @@ export function LegalCaseDialog({
               ? lawyerLocked
                 ? "Özel dosyayı davanın avukatı ekler."
                 : "Avukatın da Özel Dosyalar izni olmalı."
+              : lawyerLocked
+                ? "Dosyanın avukatı sizsiniz."
               : Number(owner)
                 ? "Seçilen firmaya bakan avukatlar listelenir."
                 : undefined

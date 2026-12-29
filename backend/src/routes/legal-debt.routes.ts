@@ -22,13 +22,12 @@ import {
 
 /**
  * Hukuk Takip → Alacak Takibi (/api/legal/debts). Oturum kontrolü legal.routes.ts'te.
- * - legal:view          yalnızca avukatı olduğu alacak dosyaları
  * - legal-debts:view    bütün alacak dosyaları (davalar görünmez)
  * - legal-debts:manage  ekler, düzenler, Excel'den yükler
  */
 export const legalDebtRouter = Router();
 
-const view = requirePermission("legal:view");
+const view = requirePermission("legal-debts:view");
 const manage = requirePermission("legal-debts:manage");
 
 legalDebtRouter.get("/", view, c.list);

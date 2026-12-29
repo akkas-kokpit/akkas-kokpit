@@ -11,11 +11,11 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 
 type IdParams = { id: string };
 
-/** "Alacak Takibi: görüntüle" izni olmayan yalnızca avukatı olduğu dosyaları görür */
+/** Alacak Takibi iznini rota arar; izni olan bütün alacakları görür */
 function actorOf(req: Request<unknown>): LegalActor {
     const user = req.user;
     if (!user?.id) throw new Error("Authenticated user information is missing.");
-    return { id: user.id, viewAll: user.permissions.includes("legal-debts:view") };
+    return { id: user.id, viewAll: true };
 }
 
 function handle<P = Record<string, string>>(fn: (req: Request<P>, res: Response) => Promise<void>) {

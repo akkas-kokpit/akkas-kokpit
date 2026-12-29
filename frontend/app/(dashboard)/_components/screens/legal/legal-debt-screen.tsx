@@ -58,8 +58,8 @@ function DebtDetail({ id }: { id: number }) {
   const user = useSessionUser();
   const router = useRouter();
   const canManage = hasPermission(user, "legal-debts:manage");
-  // Tahsilat ekibi mahkeme dosyalarını göremez; alacağın avukatı kendi dosyasını görür
-  const canOpenCase = hasPermission(user, "legal:view-all") || !hasPermission(user, "legal-debts:view");
+  // Tahsilat ekibi mahkeme dosyalarını göremez
+  const canOpenCase = hasPermission(user, "legal-cases:manage-all");
 
   const [debt, setDebt] = useState<LegalDebtDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

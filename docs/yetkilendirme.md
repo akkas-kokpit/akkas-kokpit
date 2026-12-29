@@ -154,14 +154,15 @@ Sonra tarayıcıda:
 
 - **Sayfa:** `/hukuk`. Sekmeler: Alacak Takibi, Hukuki Dosyalar, Özel Dosyalar, Avukatlar. Hukuki Dosyalar avukatların listesidir: firma (ya da müşteri) ve avukat seçilir, altında mahkeme ve icra dosyaları listelenir. Satıra tıklayınca `/hukuk/<id>`: son durum notları, duruşmalar, son tarihler, masraflar, belgeler.
 - **İzinler** (Yetkilendirme → Hukuk Takip):
-  - **Kendi davalarını görüntüle** (`legal:view`): sayfayı açar; kişi yalnızca avukat olarak seçildiği dosyaları görür, değiştiremez.
-  - **Tüm davaları görüntüle** (`legal:view-all`): bütün dosyaları görür, değiştiremez.
-  - **Hukuk kayıtlarını yönet** (`legal:manage`): bütün dosyaları görür, ekler, düzenler, kaldırır; avukatların firmalarını belirler.
-  - Son ikisi sayfayı kendiliğinden açar (`IMPLIED_PERMISSIONS`). Migration üçünü de Admin rolüne ekler.
+  - Her sekmenin kendi izni vardır; bir sekmenin izni ötekini açmaz. "Yönet" aynı sekmenin "görüntüle"sini kendiliğinden açar.
+  - **Hukuki Dosyalar:** `legal-cases:view` (avukatı olduğu dosyaları görür), `legal-cases:manage` (onları düzenler, kendi adına yeni dosya ekler, avukatı değiştiremez), `legal-cases:manage-all` (herkesinkini görür ve düzenler, Excel'den yükler).
+  - **Alacak Takibi:** `legal-debts:view`, `legal-debts:manage`. **Avukatlar:** `legal-lawyers:view`, `legal-lawyers:manage`. **Özel Dosyalar:** `legal-private:*` (aşağıda).
+  - Sayfa izni `legal:view` Yetkilendirme'de görünmez; sekme izinlerinden biri verilince açılır (`IMPLIED_PERMISSIONS` ve frontend `PAGE_OPENED_BY`).
+  - 29.12.2026'da eski `legal:view`, `legal:view-all`, `legal:manage` izinleri kaldırıldı; migration `20261229100000_hukuk_sekme_izinleri` karşılıklarını yazar.
 - **Görme kuralı backend'de:** `legal.repository.ts` → `caseScope`. Başkasının dosyası adresle açılmak istenirse 404 döner; belgeler de aynı kuraldan geçer.
 - **Dosyanın sahibi** ya grup firması (`companyId`) ya da davasını takip ettiğimiz müşteridir (`clientName`, serbest metin); ikisi birden olmaz. Müşteri, kişi kartlarındaki firma listesine eklenmez.
 - **Pasif** (`passiveAt`): kişi elle alır, "Yeniden aktif yap" ile geri döner. Satır gri ve en altta durur; uyarılara ve aktif dosya sayısına girmez. Dosya durumundan ve takipsizlikten bağımsızdır.
-- **Excel'den yükle** (`legal:manage`): avukatların "HUKUK DOSYA" listesi (`utils/legal-case-import.ts`). Her sekmenin firması / müşterisi ve avukatı ekranda seçilir, gri satır pasif gelir, "Dosya borcu" hücresinden tutar, yatan para ve itiraz / takipsizlik ayrılır. Aynı birim ve dosya no ikinci kez eklenmez.
+- **Excel'den yükle** (`legal-cases:manage-all`): avukatların "HUKUK DOSYA" listesi (`utils/legal-case-import.ts`). Her sekmenin firması / müşterisi ve avukatı ekranda seçilir, gri satır pasif gelir, "Dosya borcu" hücresinden tutar, yatan para ve itiraz / takipsizlik ayrılır. Aynı birim ve dosya no ikinci kez eklenmez.
 - **Avukatlar:** unvanında (`JobTitle.nameTr`) "avukat" geçen aktif kişilerin kaydı liste açılınca oluşur. Unvanı farklı olan Kokpit kişisi "Avukat ekle" ile seçilir; dışarıdan avukat/büro eklenmez. Ad, telefon ve e-posta kişi kartından okunur. Listeden çıkarılan ya da pasif olan avukat yeni dosyada seçilemez, eski dosyalarında kalır.
 - **Avukatın baktığı firmalar:** seçilmezse bütün firmalar. Bu seçim yalnızca dosyada hangi avukatların çıkacağını belirler, görme yetkisi vermez.
 - **Firmalar** kişi kartı ve bordrodaki listenin kendisidir (`GroupCompany`). Üst/alt firma ayrımı 24.12.2026'da kaldırıldı: bütün firmalar tek düz listedir; veritabanındaki `parentId` alanı duruyor ama Hukuk Takip onu kullanmaz.
@@ -174,12 +175,12 @@ Sonra tarayıcıda:
 - **Ne için:** çalışanların kişisel dosyaları (miras davası gibi). `/hukuk?sekme=ozel`, ayrıntı `/hukuk/ozel/<id>`. Firma yerine **dosya muhatabı** (`personId`) seçilir. Dosyayı davanın avukatı ekler; avukatı kendisi olur. "Herkesinkini yöneten" ise avukatı seçerek ekler.
 - **İzinler:** `legal-private:view` (kendi dosyasını görür), `legal-private:manage` (kendi dosyasını düzenler, avukatsa yeni ekler), `legal-private:manage-all` (herkesinkini görür ve düzenler). Üstteki alttakini ve sayfayı kendiliğinden açar. Migration hiçbirini Admin'e eklemez.
 - **"Kendi dosyası":** muhatabı ya da avukatı olduğu dosya; ekleyen olmak görmeye yetmez. Muhatabın ve avukatın da en az `legal-private:view` izni olmalıdır.
-- **Ayrım:** kayıtlar `LegalCase` tablosundadır (`isPrivate`). `caseScope` olağan uçlarda bunları hiç getirmez; "tüm davalar" izni açmaz. Özel dosyalar yalnızca `/api/legal/private` uçlarından gelir. İşlem kayıtlarına ad yazılmaz, yalnızca dosya ID'si yazılır.
+- **Ayrım:** kayıtlar `LegalCase` tablosundadır (`isPrivate`). `caseScope` olağan uçlarda bunları hiç getirmez; Hukuki Dosyalar izinleri açmaz. Özel dosyalar yalnızca `/api/legal/private` uçlarından gelir. İşlem kayıtlarına ad yazılmaz, yalnızca dosya ID'si yazılır.
 
 ### Alacak Takibi sekmesi
 
 - **Ne için:** borcunu ödemeyen müşteriler (`/hukuk?sekme=alacak`, ayrıntı `/hukuk/alacak/<id>`). Müşteri bize borçluysa buraya, diğer hukuki işler Dosyalar'a girilir.
-- **İzinler:** `legal-debts:view` ve `legal-debts:manage`. Tahsilat ekibine bunlar verilir; mahkeme davalarını görmezler. "Tüm davaları görüntüle" ve "Hukuk kayıtlarını yönet" bunları da kendiliğinden açar. Yalnızca "kendi davaları" izni olan avukat, avukatı olduğu alacak dosyalarını görür (`legal-debt.repository.ts` → `debtScope`).
+- **İzinler:** `legal-debts:view` ve `legal-debts:manage`. Tahsilat ekibine bunlar verilir; mahkeme davalarını görmezler. Hukuki Dosyalar izinleri bu sekmeyi açmaz. İzni olan bütün alacakları görür.
 - **Aşamalar:** İhtar, Arabuluculuk, İcra, Hukuki dosyaya aktarıldı, Kapandı. "Aşama değiştir" her geçişi tarihiyle `LegalDebtStep`'e yazar; yalnızca son aşama geri alınabilir. Kapatırken sonuç zorunludur.
 - **Hukuki dosyaya aktarma** (yalnızca icradan, `POST /debts/:id/transfer`): Hukuki Dosyalar'da dosya açılır, notlar ve belgeler kopyalanır; ödemeler, aşamalar, tebliğ ve iletişim bağlı kayıttan (`LegalCase.debtId`) gösterilir. Alacak burada da kalır. Aynı birim ve dosya no zaten varsa onayla o dosyaya eklenir, dolu alanları değişmez. Aşama geri alınırsa bağ kopar, hukuki dosya silinmez.
 - **İhtar tarihleri:** `noticeSentAt` ihtar aşamasının tarihiyle aynı tutulur; `noticeDeliveredAt` (tebliğ tarihi) yalnızca "Tebliğ edildi" iken girilir ve gönderim tarihinden önce olamaz.

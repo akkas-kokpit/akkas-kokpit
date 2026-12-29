@@ -77,7 +77,8 @@ export function LegalCaseScreen({ isPrivate = false }: { isPrivate?: boolean }) 
 function CaseDetail({ id, isPrivate }: { id: number; isPrivate: boolean }) {
   const user = useSessionUser();
   const router = useRouter();
-  const canManage = hasPermission(user, isPrivate ? "legal-private:manage" : "legal:manage");
+  const canManage = hasPermission(user, isPrivate ? "legal-private:manage" : "legal-cases:manage");
+  const canManageAll = hasPermission(user, "legal-cases:manage-all");
   const listUrl = `/hukuk?sekme=${isPrivate ? "ozel" : "dosyalar"}`;
 
   const [item, setItem] = useState<LegalCaseDetail | null>(null);
@@ -492,6 +493,7 @@ function CaseDetail({ id, isPrivate }: { id: number; isPrivate: boolean }) {
         <LegalCaseDialog
           item={item}
           {...editData}
+          lockedLawyerId={isPrivate || canManageAll ? undefined : (item.lawyer?.id ?? null)}
           onClose={() => setEditData(null)}
           onSaved={(next) => {
             setItem(next);

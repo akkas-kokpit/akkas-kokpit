@@ -7,7 +7,7 @@ import { normalizeSearch } from "../utils/customer-search.js";
 
 /*
  * Alacak Takibi veritabanı işlemleri. Kaldırılan kayıtlar (deletedAt dolu) gelmez.
- * "Alacak Takibi: görüntüle" izni olmayan kişi yalnızca avukatı olduğu dosyaları görür.
+ * İzni rota arar; izni olan bütün alacakları görür (controller viewAll: true gönderir).
  */
 
 export function debtScope(actor: LegalActor): Prisma.LegalDebtWhereInput {

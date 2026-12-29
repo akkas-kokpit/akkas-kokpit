@@ -77,16 +77,16 @@ const NO_LAWYER = "none";
  * Hukuk Takip: Alacak Takibi, Hukuki Dosyalar, Özel Dosyalar ve Avukatlar sekmeleri.
  * Hukuki Dosyalar'da firma (ya da müşteri) ve avukat seçilir, altında dosyalar listelenir;
  * pasife düşen dosyalar gri ve en alttadır.
- * Kartlar seçili firma ve avukata göre sayılır. "Tüm davalar" izni olmayan kişiye
- * backend yalnızca kendi dosyalarını gönderir; ona Avukatlar sekmesi gösterilmez.
- * Yalnızca Alacak Takibi izni olan kişi (tahsilat ekibi) Hukuki Dosyalar sekmesini de görmez.
- * Yalnızca Özel Dosyalar izni olan çalışan da öteki sekmeleri görmez.
+ * Kartlar seçili firma ve avukata göre sayılır. Her sekme kendi izniyle açılır;
+ * "herkesinki" izni olmayan kişiye backend yalnızca kendi dosyalarını gönderir.
  */
 export function LegalScreen() {
   const user = useSessionUser();
   const router = useRouter();
-  const canManage = hasPermission(user, "legal:manage");
-  const canViewAll = hasPermission(user, "legal:view-all");
+  const canViewCases = hasPermission(user, "legal-cases:view");
+  const canManage = hasPermission(user, "legal-cases:manage");
+  const canManageAll = hasPermission(user, "legal-cases:manage-all");
+  const canViewLawyers = hasPermission(user, "legal-lawyers:view");
   const canViewDebts = hasPermission(user, "legal-debts:view");
   const canManageDebts = hasPermission(user, "legal-debts:manage");
   const canViewPrivate = hasPermission(user, "legal-private:view");
@@ -106,10 +106,12 @@ export function LegalScreen() {
   const { notice, notify, clear } = useNotice();
 
   const load = useCallback(async () => {
+    // Alacak Takibi ve Özel Dosyalar kendi verisini yükler
+    if (!canViewCases && !canViewLawyers) return;
     try {
       // Avukat listesi istenince unvanı "Avukat" olan yeni kişiler de eklenir
       const [cases, lawyers, companies] = await Promise.all([
-        fetchLegalCases(),
+        canViewCases ? fetchLegalCases() : [],
         fetchLegalLawyers(),
         fetchLegalCompanies(),
       ]);
@@ -118,7 +120,7 @@ export function LegalScreen() {
     } catch (error) {
       setLoadError(readableError(error));
     }
-  }, []);
+  }, [canViewCases, canViewLawyers]);
 
   useEffect(() => {
     // Sayfa açılınca veriler bir kez yüklenir; sonra her kayıttan sonra yenilenir
@@ -126,19 +128,17 @@ export function LegalScreen() {
     void load();
   }, [load]);
 
-  // Tahsilat çalışanı ayrıca bir davanın avukatıysa Hukuki Dosyalar da görünür
-  const hasCases = (data?.cases.length ?? 0) > 0;
-  /** Yalnızca özel dosyası olan çalışan; avukatlara backend kendi avukat kaydını gönderir */
-  const onlyPrivate = canViewPrivate && !canViewAll && !canViewDebts && !hasCases && !data?.lawyers.length;
   const visible: Record<Tab, boolean> = {
-    debts: !onlyPrivate,
-    cases: canViewAll || hasCases || (!canViewDebts && !onlyPrivate),
+    debts: canViewDebts,
+    cases: canViewCases,
     private: canViewPrivate,
-    lawyers: canViewAll,
+    lawyers: canViewLawyers,
   };
+  /** Kendi dosyasını yönetenin avukat kaydı: eklediği dosyanın avukatı kendisidir */
+  const ownLawyerId = data?.lawyers.find((l) => l.userId === user.id && l.selectable)?.id ?? null;
   const tabs = TABS.filter(({ value }) => visible[value]);
   const slug = useSearchParams().get("sekme");
-  const tab = (tabs.find((item) => item.slug === slug) ?? tabs[0]!).value;
+  const tab = (tabs.find((item) => item.slug === slug) ?? tabs[0])?.value;
 
   /** Seçili firmaya bakan ya da orada dosyası olan avukatlar */
   const lawyerOptions = useMemo(() => {
@@ -215,15 +215,7 @@ export function LegalScreen() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Hukuk Takip"
-        description={
-          canViewAll
-            ? "Firmaların davaları ve ödenmeyen alacakları"
-            : canViewDebts
-              ? "Borcunu ödemeyen müşteriler: ihtar, arabuluculuk, icra"
-              : onlyPrivate
-                ? "Size ait özel dosyalar"
-                : "Avukatı olduğunuz davalar ve alacak dosyaları"
-        }
+        description="Alacaklar, hukuki dosyalar ve özel dosyalar"
         actions={
           tab === "cases" &&
           !importing && (
@@ -242,7 +234,7 @@ export function LegalScreen() {
                 )}
                 <span className="hidden sm:inline">Excel&apos;e aktar</span>
               </button>
-              {canManage && (
+              {canManageAll && (
                 <button type="button" className={buttonClass} disabled={!data} onClick={() => setImporting(true)}>
                   <Upload className="size-4" aria-hidden />
                   <span className="hidden sm:inline">Excel&apos;den yükle</span>
@@ -307,7 +299,7 @@ export function LegalScreen() {
         <LegalLawyersTab
           lawyers={data.lawyers}
           companies={data.companies}
-          canManage={canManage}
+          canManage={hasPermission(user, "legal-lawyers:manage")}
           notify={notify}
           reload={load}
         />
@@ -339,7 +331,7 @@ export function LegalScreen() {
                     {lawyer.name}
                   </option>
                 ))}
-                {canViewAll && <option value={NO_LAWYER}>Avukatı belirlenmemiş</option>}
+                {canManageAll && <option value={NO_LAWYER}>Avukatı belirlenmemiş</option>}
               </select>
             </Field>
           </div>
@@ -418,9 +410,7 @@ export function LegalScreen() {
                 ? "Bu seçime uyan dosya yok."
                 : canManage
                   ? 'Henüz dosya yok. "Dosya ekle" ile başlayın.'
-                  : canViewAll
-                    ? "Henüz dosya yok."
-                    : "Avukatı olduğunuz dosya yok."
+                  : "Avukatı olduğunuz dosya yok."
             }
           />
         </>
@@ -432,6 +422,7 @@ export function LegalScreen() {
           companies={data.companies}
           clients={clients}
           lawyers={data.lawyers}
+          lockedLawyerId={canManageAll ? undefined : ownLawyerId}
           defaults={{
             owner,
             lawyerId: lawyerValue && lawyerValue !== NO_LAWYER ? Number(lawyerValue) : null,

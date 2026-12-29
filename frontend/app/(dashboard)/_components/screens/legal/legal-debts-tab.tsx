@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Briefcase, FileSpreadsheet, HandCoins, Loader2, Plus, Search, Upload, Wallet } from "lucide-react";
+import { CalendarCheck, FileSpreadsheet, HandCoins, Loader2, Plus, Search, Upload, Wallet } from "lucide-react";
 
 import { StatCard } from "@/components/ui/stat-card";
 import { moneyLabel } from "@/lib/legal";
@@ -121,6 +121,7 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
   );
   const rows = stage === "ALL" ? matching : matching.filter((item) => item.stage === stage);
   const open = matching.filter((item) => item.stage !== "CLOSED");
+  const monthLabel = new Date().toLocaleDateString("tr-TR", { month: "long", year: "numeric", timeZone: "Europe/Istanbul" });
   const count = (value: StageFilter) =>
     value === "ALL" ? matching.length : matching.filter((item) => item.stage === value).length;
 
@@ -128,11 +129,11 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
     <section className="flex flex-col gap-4">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
         <StatCard
-          icon={Briefcase}
+          icon={CalendarCheck}
           tone="sky"
-          label="Açık alacak dosyası"
-          value={open.length}
-          hint={`Toplam ${matching.length} dosya`}
+          label="Bu ay tahsil edilen"
+          value={moneyLabel(matching.reduce((sum, item) => sum + item.collectedThisMonth, 0))}
+          hint={`${monthLabel} tarihli ödemeler`}
         />
         <StatCard
           icon={Wallet}
@@ -146,7 +147,7 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
           tone="emerald"
           label="Tahsil edilen"
           value={moneyLabel(matching.reduce((sum, item) => sum + item.collected, 0))}
-          hint="Dosyalara girilen ödemeler"
+          hint="Bütün zamanların toplamı"
         />
       </div>
 

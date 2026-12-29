@@ -214,8 +214,8 @@ export class LegalService {
 
     /* ------------------------------- Firmalar ------------------------------- */
 
-    async listCompanies(actor: LegalActor): Promise<LegalCompanyItem[]> {
-        const rows = await this.repository.listCompanies(actor);
+    async listCompanies(actor: LegalActor, all = actor.viewAll): Promise<LegalCompanyItem[]> {
+        const rows = await this.repository.listCompanies(actor, all);
         return rows
             .map((row) => ({
                 id: row.id,
@@ -382,7 +382,11 @@ export class LegalService {
         const personId = input.personId ?? null;
         this.assertOwner(actor, companyId, text(input.clientName) ?? null, personId);
         await this.assertPerson(personId);
-        const lawyerId = actor.isPrivate ? await this.privateLawyerId(actor, input.lawyerId) : (input.lawyerId ?? null);
+        const lawyerId = actor.isPrivate
+            ? await this.privateLawyerId(actor, input.lawyerId)
+            : actor.viewAll
+              ? (input.lawyerId ?? null)
+              : await this.ownLawyerId(actor);
         await this.assertAssignable(companyId, lawyerId);
         this.assertOutcome(input.status, input.outcome ?? null);
 
@@ -407,6 +411,9 @@ export class LegalService {
         if (personId !== current.personId) await this.assertPerson(personId);
         const lawyerId = input.lawyerId !== undefined ? input.lawyerId : current.lawyerId;
         if (actor.isPrivate) this.assertPrivateChange(actor, current, { lawyerId, personId });
+        else if (!actor.viewAll && lawyerId !== current.lawyerId) {
+            throw invalid("Dosyanın avukatını değiştiremezsiniz.", "LEGAL_CASE_LAWYER");
+        }
         // Avukat ve firma aynı kaldıysa bakılmaz: ayrılan avukatın eski davası yine düzenlenebilsin
         if (companyId !== current.companyId || lawyerId !== current.lawyerId) {
             await this.assertAssignable(companyId, lawyerId);
@@ -524,6 +531,16 @@ export class LegalService {
         return Object.fromEntries(
             Object.entries(values).filter(([field]) => row?.[field as keyof LegalCaseDetailRow] === null),
         ) as Partial<T>;
+    }
+
+    /** Kendi dosyasını yöneten, yeni dosyanın avukatı olur */
+    private async ownLawyerId(actor: LegalActor): Promise<number> {
+        const { ownLawyerId } = await this.privateOptions(actor);
+        if (ownLawyerId !== null) return ownLawyerId;
+        throw invalid(
+            "Kendi adınıza dosya ekleyebilmeniz için Avukatlar listesinde olmanız gerekir.",
+            "LEGAL_CASE_LAWYER",
+        );
     }
 
     /** Özel dosyayı davanın avukatı ekler. Herkesinkini yöneten, avukatı seçerek ekler. */
@@ -765,7 +782,7 @@ export class LegalService {
     async previewImport(actor: LegalActor, buffer: Buffer): Promise<LegalCasePreview> {
         const { rows, skippedSheets } = await parseLegalCaseWorkbook(buffer);
         const [companies, numbers] = await Promise.all([
-            this.repository.listCompanies(actor),
+            this.repository.listCompanies(actor, true),
             this.repository.listCaseNumbers(),
         ]);
         const seen = new Set(numbers.map(caseKey));

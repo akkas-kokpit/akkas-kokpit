@@ -80,6 +80,8 @@ export type LegalDebt = {
   balanceDate: string | null;
   contact: string | null;
   collected: number;
+  /** Tarihi bu ay olan ödemeler */
+  collectedThisMonth: number;
   lastNote: { date: string; text: string } | null;
   /** Aktarıldığı hukuki dosya */
   caseId: number | null;

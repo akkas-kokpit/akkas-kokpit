@@ -8,11 +8,11 @@ import { debtDetailInclude } from "./legal-debt.repository.js";
  * Hukuk Takip veritabanı işlemleri. Kaldırılan kayıtlar (deletedAt dolu) gelmez.
  *
  * Görme kuralı burada uygulanır: davaya ve alt kayıtlarına erişen her sorgu
- * caseScope(actor) koşulunu taşır. "Tüm davalar" izni olmayan kişi yalnızca
+ * caseScope(actor) koşulunu taşır. "Herkesinki" izni olmayan kişi yalnızca
  * avukat olarak seçildiği davaları görür.
  *
- * Özel dosyalar (isPrivate) ayrıdır: olağan sorgular onları hiç getirmez, "tüm davalar"
- * izni de açmaz. Yalnızca Özel Dosyalar uçları (actor.isPrivate) getirir; orada da
+ * Özel dosyalar (isPrivate) ayrıdır: olağan sorgular onları hiç getirmez, Hukuki
+ * Dosyalar izinleri de açmaz. Yalnızca Özel Dosyalar uçları (actor.isPrivate) getirir; orada da
  * "tümü" izni olmayan kişi yalnızca muhatabı ya da avukatı olduğu dosyayı görür.
  */
 
@@ -68,10 +68,11 @@ export type LegalLawyerUser = NonNullable<LegalLawyerRow["user"]>;
 export class LegalRepository {
     /* ------------------------------- Firmalar ------------------------------- */
 
-    listCompanies(actor: LegalActor) {
+    /** all değilse yalnızca görebildiği dosyaların firmaları */
+    listCompanies(actor: LegalActor, all: boolean) {
         const scope = caseScope(actor);
         return prisma.groupCompany.findMany({
-            where: actor.viewAll
+            where: all
                 ? { isActive: true }
                 : { legalCases: { some: scope } },
             select: {

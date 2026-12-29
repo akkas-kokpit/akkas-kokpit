@@ -26,11 +26,13 @@ import { legalDebtRouter } from "./legal-debt.routes.js";
 
 /**
  * Hukuk Takip: grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri.
- * - legal:view      sayfayı açar; kişi yalnızca avukatı olduğu dosyaları görür
- * - legal:view-all  bütün dosyaları görür
- * - legal:manage    bütün dosyaları görür, kayıt ekler ve düzenler
- * Son ikisi alttakileri kendiliğinden açar (utils/effective-permissions.ts).
- * Özel dosyalar (/api/legal/private) ayrıdır, yukarıdaki izinler açmaz:
+ * Her sekmenin izni ayrıdır; bir sekmenin izni ötekini açmaz.
+ * - legal-cases:view        avukatı olduğu hukuki dosyaları görür
+ * - legal-cases:manage      aynı dosyaları düzenler, kendi adına yeni dosya ekler
+ * - legal-cases:manage-all  bütün hukuki dosyaları görür ve düzenler, Excel'den yükler
+ * - legal-lawyers:view / manage  Avukatlar sekmesi
+ * - legal-debts:view / manage    Alacak Takibi (legal-debt.routes.ts)
+ * Özel dosyalar (/api/legal/private):
  * - legal-private:view        muhatabı ya da avukatı olduğu özel dosyaları görür
  * - legal-private:manage      aynı dosyaları düzenler; avukatsa yeni özel dosya ekler
  * - legal-private:manage-all  bütün özel dosyaları görür ve düzenler
@@ -42,27 +44,31 @@ legalRouter.use(authenticate, requirePasswordChanged);
 
 legalRouter.use("/debts", legalDebtRouter);
 
-const view = requirePermission("legal:view");
-const manage = requirePermission("legal:manage");
+const view = requirePermission("legal-cases:view");
+const manage = requirePermission("legal-cases:manage");
+const manageAll = requirePermission("legal-cases:manage-all");
+/** Firma ve avukat listesi hem Hukuki Dosyalar'da hem Avukatlar'da gerekir */
+const viewLists = requirePermission("legal-cases:view", "legal-lawyers:view");
+const manageLawyers = requirePermission("legal-lawyers:manage");
 
 /* --------------------------------- Firmalar --------------------------------- */
 
-legalRouter.get("/companies", view, c.listCompanies);
-legalRouter.post("/companies", manage, validate(createLegalCompanySchema), c.createCompany);
-legalRouter.patch("/companies/:id", manage, validate(updateLegalCompanySchema), c.updateCompany);
+legalRouter.get("/companies", viewLists, c.listCompanies);
+legalRouter.post("/companies", manageAll, validate(createLegalCompanySchema), c.createCompany);
+legalRouter.patch("/companies/:id", manageAll, validate(updateLegalCompanySchema), c.updateCompany);
 
 /* --------------------------------- Avukatlar -------------------------------- */
 
-legalRouter.get("/lawyers", view, c.listLawyers);
-legalRouter.get("/lawyers/candidates", manage, c.listCandidates);
-legalRouter.post("/lawyers", manage, validate(createLegalLawyerSchema), c.createLawyer);
-legalRouter.patch("/lawyers/:id", manage, validate(updateLegalLawyerSchema), c.updateLawyer);
+legalRouter.get("/lawyers", viewLists, c.listLawyers);
+legalRouter.get("/lawyers/candidates", manageLawyers, c.listCandidates);
+legalRouter.post("/lawyers", manageLawyers, validate(createLegalLawyerSchema), c.createLawyer);
+legalRouter.patch("/lawyers/:id", manageLawyers, validate(updateLegalLawyerSchema), c.updateLawyer);
 
 /* ---------------------------------- Davalar --------------------------------- */
 
 legalRouter.post("/cases/export", view, validate(exportLegalCasesSchema), c.exportExcel);
-legalRouter.post("/cases/import/preview", manage, customerImportUpload, c.previewImport);
-legalRouter.post("/cases/import", manage, validate(importLegalCasesSchema), c.importExcel);
+legalRouter.post("/cases/import/preview", manageAll, customerImportUpload, c.previewImport);
+legalRouter.post("/cases/import", manageAll, validate(importLegalCasesSchema), c.importExcel);
 legalRouter.use(caseRoutes(c, view, manage));
 
 /* ------------------------------ Özel Dosyalar ------------------------------- */

@@ -67,8 +67,15 @@ function dayOf(value: Date | null): string | null {
 
 const numberOrNull = (value: { toString(): string } | null) => (value === null ? null : Number(value));
 
+/** Kuruş hatası birikmesin diye kuruş üzerinden toplanır */
+function total(payments: { amount: { toString(): string } }[]): number {
+    return Math.round(payments.reduce((sum, item) => sum + Number(item.amount) * 100, 0)) / 100;
+}
+
 function toItem(row: LegalDebtRow | LegalDebtDetailRow | LegalDebtExportRow): LegalDebtItem {
     const note = row.notes[0];
+    /** "2026-12" */
+    const month = todayString().slice(0, 7);
     return {
         id: row.id,
         company: row.company,
@@ -91,7 +98,8 @@ function toItem(row: LegalDebtRow | LegalDebtDetailRow | LegalDebtExportRow): Le
         balance: numberOrNull(row.balance),
         balanceDate: dayOf(row.balanceAt),
         contact: row.contact,
-        collected: Math.round(row.payments.reduce((sum, item) => sum + Number(item.amount) * 100, 0)) / 100,
+        collected: total(row.payments),
+        collectedThisMonth: total(row.payments.filter((item) => toDateString(item.date).startsWith(month))),
         lastNote: note ? { date: toDateString(note.date), text: note.text } : null,
         caseId: row.cases[0]?.id ?? null,
     };

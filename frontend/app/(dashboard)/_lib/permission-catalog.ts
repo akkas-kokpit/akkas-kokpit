@@ -29,20 +29,25 @@ const ACTION_PERMISSIONS = {
     group: "İSG Takip",
     note: "Eğitim, makine, bakım ve kalibrasyon kaydı ekler, düzenler, sertifika ve belge yükler, eğitim türlerini yönetir.",
   },
-  "legal:view-all": {
-    label: "Hukuk Takip: tüm davaları görüntüle",
+  "legal-cases:view": {
+    label: "Hukuki Dosyalar: kendi dosyasını görüntüle",
     group: "Hukuk Takip",
-    note: "Bütün firmaların ve avukatların dosyalarını görür, Excel'e aktarır, değişiklik yapamaz. Sayfayı kendiliğinden açar.",
+    note: "Yalnızca avukatı olarak seçildiği hukuki dosyaları görür, değiştiremez.",
   },
-  "legal:manage": {
-    label: "Hukuk kayıtlarını yönet",
+  "legal-cases:manage": {
+    label: "Hukuki Dosyalar: kendi dosyasını yönet",
     group: "Hukuk Takip",
-    note: "Bütün dosyaları görür; dava, duruşma, son tarih, masraf ve belge ekler, düzenler, kaldırır; avukatların baktığı firmaları belirler. Sayfayı kendiliğinden açar.",
+    note: "Avukatı olduğu dosyaları görür ve düzenler; kendi adına yeni dosya ekler. Başkasının dosyasını görmez. Avukatlara bu verilir.",
+  },
+  "legal-cases:manage-all": {
+    label: "Hukuki Dosyalar: herkesinkini gör ve yönet",
+    group: "Hukuk Takip",
+    note: "Bütün avukatların dosyalarını görür, ekler, düzenler, kaldırır; Excel'den yükler.",
   },
   "legal-debts:view": {
     label: "Alacak Takibi: görüntüle",
     group: "Hukuk Takip",
-    note: "Hukuk Takip'te yalnızca Alacak Takibi sekmesini açar: bütün borçlu müşterileri görür, Excel'e aktarır. Mahkeme davalarını görmez.",
+    note: "Alacak Takibi sekmesini açar: bütün borçlu müşterileri görür, Excel'e aktarır. Mahkeme davalarını görmez.",
   },
   "legal-debts:manage": {
     label: "Alacak Takibi: yönet",
@@ -63,6 +68,16 @@ const ACTION_PERMISSIONS = {
     label: "Özel Dosyalar: herkesinkini gör ve yönet",
     group: "Hukuk Takip",
     note: "Bütün kişilerin özel dosyalarını görür ve düzenler. Admin'e kendiliğinden verilmez; yalnızca bilmesi gereken kişiye verin.",
+  },
+  "legal-lawyers:view": {
+    label: "Avukatlar: görüntüle",
+    group: "Hukuk Takip",
+    note: "Avukatlar sekmesini açar: avukatların iletişim bilgilerini, baktığı firmaları ve dosya sayılarını görür.",
+  },
+  "legal-lawyers:manage": {
+    label: "Avukatlar: yönet",
+    group: "Hukuk Takip",
+    note: "Avukat ekler, listeden çıkarır, baktığı firmaları ve vekâletname bitişini düzenler.",
   },
   "chat:create-group": {
     label: "KİS'te grup kur",
@@ -285,13 +300,35 @@ export function pagesForPermission(permission: Permission): string[] {
     .map((item) => item.label);
 }
 
-/** Bütün izinler: önce menüdeki sayfalar (menü sırasıyla), sonra butonlar */
-export const ALL_PERMISSIONS: Permission[] = [
+/**
+ * Sekmeleri ayrı izinlere bağlı sayfalar: sayfa izni ekranda görünmez, sekme
+ * izinlerinden biri verilince kendiliğinden açılır.
+ * Backend'deki karşılığı: effective-permissions.ts → IMPLIED_PERMISSIONS.
+ */
+export const PAGE_OPENED_BY: Partial<Record<Permission, readonly Permission[]>> = {
+  "legal:view": [
+    "legal-cases:view",
+    "legal-cases:manage",
+    "legal-cases:manage-all",
+    "legal-debts:view",
+    "legal-debts:manage",
+    "legal-private:view",
+    "legal-private:manage",
+    "legal-private:manage-all",
+    "legal-lawyers:view",
+    "legal-lawyers:manage",
+  ],
+};
+
+const EVERY_PERMISSION: Permission[] = [
   ...new Set<Permission>([
     ...navigationItems.map((item) => item.permission),
     ...(Object.keys(ACTION_PERMISSIONS) as (keyof typeof ACTION_PERMISSIONS)[]),
   ]),
 ];
+
+/** Ekranda verilebilen izinler: önce menüdeki sayfalar (menü sırasıyla), sonra butonlar */
+export const ALL_PERMISSIONS: Permission[] = EVERY_PERMISSION.filter((permission) => !(permission in PAGE_OPENED_BY));
 
 /**
  * Sayfa izinleri için açıklama (etiket navigation.ts'teki permissionLabel'dan gelir).
@@ -302,8 +339,6 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
     "Muhasebeden gelen cari listesini (Excel) yükler. Önce ne olacağı gösterilir: yeni firmalar, mevcut firmaya eklenecek birimler (OSGB, PATENT…), kontrol edilmesi gerekenler. Onaylanınca yazılır. Hiçbir firma silinmez ya da pasife alınmaz",
   "work-reports:view":
     "Sayfayı açar; kişi yalnızca kendisine gönderilen raporları görür (herkesin raporunu sadece Admin görür). Ekip yöneticileri ve kendisine rapor gönderilmiş kişiler bu izin olmadan da sayfayı görür",
-  "legal:view":
-    "Sayfayı açar; kişi yalnızca avukat olarak seçildiği dosyaları görür, değişiklik yapamaz. Avukatlara bu verilir",
   "leaves:view": "Kendi izin bakiyesini ve geçmişini görür, izin talep eder, bekleyen talebini geri çeker",
   "leaves:approve":
     "Herkesin izinlerini görür ve Excel'e aktarır; onaylanan izinler zilinde bilgi olarak görünür. İzin onaylamaz (onay ekip yöneticisinde, yöneticisi olmayanlarınki \"Yöneticisi olmayanların izinlerini onayla\" yetkisinde)",
@@ -341,7 +376,7 @@ function pageInfo(permission: PagePermission): PermissionInfo {
 
 /** Her iznin ekranda görünen bilgisi */
 export const PERMISSION_CATALOG = Object.fromEntries(
-  ALL_PERMISSIONS.map((permission) => [
+  EVERY_PERMISSION.map((permission) => [
     permission,
     permission in ACTION_PERMISSIONS
       ? ACTION_PERMISSIONS[permission as keyof typeof ACTION_PERMISSIONS]
