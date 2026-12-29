@@ -254,7 +254,10 @@ const myReportReplies: Loader = async () => {
         meta: report ? dateLabel(report.reportDate) : "Raporundaki yazışma",
         tag: `${item.count} yeni cevap`,
         tone: "warn" as const,
-        href: "/my-report",
+        // Doğrudan o raporu ve yazışmasını açar
+        href: report
+          ? `/my-report?tarih=${report.reportDate.slice(0, 10)}&rapor=${item.reportId}`
+          : "/my-report",
       };
     });
 };
@@ -396,7 +399,7 @@ const unsentVisitDays: Loader = async () => {
   return days.map((day) => {
     const daysAgo = Math.round(
       (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day.date}T00:00:00Z`)) /
-        86_400_000,
+      86_400_000,
     );
     return {
       key: day.date,
