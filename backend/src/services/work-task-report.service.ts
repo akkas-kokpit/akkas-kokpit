@@ -54,10 +54,10 @@ function nextMonth(month: string): string {
 }
 
 /**
- * Görev Raporları: kişi panosu. Her sütun bir kişi; sütunda kişinin açık
+ * Görev Dashboard: kişi panosu. Her sütun bir kişi; sütunda kişinin açık
  * görevleri ve seçilen ayda kapananları (Tamamlandı, İptal) durur.
- * - "Görev Raporları: kendi işleri" (sayfa izni): yalnız kendi sütunu.
- * - "Görev Raporları: ekibinin işleri": ekip yöneticisi yönettiği ekipleri görür
+ * - "Görev Dashboard: kendi işleri" (sayfa izni): yalnız kendi sütunu.
+ * - "Görev Dashboard: ekibinin işleri": ekip yöneticisi yönettiği ekipleri görür
  *   ve aktarır; yönetici olmayan üyesi olduğu ekipleri salt okunur görür.
  * - "Bütün görevleri yönet" (tasks:manage-all) bütün ekipleri görür; ekipsiz
  *   ama görevi olan kişiler de sütun olarak gelir.
@@ -76,7 +76,7 @@ export class WorkTaskReportService {
 
     if (viewScope.kind === "managed" && viewScope.memberIds.size === 0) {
       throw new AppError(
-        "Görev raporlarında görebileceğiniz kimse yok.",
+        "Görev Dashboard'da görebileceğiniz kimse yok.",
         { statusCode: HTTP_STATUS.FORBIDDEN, code: "FORBIDDEN" },
       );
     }
@@ -85,7 +85,7 @@ export class WorkTaskReportService {
     const scopeIds = new Set(teams.flatMap((team) => team.memberIds));
     const team = filter.teamId ? teams.find((item) => item.id === filter.teamId) : undefined;
     // Ekip seçilmediyse: hepsini görende herkes (ekipsizler dahil), yöneticide kendi ekipleri
-    const everyone = scope.kind === "all" && !filter.teamId;
+    const everyone = viewScope.kind === "all" && !filter.teamId;
     // Ekip seçilmediyse görebildiği herkes ("kendi işleri" izniyle kendisi de)
     const selectedIds = filter.teamId
       ? (team?.memberIds ?? [])

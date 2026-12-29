@@ -15,14 +15,15 @@ import { DueChip, PriorityIcon, TaskStatusBadge } from "../projects/project-ui";
 
 const PAGE_SIZE = 25;
 
-type SortKey = "code" | "title" | "status" | "priority" | "person" | "dueDate" | "lastActivityAt";
+type SortKey = "code" | "title" | "assignee" | "status" | "priority" | "person" | "dueDate" | "lastActivityAt";
 
 const STATUS_ORDER = Object.fromEntries(TASK_STATUSES.map((item, index) => [item.value, index]));
 const PRIORITY_ORDER = Object.fromEntries(TASK_PRIORITIES.map((item, index) => [item.value, index]));
 
 /**
  * Görev listesi. "person" sütunu Bana atananlar'da görevi atayanı,
- * Atadıklarım'da görevin atandığı kişiyi gösterir.
+ * Atadıklarım'da görevin atandığı kişiyi gösterir. "both" (Tüm görevler):
+ * görevin atandığı kişi ayrı "Kişi" sütununda, "person" sütunu atayan.
  */
 export function WorkTaskTable({
   tasks,
@@ -30,7 +31,7 @@ export function WorkTaskTable({
   emptyText,
 }: {
   tasks: WorkTaskListItem[];
-  personColumn: "assignee" | "createdBy";
+  personColumn: "assignee" | "createdBy" | "both";
   emptyText: string;
 }) {
   const router = useRouter();
@@ -38,6 +39,7 @@ export function WorkTaskTable({
   const [page, setPage] = useState(1);
   const [now] = useState(() => Date.now());
 
+  const showAssignee = personColumn === "both";
   const personOf = (task: WorkTaskListItem) => (personColumn === "assignee" ? task.assignee : task.createdBy);
   const personLabel = personColumn === "assignee" ? "Atanan" : "Atayan";
 
@@ -48,6 +50,8 @@ export function WorkTaskTable({
           return task.id;
         case "title":
           return task.title.toLocaleLowerCase("tr-TR");
+        case "assignee":
+          return personName(task.assignee).toLocaleLowerCase("tr-TR");
         case "status":
           return STATUS_ORDER[task.status] ?? 0;
         case "priority":
@@ -70,7 +74,7 @@ export function WorkTaskTable({
   }, [tasks, sort, personColumn]);
 
   const { pageRows, pageCount, currentPage, pageStart } = paginate(sorted, page, PAGE_SIZE);
-  const columnCount = 7;
+  const columnCount = showAssignee ? 8 : 7;
 
   function header(key: SortKey, label: string, className?: string) {
     const active = sort.key === key;
@@ -110,6 +114,7 @@ export function WorkTaskTable({
                   {task.request && <RequestTag number={task.request.number} />}
                   <PriorityIcon priority={task.priority} />
                   <DueChip task={task} />
+                  {showAssignee && <span>· Kişi: {personName(task.assignee)}</span>}
                   <span>
                     · {personLabel}: {personName(personOf(task))}
                   </span>
@@ -126,6 +131,7 @@ export function WorkTaskTable({
             <tr>
               {header("code", "Kod", "pl-3")}
               {header("title", "Görev")}
+              {showAssignee && header("assignee", "Kişi")}
               {header("status", "Durum")}
               {header("priority", "Öncelik")}
               {header("person", personLabel)}
@@ -189,6 +195,7 @@ export function WorkTaskTable({
                       </span>
                     )}
                   </td>
+                  {showAssignee && <td className="px-2 py-1 whitespace-nowrap">{personName(task.assignee)}</td>}
                   <td className="px-2 py-1">
                     <TaskStatusBadge status={task.status} className="px-1.5 py-0 text-[10px]" />
                   </td>

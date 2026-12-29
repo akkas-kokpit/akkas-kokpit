@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils";
 
 import {
   groupedPermissions,
+  impliedFrom,
+  NEW_PERMISSIONS,
   pagesForPermission,
   PERMISSION_CATALOG,
   type CatalogGroup,
@@ -519,7 +521,10 @@ export function PermissionMatrix({
                             )}
                           >
                             <span className="flex min-w-0 flex-1 flex-col">
-                              <span className="text-[13px] leading-snug font-medium">{info.label}</span>
+                              <span className="flex items-center gap-1 text-[13px] leading-snug font-medium">
+                                {info.label}
+                                <PermissionLabelExtras permission={permission} />
+                              </span>
                               <span className="truncate text-[11px] text-subtle">
                                 {pages.length > 0 ? pages.join(", ") : "Sayfa içi işlem"}
                               </span>
@@ -612,7 +617,10 @@ export function PermissionMatrix({
                               )}
                             >
                               <span className="flex min-w-0 flex-1 flex-col">
-                                <span className="text-[13px] leading-snug font-medium">{info.label}</span>
+                                <span className="flex items-center gap-1 text-[13px] leading-snug font-medium">
+                                  {info.label}
+                                  <PermissionLabelExtras permission={permission} />
+                                </span>
                                 <span className="text-[11px] text-subtle">
                                   {cell === "role"
                                     ? BASE_PERMISSIONS.includes(permission)
@@ -758,22 +766,25 @@ export function PermissionMatrix({
                         style={{ width: nameWidth, minWidth: nameWidth, maxWidth: nameWidth }}
                         className="sticky left-0 z-10 border-r border-b border-border bg-card p-0 text-left font-normal group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent"
                       >
-                        <button
-                          type="button"
-                          onClick={() => toggleRow(permission)}
-                          disabled={editableCount === 0}
-                          title={
-                            editableCount === 0
-                              ? info.note
-                              : `Bu izni bütün rollerde aç / kapat${info.note ? `\n\n${info.note}` : ""}`
-                          }
-                          className="flex h-[26px] w-full min-w-0 items-baseline gap-1.5 px-2.5 text-left enabled:cursor-pointer"
-                        >
-                          <span className="min-w-0 truncate text-xs font-medium" title={info.label}>
-                            {info.label}
-                          </span>
-                          <span className="shrink-0 text-[10px] text-subtle">{sub}</span>
-                        </button>
+                        <span className="flex h-[26px] w-full min-w-0 items-center gap-1 pr-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleRow(permission)}
+                            disabled={editableCount === 0}
+                            title={
+                              editableCount === 0
+                                ? info.note
+                                : `Bu izni bütün rollerde aç / kapat${info.note ? `\n\n${info.note}` : ""}`
+                            }
+                            className="flex h-full min-w-0 items-baseline gap-1.5 pl-2.5 text-left enabled:cursor-pointer"
+                          >
+                            <span className="min-w-0 truncate text-xs font-medium" title={info.label}>
+                              {info.label}
+                            </span>
+                            <span className="shrink-0 text-[10px] text-subtle">{sub}</span>
+                          </button>
+                          <PermissionLabelExtras permission={permission} />
+                        </span>
                       </th>
                       {roles.map((role) => {
                         const on = isOn(role, permission);
@@ -782,6 +793,8 @@ export function PermissionMatrix({
                           on !==
                           ((!role.isSystem && BASE_PERMISSIONS.includes(permission)) ||
                             role.permissions.includes(permission));
+                        // Başka bir izinden kendiliğinden açık (ör. "Bütün görevleri yönet")
+                        const implied = on ? null : impliedFrom(role.permissions, permission);
                         return (
                           <td
                             key={role.id}
@@ -801,14 +814,25 @@ export function PermissionMatrix({
                                 editable ? "cursor-pointer" : "cursor-default",
                               )}
                             >
-                              <input
-                                type="checkbox"
-                                checked={on}
-                                disabled={!editable}
-                                onChange={() => setCell(role.id, permission, !on)}
-                                aria-label={`${role.name}: ${info.label}`}
-                                className="size-3.5 cursor-pointer accent-chart-4 disabled:cursor-default disabled:opacity-50"
-                              />
+                              {implied ? (
+                                <span
+                                  role="img"
+                                  aria-label={`${role.name}: ${info.label} (${PERMISSION_CATALOG[implied].label} ile açık)`}
+                                  title={`"${PERMISSION_CATALOG[implied].label}" verildiği için kendiliğinden açık`}
+                                  className="flex size-3.5 items-center justify-center rounded-[3px] border border-chart-4/40 bg-chart-4/20 text-chart-4"
+                                >
+                                  <Check className="size-2.5" aria-hidden />
+                                </span>
+                              ) : (
+                                <input
+                                  type="checkbox"
+                                  checked={on}
+                                  disabled={!editable}
+                                  onChange={() => setCell(role.id, permission, !on)}
+                                  aria-label={`${role.name}: ${info.label}`}
+                                  className="size-3.5 cursor-pointer accent-chart-4 disabled:cursor-default disabled:opacity-50"
+                                />
+                              )}
                               {changed && (
                                 <span
                                   title="Kaydedilmedi"
@@ -1463,4 +1487,10 @@ function useResizableWidth(otherColumnsWidth: number) {
   }
 
   return { width, startDrag, reset, attachContainer: setContainer };
+}
+
+/** İzin adının yanında: yeni izinse "YENİ" işareti */
+function PermissionLabelExtras({ permission }: { permission: Permission }) {
+  if (!NEW_PERMISSIONS.includes(permission)) return null;
+  return <span className="shrink-0 rounded bg-chart-4 px-1 text-[9px] leading-4 font-semibold text-white">YENİ</span>;
 }

@@ -47,6 +47,8 @@ export class WorkTaskController {
 
   list = this.json((req) => this.service.listMine(viewerOf(req)));
 
+  listAll = this.json((req) => this.service.listAll(viewerOf(req)));
+
   options = this.json((req) => this.service.options(viewerOf(req)));
 
   summary = this.json((req) => this.service.summary(viewerOf(req)));
