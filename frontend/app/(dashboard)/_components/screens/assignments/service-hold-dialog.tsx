@@ -69,7 +69,7 @@ export function ServiceHoldDialog({
             <div
                 role="dialog"
                 aria-label={`${vehicle.plate} servise al`}
-                className="relative flex w-full max-w-[380px] flex-col gap-4 rounded-xl border border-border bg-popover p-4 text-sm shadow-lg"
+                className="vehicle-compact-scale relative flex w-full max-w-[380px] md:max-w-[310px] flex-col gap-4 rounded-xl border border-border bg-popover p-4 text-sm shadow-lg"
             >
                 <button
                     type="button"
@@ -112,7 +112,7 @@ export function ServiceHoldDialog({
                                 onClick={() => setReason(option)}
                                 aria-pressed={reason === option}
                                 className={cn(
-                                    "h-[26px] rounded-full border px-2.5 text-xs transition-colors",
+                                    "h-6.5 rounded-full border px-2.5 text-xs transition-colors",
                                     reason === option
                                         ? "border-foreground bg-accent text-foreground"
                                         : "border-input text-muted-foreground hover:text-foreground",
