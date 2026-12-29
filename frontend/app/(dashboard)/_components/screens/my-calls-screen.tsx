@@ -60,7 +60,7 @@ export function MyCallsScreen() {
     }, [calls]);
 
     return (
-        <div className="flex flex-col gap-3">
+        <div className="compact-scale flex flex-col gap-3">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
             <CallbackDialog
                 call={callbackTarget}
@@ -139,7 +139,7 @@ export function MyCallsScreen() {
                         {pending.length > 0 ? "Başka kayıt yok." : "Henüz sana aktarılan arama yok."}
                     </p>
                 ) : (
-                    <div className="max-h-[60vh] overflow-auto">
+                    <div className="relative max-h-[60vh] overflow-auto">
                         <table className="w-full min-w-[680px] border-collapse text-sm">
                             <thead>
                                 <tr className="text-left text-xs text-muted-foreground">
