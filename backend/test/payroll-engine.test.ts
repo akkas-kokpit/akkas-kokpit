@@ -13,10 +13,11 @@ import { formatTL, money, round2, toFixed2, ZERO } from "../src/services/payroll
 import {
   calculateMonthlyPayroll,
   calculateSeverance,
+  minimumWageExemptions,
   solveGrossForNet,
   type MonthlyPayrollInput,
 } from "../src/services/payroll/payroll-engine.js";
-import { setParameterSets } from "../src/constants/payroll-params.js";
+import { getPayrollParams, setParameterSets } from "../src/constants/payroll-params.js";
 import { GENEL_2026 } from "./fixtures/payroll-parameters-2026.js";
 
 // Rakamlar kodda değil, Personel Parametreleri'nde: testte 2026 GENEL tanımı yüklenir
@@ -273,4 +274,41 @@ test("teşvik: bilinmeyen kod, emekli ve stajyerde uygulanmaz; işçi kesintiler
   assert.equal(retired.incentiveDiscount, ZERO);
   assert.equal(withIncentive.netPay, none.netPay);
   assert.equal(withIncentive.employeeSgk, none.employeeSgk);
+});
+
+test("Kıdem-İhbar: çıkış ayında kalan asgari ücret istisnası (GİB özelgesi 13.12.2023)", () => {
+  const base = {
+    startDate: "2021-07-15",
+    endDate: "2026-02-13",
+    monthlyGross: money("36000.00"),
+    cumulativeTaxBase: money("30600.00"),
+  };
+  const plain = calculateSeverance(base);
+  assert.equal(tl(plain.noticeIncomeTaxExemption), "0.00");
+
+  // Şubat'ta 13 günlük maaşa hiç istisna uygulanmamış olsun: tamamı ihbara
+  const left = minimumWageExemptions(getPayrollParams(2026, 2), 2, 13);
+  const r = calculateSeverance({ ...base, minimumWageIncomeTaxExemption: left.incomeTax, minimumWageStampExemption: left.stamp });
+  assert.equal(tl(r.noticeIncomeTaxExemption), tl(left.incomeTax));
+  assert.equal(tl(r.noticeIncomeTax + r.noticeIncomeTaxExemption), tl(plain.noticeIncomeTax));
+  assert.equal(tl(r.noticeStampExemption), tl(left.stamp));
+  assert.equal(tl(r.noticeStampTax + r.noticeStampExemption), tl(plain.noticeStampTax));
+  assert.equal(tl(r.severanceStampExemption), "0.00");
+  assert.equal(tl(r.totalNet - plain.totalNet), tl(left.incomeTax + left.stamp));
+
+  // DV istisnası ihbarın damgasını aşarsa artanı kıdeme
+  const over = calculateSeverance({ ...base, minimumWageStampExemption: money("1000.00") });
+  assert.equal(tl(over.noticeStampExemption), tl(plain.noticeStampTax));
+  assert.equal(tl(over.severanceStampExemption), tl(money("1000.00") - plain.noticeStampTax));
+
+  // İstisna vergiyi aşamaz
+  const huge = calculateSeverance({ ...base, minimumWageIncomeTaxExemption: money("999999.00") });
+  assert.equal(tl(huge.noticeIncomeTax), "0.00");
+});
+
+test("Asgari ücret istisnası: bordrodaki aylık istisnayla aynı", () => {
+  const slip = calculateMonthlyPayroll(january("33030.00", false));
+  const ex = minimumWageExemptions(getPayrollParams(2026, 1), 1, 30);
+  assert.equal(tl(slip.minimumWageIncomeTaxExemption), tl(ex.incomeTax));
+  assert.equal(tl(slip.minimumWageStampExemption), tl(ex.stamp));
 });

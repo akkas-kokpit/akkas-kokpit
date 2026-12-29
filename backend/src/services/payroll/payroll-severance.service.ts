@@ -21,7 +21,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { decryptOptional } from "../../utils/crypto.js";
 import { todayInIstanbul } from "../../utils/istanbul-date.js";
 import { getPayrollParams, type PayrollYearParams } from "../../constants/payroll-params.js";
-import { calculateSeverance, serviceLength } from "./payroll-engine.js";
+import { calculateSeverance, minimumWageExemptions, serviceLength, solveGrossForNet } from "./payroll-engine.js";
 import { parameterScopes } from "./payroll-parameters.service.js";
 import { money, mul, round2, toFixed2, ZERO, type Money } from "./money.js";
 import { badRequest, m, notFound, person, personSelect } from "./payroll.service.js";
@@ -97,6 +97,9 @@ export type SeveranceCalcInput = {
   exchangeRate: string;
   otherPayments: string;
   cumulativeTaxBase: string;
+  /** Çıkış ayı bordrosunda kullanılmayıp kalan asgari ücret GV / DV istisnası */
+  minWageIncomeTaxLeft?: string;
+  minWageStampLeft?: string;
   unpaidLeaveDays: number;
   extraDays: number;
   includeNotice: boolean;
@@ -128,6 +131,8 @@ function compute(input: SeveranceCalcInput, params: PayrollYearParams) {
       monthlyGross: gross,
       otherPayments: money(input.otherPayments),
       cumulativeTaxBase: money(input.cumulativeTaxBase),
+      minimumWageIncomeTaxExemption: money(input.minWageIncomeTaxLeft ?? "0"),
+      minimumWageStampExemption: money(input.minWageStampLeft ?? "0"),
       unpaidLeaveDays: input.unpaidLeaveDays,
       extraDays: input.extraDays,
       includeSeverance: input.includeSeverance,
@@ -137,6 +142,24 @@ function compute(input: SeveranceCalcInput, params: PayrollYearParams) {
     badRequest(error instanceof Error ? error.message : "Hesaplanamadı.", "PAYROLL_SEVERANCE_PARAMS");
   }
   const length = lengthOf(input.startDate, input.endDate);
+  // Ödenmeyen tazminat da bilgi olarak gösterilir (ekranda kilitli): ikisi birlikte, istisnasız
+  let info;
+  try {
+    info = calculateSeverance({
+      params,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      monthlyGross: gross,
+      otherPayments: money(input.otherPayments),
+      cumulativeTaxBase: money(input.cumulativeTaxBase),
+      unpaidLeaveDays: input.unpaidLeaveDays,
+      extraDays: input.extraDays,
+      includeSeverance: true,
+      includeNotice: true,
+    });
+  } catch {
+    info = r!;
+  }
   // İhbar hakkı (seçilmese de bilgi için)
   const full = calculateSeverance({
     params,
@@ -153,10 +176,10 @@ function compute(input: SeveranceCalcInput, params: PayrollYearParams) {
     (full.severanceEligible
       ? `${full.noticeDays} Gün İhbar Tazminatı Hakedilmiştir !`
       : `${full.noticeDays} Gün İhbar Tazminatı Hakedilmiştir , henüz kıdem tazminatı hakedilmemiştir!`);
-  return { r: r!, length, summary, full, gross };
+  return { r: r!, length, summary, full, gross, info };
 }
 
-function serializeResult({ r, length, summary, full, gross }: ReturnType<typeof compute>) {
+function serializeResult({ r, length, summary, full, gross, info }: ReturnType<typeof compute>) {
   return {
     summary,
     /** Aylık brüt ücret (yerel) */
@@ -182,6 +205,22 @@ function serializeResult({ r, length, summary, full, gross }: ReturnType<typeof 
     noticeStampTax: toFixed2(r.noticeStampTax),
     noticeNet: toFixed2(r.noticeNet),
     totalNet: toFixed2(r.totalNet),
+    noticeIncomeTaxExemption: toFixed2(r.noticeIncomeTaxExemption),
+    noticeStampExemption: toFixed2(r.noticeStampExemption),
+    severanceStampExemption: toFixed2(r.severanceStampExemption),
+    /** Ödenmeyen tazminatın bilgi amaçlı hesabı (istisnasız) */
+    noticeInfo: {
+      gross: toFixed2(info.noticeGross),
+      incomeTax: toFixed2(info.noticeIncomeTax),
+      stampTax: toFixed2(info.noticeStampTax),
+      net: toFixed2(info.noticeNet),
+    },
+    severanceInfo: {
+      base: toFixed2(info.severanceBase),
+      gross: toFixed2(info.severanceGross),
+      stampTax: toFixed2(info.severanceStampTax),
+      net: toFixed2(info.severanceNet),
+    },
   };
 }
 
@@ -213,7 +252,9 @@ export async function severanceDefaults(userId: number, endDateInput?: string) {
     where: { id: userId },
     select: {
       ...personSelect,
-      payrollWageCard: { select: { monthlyGross: true, openingTaxBase: true, openingYear: true } },
+      payrollWageCard: {
+        select: { monthlyGross: true, paymentMethod: true, monthlyNet: true, besEnrolled: true, disabilityDegree: true, openingTaxBase: true, openingYear: true },
+      },
       payrollPersonnelCard: { select: { seniorityDate: true, exitReasonSgk: true, departmentCode: true } },
       payrollRecurring: { select: { kind: true, title: true, amount: true, fromMonth: true, toMonth: true } },
       leaves: { where: { status: "APPROVED", type: { in: [...UNPAID_TYPES] } }, select: { startDate: true, endDate: true, period: true } },
@@ -232,14 +273,58 @@ export async function severanceDefaults(userId: number, endDateInput?: string) {
   const slip = await prisma.payrollSlip.findFirst({
     where: { userId, period: { year: endYear, month: { lte: Number(endDate.slice(5, 7)) } } },
     orderBy: { period: { month: "desc" } },
-    select: { cumulativeTaxBaseAfter: true },
+    select: {
+      cumulativeTaxBaseAfter: true,
+      cumulativeTaxBaseBefore: true,
+      premiumDays: true,
+      minimumWageIncomeTaxExemption: true,
+      minimumWageStampExemption: true,
+      period: { select: { month: true } },
+    },
   });
+  // Çıkış ayının bordrosunda kullanılmayıp kalan asgari ücret istisnası ihbara (DV'de kıdeme de) uygulanır
+  // (GİB özelgesi 13.12.2023). O ayın bordrosu yoksa 0: önce bordro hesaplanmalı (ekranda uyarı).
+  const exitMonth = Number(endDate.slice(5, 7));
+  let minWageIncomeTaxLeft = ZERO;
+  let minWageStampLeft = ZERO;
+  if (slip && slip.period.month === exitMonth) {
+    try {
+      const available = minimumWageExemptions((await paramsFor(userId, endDate))!, exitMonth, slip.premiumDays);
+      minWageIncomeTaxLeft = available.incomeTax > m(slip.minimumWageIncomeTaxExemption) ? available.incomeTax - m(slip.minimumWageIncomeTaxExemption) : ZERO;
+      minWageStampLeft = available.stamp > m(slip.minimumWageStampExemption) ? available.stamp - m(slip.minimumWageStampExemption) : ZERO;
+    } catch {
+      // Parametre yoksa istisna önerilmez; hesap sırasında anlaşılır hata verilir
+    }
+  }
   const existing = await prisma.payrollSeverancePayment.findMany({
     where: { userId },
     orderBy: { endDate: "desc" },
     select: { id: true, endDate: true, severanceNet: true, noticeNet: true },
   });
   const opening = user.payrollWageCard?.openingYear === endYear ? m(user.payrollWageCard.openingTaxBase) : ZERO;
+
+  // Net'ten brüte ücret kartı: kartın brütü yalnız bilgi (hesaplanmamışsa 0). Kıdem-ihbar brüt ücretle
+  // hesaplandığı için anlaşılan net, çıkış ayının vergi dilimine göre 30 günlük brüte çevrilir.
+  const wageCard = user.payrollWageCard;
+  let monthlyGross = wageCard ? m(wageCard.monthlyGross) : null;
+  let netWage: string | null = null;
+  if (wageCard?.paymentMethod === "NET" && wageCard.monthlyNet) {
+    netWage = toFixed2(m(wageCard.monthlyNet));
+    const before = slip ? (slip.period.month === exitMonth ? m(slip.cumulativeTaxBaseBefore) : m(slip.cumulativeTaxBaseAfter)) : opening;
+    try {
+      monthlyGross = solveGrossForNet(m(wageCard.monthlyNet), {
+        year: endYear,
+        month: exitMonth,
+        premiumDays: 30,
+        cumulativeTaxBaseBefore: before,
+        besEnrolled: wageCard.besEnrolled,
+        disabilityDegree: Math.min(3, Math.max(0, wageCard.disabilityDegree)) as 0 | 1 | 2 | 3,
+        params: (await paramsFor(userId, endDate))!,
+      }).grossEarnings;
+    } catch {
+      // Parametre yoksa kartın brütü kalır; hesapta anlaşılır hata verilir
+    }
+  }
   const exitCode = card?.exitReasonSgk ?? null;
   return {
     person: p,
@@ -247,12 +332,30 @@ export async function severanceDefaults(userId: number, endDateInput?: string) {
     exitCode,
     /** Çıkış kodundan önerilen hak; kod yoksa null */
     rights: exitCode ? (RIGHTS[exitCode] ?? null) : null,
+    /**
+     * Çıkış kodu yoksa (ya da kod tanımsızsa) hizmet süresine göre öneri: ihbar her zaman,
+     * kıdem 1 yıl dolduysa. Kullanıcı kutulardan değiştirebilir.
+     */
+    entitled: {
+      severance: startDate ? serviceLength(startDate, endDate).years >= 1 : false,
+      notice: true,
+    },
     startDate,
     endDate,
-    monthlyGross: user.payrollWageCard ? toFixed2(m(user.payrollWageCard.monthlyGross)) : null,
+    monthlyGross: monthlyGross !== null ? toFixed2(monthlyGross) : null,
+    /** Net'ten brüte kartta anlaşılan net (brüt buradan hesaplandı); brüt kartta null */
+    netWage,
     otherPayments: toFixed2(recurring.reduce((sum, r) => sum + m(r.amount), ZERO)),
     otherPaymentTitles: recurring.map((r) => r.title),
     cumulativeTaxBase: toFixed2(slip ? m(slip.cumulativeTaxBaseAfter) : opening),
+    minWageIncomeTaxLeft: toFixed2(minWageIncomeTaxLeft),
+    minWageStampLeft: toFixed2(minWageStampLeft),
+    /**
+     * Matrahın geldiği bordro ayı (çıkış yılında); null: bu yıl bordro yok, ücret kartı devri.
+     * Çıkış ayından küçükse çıkış ayının maaşı matraha dahil değildir: ihbar düşük dilimden vergilenebilir.
+     */
+    taxBaseMonth: slip ? slip.period.month : null,
+    exitMonth: Number(endDate.slice(5, 7)),
     unpaidLeaveDays: startDate ? unpaidDays(user.leaves, startDate, endDate) : 0,
     /** Kişinin daha önce açılmış fişleri: formda "ikinci fiş" uyarısı için */
     existing: existing.map((e) => ({ id: e.id, endDate: iso(e.endDate), totalNet: toFixed2(m(e.severanceNet) + m(e.noticeNet)) })),
@@ -297,6 +400,8 @@ function serialize(row: Row) {
     exchangeRate: toFixed4(row.exchangeRate),
     otherPayments: fixed(row.otherPayments),
     cumulativeTaxBase: fixed(row.cumulativeTaxBase),
+    minWageIncomeTaxLeft: fixed(row.minWageIncomeTaxLeft),
+    minWageStampLeft: fixed(row.minWageStampLeft),
     unpaidLeaveDays: row.unpaidLeaveDays,
     extraDays: row.extraDays,
     includeNotice: row.includeNotice,
@@ -318,6 +423,9 @@ function serialize(row: Row) {
     noticeIncomeTax: fixed(row.noticeIncomeTax),
     noticeStampTax: fixed(row.noticeStampTax),
     noticeNet: fixed(row.noticeNet),
+    noticeIncomeTaxExemption: fixed(row.noticeIncomeTaxExemption),
+    noticeStampExemption: fixed(row.noticeStampExemption),
+    severanceStampExemption: fixed(row.severanceStampExemption),
     totalNet: toFixed2(m(row.severanceNet) + m(row.noticeNet)),
     createdBy: full(row.createdBy),
     updatedBy: full(row.updatedBy),
@@ -359,7 +467,7 @@ export async function getSeverance(id: number) {
 
 async function dataOf(input: SeveranceInput) {
   const { r } = compute(input, (await paramsFor(input.userId, input.endDate))!);
-  if (!input.includeNotice && !input.includeSeverance) badRequest("İhbar ya da kıdem tazminatından en az birini işaretleyin.", "PAYROLL_SEVERANCE_EMPTY");
+  if (!input.includeNotice && !input.includeSeverance) badRequest("Bu çıkış nedeninde ihbar da kıdem de ödenmiyor; fiş kaydedilmez. Çıkış kodunu Personel Kartı'nda kontrol edin.", "PAYROLL_SEVERANCE_EMPTY");
   if (input.includeSeverance && !r.severanceEligible) badRequest("1 yıldan kısa çalışmada kıdem tazminatı hak edilmez; Kıdem kutusunu kaldırın.", "PAYROLL_SEVERANCE_SHORT");
   return {
     userId: input.userId,
@@ -371,6 +479,8 @@ async function dataOf(input: SeveranceInput) {
     foreignGross: input.monthlyGross,
     otherPayments: input.otherPayments,
     cumulativeTaxBase: input.cumulativeTaxBase,
+    minWageIncomeTaxLeft: input.minWageIncomeTaxLeft ?? "0",
+    minWageStampLeft: input.minWageStampLeft ?? "0",
     unpaidLeaveDays: input.unpaidLeaveDays,
     extraDays: input.extraDays,
     includeNotice: input.includeNotice,
@@ -389,6 +499,9 @@ async function dataOf(input: SeveranceInput) {
     noticeIncomeTax: toFixed2(r.noticeIncomeTax),
     noticeStampTax: toFixed2(r.noticeStampTax),
     noticeNet: toFixed2(r.noticeNet),
+    noticeIncomeTaxExemption: toFixed2(r.noticeIncomeTaxExemption),
+    noticeStampExemption: toFixed2(r.noticeStampExemption),
+    severanceStampExemption: toFixed2(r.severanceStampExemption),
   };
 }
 
