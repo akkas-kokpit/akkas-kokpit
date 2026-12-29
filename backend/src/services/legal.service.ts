@@ -44,6 +44,7 @@ import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
 import { companyKey } from "./customer-registry.js";
 import { toDebtDetail } from "./legal-debt.service.js";
+import { LegalReportActivityService } from "./legal-report-activity.service.js";
 
 /* ------------------------------ Yardımcılar ------------------------------ */
 
@@ -144,7 +145,7 @@ function toCase(row: LegalCaseRow | LegalCaseDetailRow, today = todayString()): 
     };
 }
 
-function toCaseDetail(row: LegalCaseDetailRow): LegalCaseDetail {
+export function toCaseDetail(row: LegalCaseDetailRow): LegalCaseDetail {
     return {
         ...toCase(row),
         debt: row.debt && toDebtDetail(row.debt),
@@ -210,7 +211,10 @@ function guessOwners(sheets: string[], companies: { id: number; name: string }[]
 /* --------------------------------- Servis -------------------------------- */
 
 export class LegalService {
-    constructor(private readonly repository: LegalRepository) {}
+    constructor(
+        private readonly repository: LegalRepository,
+        private readonly reportActivity = new LegalReportActivityService(),
+    ) {}
 
     /* ------------------------------- Firmalar ------------------------------- */
 
@@ -397,7 +401,9 @@ export class LegalService {
             isPrivate: actor.isPrivate ?? false,
             createdById: actor.id,
         });
-        return this.getCase(actor, id);
+        const created = await this.getCase(actor, id);
+        await this.reportActivity.record(actor, null, created);
+        return created;
     }
 
     async updateCase(actor: LegalActor, id: number, input: UpdateLegalCaseInput): Promise<LegalCaseDetail> {
@@ -431,13 +437,16 @@ export class LegalService {
             ...(input.isPassive === (current.passiveAt !== null) && { passiveAt: undefined }),
             updatedById: actor.id,
         });
-        return this.getCase(actor, id);
+        const updated = await this.getCase(actor, id);
+        await this.reportActivity.record(actor, toCaseDetail(current), updated);
+        return updated;
     }
 
     /** Kayıt silinmez, listeden kalkar (deletedAt) */
     async deleteCase(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const current = await this.getCase(actor, id);
         await this.repository.updateCase(id, { deletedAt: new Date(), deletedById: actor.id });
+        await this.reportActivity.record(actor, current, null);
         return current;
     }
 
@@ -591,52 +600,56 @@ export class LegalService {
     /* Ekleme davayı döndürür; düzenleme ve kaldırma da öyle: ekran tek yanıtla yenilenir. */
 
     async addNote(actor: LegalActor, caseId: number, input: LegalNoteInput): Promise<LegalCaseDetail> {
-        await this.getCase(actor, caseId);
+        const before = await this.getCase(actor, caseId);
         await this.repository.createNote({
             caseId,
             date: toDbDate(input.date),
             text: input.text.trim(),
             createdById: actor.id,
         });
-        return this.touched(actor, caseId);
+        return this.touched(actor, before);
     }
 
     async updateNote(actor: LegalActor, id: number, input: LegalNoteInput): Promise<LegalCaseDetail> {
         const row = await this.repository.findNote(actor, id);
         if (!row) throw notFound("Not bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateNote(id, {
             date: toDbDate(input.date),
             text: input.text.trim(),
             updatedById: actor.id,
         });
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async deleteNote(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const row = await this.repository.findNote(actor, id);
         if (!row) throw notFound("Not bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateNote(id, this.removed(actor));
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async addHearing(actor: LegalActor, caseId: number, input: LegalHearingInput): Promise<LegalCaseDetail> {
-        await this.getCase(actor, caseId);
+        const before = await this.getCase(actor, caseId);
         await this.repository.createHearing({ caseId, ...this.hearingData(input), createdById: actor.id });
-        return this.touched(actor, caseId);
+        return this.touched(actor, before);
     }
 
     async updateHearing(actor: LegalActor, id: number, input: LegalHearingInput): Promise<LegalCaseDetail> {
         const row = await this.repository.findHearing(actor, id);
         if (!row) throw notFound("Duruşma bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateHearing(id, { ...this.hearingData(input), updatedById: actor.id });
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async deleteHearing(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const row = await this.repository.findHearing(actor, id);
         if (!row) throw notFound("Duruşma bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateHearing(id, this.removed(actor));
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     private hearingData(input: LegalHearingInput) {
@@ -649,23 +662,25 @@ export class LegalService {
     }
 
     async addDeadline(actor: LegalActor, caseId: number, input: LegalDeadlineInput): Promise<LegalCaseDetail> {
-        await this.getCase(actor, caseId);
+        const before = await this.getCase(actor, caseId);
         await this.repository.createDeadline({ caseId, ...this.deadlineData(input), createdById: actor.id });
-        return this.touched(actor, caseId);
+        return this.touched(actor, before);
     }
 
     async updateDeadline(actor: LegalActor, id: number, input: LegalDeadlineInput): Promise<LegalCaseDetail> {
         const row = await this.repository.findDeadline(actor, id);
         if (!row) throw notFound("Son tarih bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateDeadline(id, { ...this.deadlineData(input), updatedById: actor.id });
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async deleteDeadline(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const row = await this.repository.findDeadline(actor, id);
         if (!row) throw notFound("Son tarih bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateDeadline(id, this.removed(actor));
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     private deadlineData(input: LegalDeadlineInput) {
@@ -678,23 +693,25 @@ export class LegalService {
     }
 
     async addExpense(actor: LegalActor, caseId: number, input: LegalExpenseInput): Promise<LegalCaseDetail> {
-        await this.getCase(actor, caseId);
+        const before = await this.getCase(actor, caseId);
         await this.repository.createExpense({ caseId, ...this.expenseData(input), createdById: actor.id });
-        return this.touched(actor, caseId);
+        return this.touched(actor, before);
     }
 
     async updateExpense(actor: LegalActor, id: number, input: LegalExpenseInput): Promise<LegalCaseDetail> {
         const row = await this.repository.findExpense(actor, id);
         if (!row) throw notFound("Masraf bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateExpense(id, { ...this.expenseData(input), updatedById: actor.id });
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async deleteExpense(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const row = await this.repository.findExpense(actor, id);
         if (!row) throw notFound("Masraf bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateExpense(id, this.removed(actor));
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     private expenseData(input: LegalExpenseInput) {
@@ -711,10 +728,12 @@ export class LegalService {
         return { deletedAt: new Date(), deletedById: actor.id };
     }
 
-    /** Alt kayıt değişince dava listenin üstüne çıksın (liste son güncellenene göre sıralı) */
-    private async touched(actor: LegalActor, caseId: number): Promise<LegalCaseDetail> {
-        await this.repository.updateCase(caseId, { updatedById: actor.id, updatedAt: new Date() });
-        return this.getCase(actor, caseId);
+    /** Alt kayıt değişince dava listenin üstüne çıksın (liste son güncellenene göre sıralı); avukatın günlük raporuna yazılır */
+    private async touched(actor: LegalActor, before: LegalCaseDetail): Promise<LegalCaseDetail> {
+        await this.repository.updateCase(before.id, { updatedById: actor.id, updatedAt: new Date() });
+        const after = await this.getCase(actor, before.id);
+        await this.reportActivity.record(actor, before, after);
+        return after;
     }
 
     /* -------------------------------- Belgeler ------------------------------- */
@@ -727,8 +746,9 @@ export class LegalService {
         file: Express.Multer.File | undefined,
     ): Promise<LegalCaseDetail> {
         if (!file) throw invalid("Yüklenecek dosya seçilmedi.", "FILE_REQUIRED");
+        let before: LegalCaseDetail;
         try {
-            await this.getCase(actor, caseId);
+            before = await this.getCase(actor, caseId);
             await this.repository.createDocument({
                 caseId,
                 type,
@@ -742,15 +762,16 @@ export class LegalService {
             await removeLegalFile(file.filename);
             throw error;
         }
-        return this.touched(actor, caseId);
+        return this.touched(actor, before);
     }
 
     /** Belge listeden kalkar, dosyası saklanır */
     async deleteDocument(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const row = await this.repository.findDocument(actor, id);
         if (!row) throw notFound("Belge bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateDocument(id, this.removed(actor));
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async getFile(actor: LegalActor, id: number): Promise<LegalFile> {

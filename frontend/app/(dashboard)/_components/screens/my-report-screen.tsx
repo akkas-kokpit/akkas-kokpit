@@ -71,7 +71,7 @@ type AutosaveState = "idle" | "saving" | "saved" | "error";
 
 /**
  * Rapora otomatik eklenecek içerik (günün işleri, müşteri görüşmeleri,
- * teklifler, Teşvik notları) sunucudan hazır gelir (day.autoHtml). Editöre
+ * teklifler, hukuki dosyalar, Teşvik notları) sunucudan hazır gelir (day.autoHtml). Editöre
  * yazılmaz; gönderimde sunucu raporun sonuna ekler, bu yüzden değiştirilemez.
  */
 function hasAutoContent(day: MyReportDay): boolean {
@@ -1076,9 +1076,9 @@ export function MyReportScreen() {
                       )}
                     >
                       <p className="text-xs leading-normal text-muted-foreground">
-                        Araç Planı, müşteri ziyaretleri, teklifler ve Teşvik
-                        Akkaş kayıtlarından otomatik gelir; burada
-                        değiştirilemez. Bir bilgi yanlışsa kaydın kendisini
+                        Araç Planı, müşteri ziyaretleri, teklifler, hukuki
+                        dosyalar ve Teşvik Akkaş kayıtlarından otomatik gelir;
+                        burada değiştirilemez. Bir bilgi yanlışsa kaydın kendisini
                         düzelt, rapora düzeltilmiş hali gider.
                       </p>
                       <ReportContent
