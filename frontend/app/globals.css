@@ -447,7 +447,8 @@ input[type="time"] {
 }
 
 /**
- * Araçlar, Gelen Araç Talepleri ve Araç Taleplerim: masaüstünde küçük ölçü. Boşluk,
+ * Araç Yönetimi ekranları (Araçlar, Araç Atama, Günlük Araç Planı, Günlük görünüm,
+ * Gelen Araç Talepleri, Araç Taleplerim): masaüstünde küçük ölçü. Boşluk,
  * yükseklik ve ikonlar %75'e iner; yazılar okunsun diye 11 pikselin altına düşürülmez.
  * Telefonda küçültme yok.
  */
@@ -463,7 +464,13 @@ input[type="time"] {
     font-size: 0.8125rem;
     line-height: 1.3;
   }
+  .vehicle-compact-scale [class~="text-[12px]"] {
+    font-size: 0.6875rem;
+  }
   .vehicle-compact-scale [class~="text-[13px]"] {
     font-size: 0.75rem;
+  }
+  .vehicle-compact-scale [class~="text-[15px]"] {
+    font-size: 0.8125rem;
   }
 }

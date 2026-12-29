@@ -879,7 +879,7 @@ export function AssignmentFormPanel({
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="relative flex flex-col gap-4 rounded-xl border border-ring/60 bg-card p-[22px]"
+      className="relative flex flex-col gap-4 rounded-xl border border-ring/60 bg-card p-5.5"
     >
       <button
         type="button"
@@ -1043,7 +1043,7 @@ export function AssignmentFormPanel({
                       setPassengerIds((list) => list.filter((x) => x !== id))
                     }
                     aria-label={`${name} ilave kişilerden çıkar`}
-                    className="flex size-[18px] items-center justify-center rounded-full hover:bg-white/20 disabled:opacity-50"
+                    className="flex size-4.5 items-center justify-center rounded-full hover:bg-white/20 disabled:opacity-50"
                   >
                     <X className="size-3" aria-hidden />
                   </button>
@@ -1339,7 +1339,7 @@ export function AssignmentFormPanel({
                     }}
                     aria-pressed={isSelected}
                     className={cn(
-                      "h-[30px] rounded-full border px-2.5 text-xs transition-colors disabled:opacity-40",
+                      "h-7.5 rounded-full border px-2.5 text-xs transition-colors disabled:opacity-40",
                       isSelected
                         ? "border-foreground bg-accent text-foreground"
                         : "border-input text-muted-foreground hover:text-foreground",
@@ -1469,7 +1469,7 @@ export function AssignmentFormPanel({
       )}
 
       {!isReadOnly && (
-        <div className="sticky bottom-0 z-10 -mx-[22px] flex flex-col items-center gap-2.5 border-t border-border bg-card px-[22px] py-3">
+        <div className="sticky bottom-0 z-10 -mx-5.5 flex flex-col items-center gap-2.5 border-t border-border bg-card px-5.5 py-3">
           {/* Kayıt hatası butonun hemen üstünde: kullanıcı aşağı kaydırmadan görür */}
           {error && !pending && (
             <div
@@ -1534,7 +1534,7 @@ export function AssignmentFormPanel({
                 setError(null);
               }
             }}
-            className="fixed bottom-4 right-4 z-[120] flex w-[min(380px,calc(100vw-32px))] flex-col gap-3 rounded-xl border border-border bg-popover p-4 text-sm shadow-lg animate-in fade-in slide-in-from-bottom-2"
+            className="vehicle-compact-scale fixed bottom-4 right-4 z-[120] flex w-[min(380px,calc(100vw-32px))] md:w-[310px] flex-col gap-3 rounded-xl border border-border bg-popover p-4 text-sm shadow-lg animate-in fade-in slide-in-from-bottom-2"
           >
             <div className="flex items-start gap-3">
               <CircleAlert
@@ -1601,7 +1601,7 @@ export function AssignmentFormPanel({
                           onClick={() => setReturnDate(date)}
                           aria-pressed={returnDate === date}
                           className={cn(
-                            "h-[26px] rounded-full border px-2.5 text-xs transition-colors",
+                            "h-6.5 rounded-full border px-2.5 text-xs transition-colors",
                             returnDate === date
                               ? "border-foreground bg-accent text-foreground"
                               : "border-input text-muted-foreground hover:text-foreground",
@@ -1651,7 +1651,7 @@ export function AssignmentFormPanel({
                         }}
                         aria-pressed={returnReason === reason.label}
                         className={cn(
-                          "h-[26px] rounded-full border px-2.5 text-xs transition-colors",
+                          "h-6.5 rounded-full border px-2.5 text-xs transition-colors",
                           returnReason === reason.label
                             ? "border-foreground bg-accent text-foreground"
                             : "border-input text-muted-foreground hover:text-foreground",

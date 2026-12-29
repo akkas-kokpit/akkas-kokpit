@@ -178,7 +178,7 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
     >
       <span
         aria-hidden
-        className="absolute top-[17px] left-[6px] size-[11px] rounded-full border-2 border-foreground bg-foreground"
+        className="absolute top-[17px] md:top-3 left-[6px] size-[11px] rounded-full border-2 border-foreground bg-foreground"
       />
 
       <article

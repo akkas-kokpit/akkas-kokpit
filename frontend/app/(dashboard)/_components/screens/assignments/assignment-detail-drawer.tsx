@@ -234,7 +234,7 @@ export function AssignmentDetailDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby="assignment-detail-title"
-        className="relative flex h-full w-full max-w-[440px] flex-col border-l border-border bg-card shadow-2xl animate-in slide-in-from-right"
+        className="vehicle-compact-scale relative flex h-full w-full max-w-[440px] md:max-w-[350px] flex-col border-l border-border bg-card shadow-2xl animate-in slide-in-from-right"
       >
         {/* Başlık */}
         <header className="flex items-start justify-between gap-3 border-b border-border px-6 py-5">

@@ -15,7 +15,7 @@ export function LicensePlate({
       <div
         role="img"
         aria-label={emptyLabel}
-        className="flex h-11 w-[190px] items-center justify-center rounded-md border-2 border-dashed border-ring text-sm text-muted-foreground sm:h-12 sm:w-[210px]"
+        className="flex h-11 w-[190px] items-center justify-center rounded-md border-2 border-dashed border-ring text-sm text-muted-foreground sm:h-12 sm:w-[210px] md:w-40"
       >
         {emptyLabel}
       </div>
@@ -32,7 +32,7 @@ export function LicensePlate({
         <span className="flex w-6 flex-col items-center justify-end bg-[#1f4aa8] pb-1 text-[9px] font-bold text-white sm:w-7 sm:text-[10px]">
           TR
         </span>
-        <span className="flex items-center px-3 font-mono text-[20px] font-semibold tracking-[0.08em] whitespace-nowrap text-[#111113] sm:px-3.5 sm:text-[24px]">
+        <span className="flex items-center px-3 font-mono text-[20px] font-semibold tracking-[0.08em] whitespace-nowrap text-[#111113] sm:px-3.5 sm:text-[24px] md:text-lg">
           {plate}
         </span>
       </div>
