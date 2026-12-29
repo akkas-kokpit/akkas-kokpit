@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Printer, Save, X, Zap } from "lucide-react";
@@ -14,6 +14,7 @@ import {
   fetchSeveranceSlip,
   fetchWageCards,
   formatAmount,
+  MONTH_NAMES,
   MUHSGK_PERIODS,
   parseAmount,
   personName,
@@ -42,6 +43,9 @@ type Form = {
   exchangeRate: string;
   otherPayments: string;
   cumulativeTaxBase: string;
+  /** Kalan asgari ücret GV / DV istisnası ("123.45"; formda gösterilmez, Bilgileri Al getirir) */
+  minWageIncomeTaxLeft: string;
+  minWageStampLeft: string;
   unpaidLeaveDays: string;
   extraDays: string;
   includeNotice: boolean;
@@ -56,6 +60,9 @@ const DAYS = ["Paz", "Pzt", "Sal", "Çar", "Prş", "Cum", "Cmt"];
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
 const weekday = (iso: string) => (iso ? DAYS[new Date(`${iso}T12:00:00`).getDay()] : "");
 const show = (value: string | undefined, on = true) => formatAmount(on && value ? value : "0");
+/** Hesaplanan vergi = ödenecek + istisna ("123.45" toplamı, kuruş hassas) */
+const plus = (a: string | undefined, b: string | undefined) =>
+  a === undefined ? undefined : ((Math.round(Number(a) * 100) + Math.round(Number(b ?? "0") * 100)) / 100).toFixed(2);
 /** Damga vergisi oranı (binde 7,59), DİA'daki gibi yüzde olarak */
 const STAMP_RATE = "0,7590";
 
@@ -69,6 +76,8 @@ function empty(): Form {
     exchangeRate: "1,00",
     otherPayments: "0,00",
     cumulativeTaxBase: "0,00",
+    minWageIncomeTaxLeft: "0",
+    minWageStampLeft: "0",
     unpaidLeaveDays: "0",
     extraDays: "0",
     includeNotice: false,
@@ -90,6 +99,8 @@ function fromRow(row: Severance): Form {
     exchangeRate: formatAmount(Number(row.exchangeRate).toFixed(2)),
     otherPayments: formatAmount(row.otherPayments),
     cumulativeTaxBase: formatAmount(row.cumulativeTaxBase),
+    minWageIncomeTaxLeft: row.minWageIncomeTaxLeft,
+    minWageStampLeft: row.minWageStampLeft,
     unpaidLeaveDays: String(row.unpaidLeaveDays),
     extraDays: String(row.extraDays),
     includeNotice: row.includeNotice,
@@ -119,6 +130,8 @@ function calcInput(form: Form): SeveranceCalcInput | null {
     exchangeRate: rate,
     otherPayments: other,
     cumulativeTaxBase: base,
+    minWageIncomeTaxLeft: form.minWageIncomeTaxLeft || "0",
+    minWageStampLeft: form.minWageStampLeft || "0",
     unpaidLeaveDays: unpaid,
     extraDays: extra,
     includeNotice: form.includeNotice,
@@ -152,10 +165,14 @@ export function KidemIhbarFisiScreen() {
   const [preview, setPreview] = useState<SeverancePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  /** Kümülatif matrah çıkış ayının bordrosundan gelmediyse uyarı */
+  const [taxWarn, setTaxWarn] = useState<string | null>(null);
   /** Kişiye daha önce açılmış fişler (bu fiş hariç) */
   const [others, setOthers] = useState<{ id: number; endDate: string; totalNet: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Çıkış tarihi elle değişince tarihe bağlı bilgiler kısa bir beklemeyle kendiliğinden yenilenir */
+  const dateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     fetchWageCards()
@@ -209,30 +226,51 @@ export function KidemIhbarFisiScreen() {
   const person = people.find((p) => p.id === form.userId) ?? (row?.person.id === form.userId ? row.person : null);
   const choices = people.filter((p) => companyId === "all" || String(p.companyId ?? 0) === companyId);
 
-  /** Bilgileri Al: kişinin kartlarından tarih, ücret, matrah ve ücretsiz izin */
-  async function loadDefaults(userId: number, useEndDate: boolean) {
+  /**
+   * Kişi seçilince (ve Bilgileri Al ile) kişinin kartlarından tarih, ücret, matrah, istisna ve ücretsiz izin.
+   * onlyDateFields: çıkış tarihi elle değişince yalnız tarihe bağlı olanlar yenilenir; elle girilen
+   * ücret ve işe başlama tarihi korunur.
+   */
+  async function loadDefaults(userId: number, endDate?: string, onlyDateFields = false) {
     try {
-      const d = await fetchSeveranceDefaults(userId, useEndDate ? form?.endDate : undefined);
+      const d = await fetchSeveranceDefaults(userId, endDate);
       setDepartment(d.department);
+      setTaxWarn(taxBaseWarning(d));
       setOthers(d.existing.filter((e) => e.id !== id));
       set({
         userId,
-        startDate: d.startDate ?? form?.startDate ?? today(),
-        endDate: d.endDate,
-        monthlyGross: formatAmount(d.monthlyGross ?? "0"),
-        currency: "TL",
-        exchangeRate: "1,00",
+        ...(onlyDateFields
+          ? {}
+          : {
+              startDate: d.startDate ?? form?.startDate ?? today(),
+              endDate: d.endDate,
+              monthlyGross: formatAmount(d.monthlyGross ?? "0"),
+              currency: "TL" as const,
+              exchangeRate: "1,00",
+            }),
         otherPayments: formatAmount(d.otherPayments),
         cumulativeTaxBase: formatAmount(d.cumulativeTaxBase),
+        minWageIncomeTaxLeft: d.minWageIncomeTaxLeft,
+        minWageStampLeft: d.minWageStampLeft,
         unpaidLeaveDays: String(d.unpaidLeaveDays),
-        ...(d.rights ? { includeSeverance: d.rights.severance, includeNotice: d.rights.notice } : {}),
+        // Çıkış kodu varsa koda göre, yoksa hizmet süresine göre (ihbar hep, kıdem 1 yıl dolduysa)
+        ...(d.rights
+          ? { includeSeverance: d.rights.severance, includeNotice: d.rights.notice }
+          : { includeSeverance: d.entitled.severance, includeNotice: d.entitled.notice }),
       });
       setHint(
         [
-          d.exitCode ? `SGK çıkış kodu ${d.exitCode}${d.rights ? "; kıdem/ihbar buna göre işaretlendi" : ""}.` : "Personel Kartı'nda çıkış kodu yok; kıdem ve ihbarı siz işaretleyin.",
+          d.exitCode && d.rights
+            ? `SGK çıkış kodu ${d.exitCode}; ödenecek tazminat buna göre belirlendi.`
+            : `${d.exitCode ? `SGK çıkış kodu ${d.exitCode} için kural yok` : "Personel Kartı'nda çıkış kodu yok"}; ödenecek tazminat hizmet süresine göre belirlendi; doğru değilse Personel Kartı'nda çıkış kodunu girin.`,
           !d.person.leaveDate ? "İşten ayrılış tarihi girilmemiş." : null,
-          !d.monthlyGross ? "Ücret kartı yok; aylık brüt ücreti girin." : null,
+          !d.monthlyGross ? "Ücret kartı yok; aylık brüt ücreti girin." : Number(d.monthlyGross) === 0 ? "Ücret kartında brüt 0; aylık brüt ücreti girin." : null,
+          d.netWage ? `Ücret kartı net ücretli (net ${formatAmount(d.netWage)}); brüt karşılığı çıkış ayının vergi dilimine göre hesaplandı.` : null,
           d.otherPaymentTitles.length ? `Diğer ödemeler: ${d.otherPaymentTitles.join(", ")}.` : null,
+          d.taxBaseMonth === d.exitMonth ? `Kümülatif matrah ${MONTH_NAMES[d.exitMonth - 1]} bordrosundan.` : null,
+          d.taxBaseMonth === d.exitMonth
+            ? `${MONTH_NAMES[d.exitMonth - 1]} maaşında kullanılmayan asgari ücret istisnası: GV ${formatAmount(d.minWageIncomeTaxLeft)}, DV ${formatAmount(d.minWageStampLeft)} (ihbara, DV'de artanı kıdeme uygulanır).`
+            : null,
         ]
           .filter(Boolean)
           .join(" "),
@@ -303,9 +341,54 @@ export function KidemIhbarFisiScreen() {
   );
   const dateField = (key: "startDate" | "endDate", label: string) => (
     <div className="flex items-center gap-1">
-      <Input type="date" className="h-8 w-40" value={form[key]} onChange={(e) => set({ [key]: e.target.value } as Partial<Form>)} aria-label={label} required />
+      <Input
+        type="date"
+        className="h-8 w-40"
+        value={form[key]}
+        onChange={(e) => {
+          const value = e.target.value;
+          set({ [key]: value } as Partial<Form>);
+          const userId = form.userId;
+          if (key === "endDate" && userId && !readOnly && value.length === 10) {
+            if (dateTimer.current) clearTimeout(dateTimer.current);
+            dateTimer.current = setTimeout(() => void loadDefaults(userId, value, true), 400);
+          }
+        }}
+        aria-label={label}
+        required
+      />
       <span className="w-7 text-xs text-muted-foreground">{weekday(form[key])}</span>
     </div>
+  );
+  // Ödenecekse istisnalı gerçek hesap, ödenmeyecekse bilgi amaçlı (istisnasız) hesap
+  const notice = form.includeNotice
+    ? {
+        gross: preview?.noticeGross,
+        tax: plus(preview?.noticeIncomeTax, preview?.noticeIncomeTaxExemption),
+        taxEx: preview?.noticeIncomeTaxExemption,
+        stamp: plus(preview?.noticeStampTax, preview?.noticeStampExemption),
+        stampEx: preview?.noticeStampExemption,
+        net: preview?.noticeNet,
+      }
+    : { gross: preview?.noticeInfo.gross, tax: preview?.noticeInfo.incomeTax, taxEx: "0", stamp: preview?.noticeInfo.stampTax, stampEx: "0", net: preview?.noticeInfo.net };
+  const severance = form.includeSeverance
+    ? {
+        base: preview?.severanceBase,
+        gross: preview?.severanceGross,
+        stamp: plus(preview?.severanceStampTax, preview?.severanceStampExemption),
+        stampEx: preview?.severanceStampExemption,
+        net: preview?.severanceNet,
+      }
+    : { base: preview?.severanceInfo.base, gross: preview?.severanceInfo.gross, stamp: preview?.severanceInfo.stampTax, stampEx: "0", net: preview?.severanceInfo.net };
+  const payBadge = (paid: boolean) => (
+    <span
+      className={cn(
+        "rounded-full px-2 py-0.5 text-[11px]",
+        paid ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" : "bg-muted text-muted-foreground",
+      )}
+    >
+      {paid ? "Ödenecek" : "Ödenmez · bilgi"}
+    </span>
   );
   const out = (value: string, label: string, strong = false) => (
     <Input className={cn("h-8 min-w-0 flex-1 bg-muted/50 text-right tabular-nums", strong && "font-semibold")} readOnly tabIndex={-1} value={value} aria-label={label} />
@@ -350,7 +433,7 @@ export function KidemIhbarFisiScreen() {
                 code={person?.sicilNo ?? ""}
                 name=""
                 items={choices.map((p) => ({ key: p.id, code: p.sicilNo, name: personName(p), hint: p.leaveDate ? `çıkış ${p.leaveDate.split("-").reverse().join(".")}` : (p.company ?? "") }))}
-                onPick={(key) => void loadDefaults(Number(key), false)}
+                onPick={(key) => void loadDefaults(Number(key))}
                 disabled={readOnly}
               />
             </div>
@@ -417,7 +500,7 @@ export function KidemIhbarFisiScreen() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm">Cari Fiş Tarihi ve Muhasebeleştirme Tarihi</span>
             {hint && !readOnly && <span className="ml-3 text-xs text-muted-foreground">{hint}</span>}
-            <Button type="button" size="sm" className="ml-auto" disabled={!form.userId || readOnly} onClick={() => form.userId && void loadDefaults(form.userId, true)}>
+            <Button type="button" size="sm" className="ml-auto" disabled={!form.userId || readOnly} onClick={() => form.userId && void loadDefaults(form.userId, form.endDate)}>
               <Zap aria-hidden />
               Bilgileri Al
             </Button>
@@ -441,64 +524,65 @@ export function KidemIhbarFisiScreen() {
         </fieldset>
 
         <div className="grid gap-2 md:grid-cols-2">
-          <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-3 pt-1 pb-3" disabled={readOnly}>
+          {/* Kutu yok: ödenecek olan çıkış kodundan (yoksa hizmet süresinden) gelir; diğeri bilgi olarak kilitli */}
+          <fieldset className={cn("flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-3 pt-1 pb-3", !form.includeNotice && "opacity-60")}>
             <legend className="flex items-center gap-2 px-1 text-sm">
-              <input type="checkbox" className="size-4 accent-teal-600" checked={form.includeNotice} onChange={(e) => set({ includeNotice: e.target.checked })} aria-label="İhbar tazminatı" />
               İhbar tazminatı
               {preview && <span className="text-xs text-muted-foreground">({preview.entitledNoticeDays} gün)</span>}
+              {payBadge(form.includeNotice)}
             </legend>
             <div className="grid grid-cols-[7.5rem_minmax(0,1fr)_auto_auto] items-center gap-1 md:grid-cols-[9rem_1fr_auto_auto]">
               <span className="text-sm md:text-right">İhbar tazminatı</span>
-              {out(show(preview?.noticeGross, form.includeNotice), "İhbar tazminatı tutarı")}
+              {out(show(notice.gross), "İhbar tazminatı tutarı")}
               <span />
               <span />
               <span className="text-sm md:text-right">Gelir Vergisi</span>
-              {out(show(preview?.noticeIncomeTax, form.includeNotice), "İhbar gelir vergisi")}
+              {out(show(notice.tax), "İhbar gelir vergisi")}
               <span />
               <span />
               <span className="text-sm md:text-right">Asgari Ücret GV İst.</span>
-              {out(show("0"), "İhbar asgari ücret GV istisnası")}
+              {out(show(notice.taxEx), "İhbar asgari ücret GV istisnası")}
               <span />
               <span />
               <span className="text-sm md:text-right">Damga Vergisi</span>
-              {out(show(preview?.noticeStampTax, form.includeNotice), "İhbar damga vergisi")}
+              {out(show(notice.stamp), "İhbar damga vergisi")}
               {percent("İhbar damga vergisi")}
               <span className="text-sm md:text-right">Asgari Ücret DV İst.</span>
-              {out(show("0"), "İhbar asgari ücret DV istisnası")}
+              {out(show(notice.stampEx), "İhbar asgari ücret DV istisnası")}
               <span />
               <span />
-              <span className="text-sm md:text-right font-semibold">Net Ödenen</span>
-              {out(show(preview?.noticeNet, form.includeNotice), "İhbar net ödenen", true)}
+              <span className="text-sm md:text-right font-semibold">{form.includeNotice ? "Net Ödenen" : "Net (bilgi)"}</span>
+              {out(show(notice.net), "İhbar net", true)}
               <span />
               <span />
             </div>
           </fieldset>
 
-          <fieldset className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-3 pt-1 pb-3" disabled={readOnly}>
+          <fieldset className={cn("flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 px-3 pt-1 pb-3", !form.includeSeverance && "opacity-60")}>
             <legend className="flex items-center gap-2 px-1 text-sm">
-              <input type="checkbox" className="size-4 accent-teal-600" checked={form.includeSeverance} onChange={(e) => set({ includeSeverance: e.target.checked })} aria-label="Kıdem tazminatı" />
               Kıdem tazminatı
               {preview && !preview.entitledSeverance && <span className="text-xs text-destructive">(1 yıl dolmadı)</span>}
+              {payBadge(form.includeSeverance)}
             </legend>
             <div className="grid grid-cols-[7.5rem_minmax(0,1fr)_auto_auto] items-center gap-1 md:grid-cols-[9rem_1fr_auto_auto]">
               <span className="text-sm md:text-right">Hesaplanacak Ücret</span>
-              {out(show(preview?.severanceBase, form.includeSeverance), "Kıdem hesaplanacak ücret")}
+              {out(show(severance.base), "Kıdem hesaplanacak ücret")}
               <span className="col-span-2 text-xs text-muted-foreground">
-                {preview && form.includeSeverance && Number(preview.dressedWage) > Number(preview.ceiling) ? `tavan ${formatAmount(preview.ceiling)}` : ""}
+                {preview && Number(preview.dressedWage) > Number(preview.ceiling) ? `tavan ${formatAmount(preview.ceiling)}` : ""}
               </span>
               <span className="text-sm md:text-right">Kıdem tazminatı</span>
-              {out(show(preview?.severanceGross, form.includeSeverance), "Kıdem tazminatı tutarı")}
+              {out(show(severance.gross), "Kıdem tazminatı tutarı")}
               <span />
               <span />
               <span className="text-sm md:text-right">Damga Vergisi</span>
-              {out(show(preview?.severanceStampTax, form.includeSeverance), "Kıdem damga vergisi")}
+              {out(show(severance.stamp), "Kıdem damga vergisi")}
               {percent("Kıdem damga vergisi")}
               <span className="text-sm md:text-right">Asgari Ücret DV İst.</span>
-              {out(show("0"), "Kıdem asgari ücret DV istisnası")}
+              {out(show(severance.stampEx), "Kıdem asgari ücret DV istisnası")}
               <span />
               <span />
-              <span className="text-sm md:text-right font-semibold">Net Ödenen</span>
-              {out(show(preview?.severanceNet, form.includeSeverance), "Kıdem net ödenen", true)}
+              <span className="text-sm md:text-right font-semibold">{form.includeSeverance ? "Net Ödenen" : "Net (bilgi)"}</span>
+              {out(show(severance.net), "Kıdem net", true)}
               <span />
               <span />
             </div>
@@ -519,6 +603,7 @@ export function KidemIhbarFisiScreen() {
             . Aynı çıkış için ikinci fiş açılamaz; düzeltme gerekiyorsa o fişi değiştirin.
           </Notice>
         )}
+        {taxWarn && !readOnly && <Notice tone="error">{taxWarn}</Notice>}
         {error && <Notice tone="error">{error}</Notice>}
         {row && (
           <p className="text-xs text-muted-foreground">
@@ -547,4 +632,17 @@ export function KidemIhbarFisiScreen() {
       </PayrollActionBar>
     </form>
   );
+}
+
+/**
+ * İhbarın gelir vergisi kümülatif matraha göre dilimlenir. Matrah çıkış ayının bordrosundan
+ * gelmediyse o ayın maaşı dahil değildir; ihbar düşük dilimden vergilenip eksik vergi kesilebilir.
+ */
+function taxBaseWarning(d: { taxBaseMonth: number | null; exitMonth: number }): string | null {
+  if (d.taxBaseMonth === d.exitMonth) return null;
+  const exit = MONTH_NAMES[d.exitMonth - 1];
+  const from = d.taxBaseMonth
+    ? `${MONTH_NAMES[d.taxBaseMonth - 1]} bordrosundan geldi`
+    : "bu yıl bordro olmadığı için ücret kartındaki devirden geldi";
+  return `Çıkış ayının (${exit}) bordrosu henüz hesaplanmamış. Kümülatif G.V. matrahı ${from}; ${exit} maaşı dahil değil, ihbarın gelir vergisi eksik çıkabilir. Önce ${exit} bordrosunu hesaplayıp bu fişi yeniden açın ya da "Bilgileri Al"a basın; matrahı elle de düzeltebilirsiniz.`;
 }

@@ -615,6 +615,9 @@ const severanceCalc = z.object({
   exchangeRate: z.string().regex(/^\d{1,8}(\.\d{1,4})?$/, "Döviz kuru geçersiz.").default("1"),
   otherPayments: severanceAmount("Diğer ödemeler").default("0"),
   cumulativeTaxBase: severanceAmount("Kümülatif G.V. matrahı").default("0"),
+  /** Çıkış ayında kalan asgari ücret GV / DV istisnası (Bilgileri Al getirir) */
+  minWageIncomeTaxLeft: severanceAmount("Kalan asgari ücret GV istisnası").default("0"),
+  minWageStampLeft: severanceAmount("Kalan asgari ücret DV istisnası").default("0"),
   unpaidLeaveDays: z.coerce.number().int().min(0).max(20000).default(0),
   extraDays: z.coerce.number().int().min(0).max(20000).default(0),
   includeNotice: z.boolean(),

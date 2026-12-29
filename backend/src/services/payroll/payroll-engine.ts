@@ -42,6 +42,19 @@ export function incomeTaxOnCumulative(base: Money, params: PayrollYearParams): M
 }
 
 /** Asgari ücretin GV matrahı (brüt − %14 − %1), örn. 2026: 28.075,50 */
+/**
+ * Bir ayın asgari ücret GV ve DV istisnası (bordrodaki hesapla aynı): asgari ücretin o aya kadarki
+ * kümülatif vergisi ve damga vergisi, prim gününe oranlı. Kıdem-İhbar'da "kalan istisna" için.
+ */
+export function minimumWageExemptions(params: PayrollYearParams, month: number, days: number): { incomeTax: Money; stamp: Money } {
+  const mwBase = minimumWageTaxBase(params);
+  const mwBefore = mwBase * BigInt(month - 1);
+  return {
+    incomeTax: round2(ratio(incomeTaxOnCumulative(mwBefore + mwBase, params) - incomeTaxOnCumulative(mwBefore, params), days, 30)),
+    stamp: round2(ratio(money(params.minimumWageStampExemption), days, 30)),
+  };
+}
+
 export function minimumWageTaxBase(params: PayrollYearParams): Money {
   const gross = money(params.minimumWageGross);
   return (
@@ -327,6 +340,13 @@ export type SeveranceInput = {
   extraDays?: number;
   includeSeverance?: boolean;
   includeNotice?: boolean;
+  /**
+   * Çıkış ayında maaşa uygulanmayıp kalan asgari ücret GV istisnası (vergi tutarı). İhbarın
+   * gelir vergisinden düşülür (GİB özelgesi 13.12.2023, DMG1-103-584403).
+   */
+  minimumWageIncomeTaxExemption?: Money;
+  /** Kalan asgari ücret DV istisnası: önce ihbarın, artarsa kıdemin damga vergisinden düşülür */
+  minimumWageStampExemption?: Money;
   /** Kişinin parametreleri; verilmezse çıkış yılının GENEL tanımı */
   params?: PayrollYearParams;
 };
@@ -350,6 +370,10 @@ export type SeveranceResult = {
   noticeStampTax: Money;
   noticeNet: Money;
   totalNet: Money;
+  /** Uygulanan asgari ücret istisnaları */
+  noticeIncomeTaxExemption: Money;
+  noticeStampExemption: Money;
+  severanceStampExemption: Money;
 };
 
 export function calculateSeverance(input: SeveranceInput): SeveranceResult {
@@ -372,17 +396,25 @@ export function calculateSeverance(input: SeveranceInput): SeveranceResult {
   const severanceEligible = (input.includeSeverance ?? true) && years >= 1;
   const severanceGross = severanceEligible ? round2(ratio(severanceBase, totalDays, 365)) : ZERO;
   const stampRate = money(p.stampTaxRate);
-  const severanceStampTax = round2(mul(severanceGross, stampRate));
+  const severanceStampRaw = round2(mul(severanceGross, stampRate));
 
   const entitledNoticeDays = noticeDaysFor(years * 12 + months, p.noticePeriods);
   const includeNotice = input.includeNotice ?? true;
   const noticeDays = includeNotice ? entitledNoticeDays : 0;
   const noticeGross = round2(ratio(dressedWage, noticeDays, 30));
-  const noticeIncomeTax = round2(
+  const noticeIncomeTaxRaw = round2(
     incomeTaxOnCumulative(input.cumulativeTaxBase + noticeGross, p) -
       incomeTaxOnCumulative(input.cumulativeTaxBase, p),
   );
-  const noticeStampTax = round2(mul(noticeGross, stampRate));
+  const noticeIncomeTaxExemption = min(max(ZERO, input.minimumWageIncomeTaxExemption ?? ZERO), noticeIncomeTaxRaw);
+  const noticeIncomeTax = noticeIncomeTaxRaw - noticeIncomeTaxExemption;
+  // Kalan DV istisnası önce ihbara, artanı kıdeme
+  const noticeStampRaw = round2(mul(noticeGross, stampRate));
+  const stampLeft = max(ZERO, input.minimumWageStampExemption ?? ZERO);
+  const noticeStampExemption = min(stampLeft, noticeStampRaw);
+  const severanceStampExemption = min(stampLeft - noticeStampExemption, severanceStampRaw);
+  const noticeStampTax = noticeStampRaw - noticeStampExemption;
+  const severanceStampTax = severanceStampRaw - severanceStampExemption;
 
   const severanceNet = severanceGross - severanceStampTax;
   const noticeNet = noticeGross - noticeIncomeTax - noticeStampTax;
@@ -405,5 +437,8 @@ export function calculateSeverance(input: SeveranceInput): SeveranceResult {
     noticeStampTax,
     noticeNet,
     totalNet: severanceNet + noticeNet,
+    noticeIncomeTaxExemption,
+    noticeStampExemption,
+    severanceStampExemption,
   };
 }

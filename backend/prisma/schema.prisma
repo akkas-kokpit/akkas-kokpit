@@ -6535,6 +6535,13 @@ model PayrollSeverancePayment {
   noticeIncomeTax   Decimal   @db.Decimal(14, 2)
   noticeStampTax    Decimal   @db.Decimal(14, 2)
   noticeNet         Decimal   @db.Decimal(14, 2)
+  /// Çıkış ayı bordrosunda kullanılmayıp kalan asgari ücret GV / DV istisnası (girdi; Bilgileri Al getirir)
+  minWageIncomeTaxLeft     Decimal @default(0) @db.Decimal(14, 2)
+  minWageStampLeft         Decimal @default(0) @db.Decimal(14, 2)
+  /// Uygulanan istisnalar (sonuç): GV ihbara, DV önce ihbara sonra kıdeme
+  noticeIncomeTaxExemption Decimal @default(0) @db.Decimal(14, 2)
+  noticeStampExemption     Decimal @default(0) @db.Decimal(14, 2)
+  severanceStampExemption  Decimal @default(0) @db.Decimal(14, 2)
   createdById       Int?
   updatedById       Int?
   createdAt         DateTime  @default(now())
