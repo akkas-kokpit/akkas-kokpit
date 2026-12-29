@@ -51,12 +51,16 @@ const firmSelect = {
   monthlyVisits: true,
   note: true,
   isPrivate: true,
+  createdById: true,
   status: true,
   endedAt: true,
   createdAt: true,
   updatedAt: true,
   customer: { select: { id: true, name: true, district: true, city: true } },
 } satisfies Prisma.IsgFirmSelect;
+
+type FirmOwner = { expertId: number | null; isPrivate: boolean; createdById: number | null };
+const ownerSelect = { expertId: true, isPrivate: true, createdById: true } as const;
 
 type FirmRow = Prisma.IsgFirmGetPayload<{ select: typeof firmSelect }>;
 
@@ -219,9 +223,15 @@ export class IsgService {
     return user.id;
   }
 
-  /** Firmayı düzenleyebilir mi: yönetici her firmayı, uzman kendi firmasını */
-  private assertFirmEditor(actor: IsgActor, expertId: number | null) {
-    if (expertId !== actor.id && !this.canViewAll(actor)) {
+  /** Yönetici her firmayı, uzman kendisine atalı olanı ve kendi eklediğini düzenler */
+  private canEditFirm(actor: IsgActor, firm: FirmOwner): boolean {
+    return (
+      this.canViewAll(actor) || firm.expertId === actor.id || (firm.isPrivate && firm.createdById === actor.id)
+    );
+  }
+
+  private assertFirmEditor(actor: IsgActor, firm: FirmOwner) {
+    if (!this.canEditFirm(actor, firm)) {
       throw forbidden("Bu firma size atanmamış; yalnız İSG yöneticisi düzenleyebilir.");
     }
   }
@@ -472,7 +482,7 @@ export class IsgService {
         ),
         /** Uzmanın eklediği firmayla Kokpit'ten gelen firma için "Aynı firma mı?" sorusu bekliyor */
         matchPending: pendingIds.has(firm.id),
-        canEdit: canManage || firm.expertId === actor.id,
+        canEdit: this.canEditFirm(actor, firm),
         /** Kişinin kendi listesinde (gittiği firma); atamadan ayrıdır */
         isListed: firm.listedBy.some((row) => row.expert.id === actor.id),
         /** Firmayı listesinde tutan uzmanlar; boşsa firmaya giden yok */
@@ -503,11 +513,9 @@ export class IsgService {
     const manager = this.canViewAll(actor);
     // Listesine eklenecek uzman (takvimden ekleme)
     const listFor = input.list ? await this.resolveExpert(actor, input.expertId) : null;
-    let expertId: number | null = manager ? null : actor.id;
-    if (!input.list && input.expertId && input.expertId !== expertId) {
-      expertId = await this.resolveAssignee(actor, input.expertId);
-    }
-    const own = !manager && expertId === actor.id;
+    // Firma eklemek atama değildir: uzmanın eklediği firma kendi listesine girer, atanmamış kalır
+    const own = !manager && (!input.expertId || input.expertId === actor.id);
+    const expertId = !input.list && !own && input.expertId ? await this.resolveAssignee(actor, input.expertId) : null;
 
     // Aynı listede iki kez yazılan ad tek kayıt olur
     const unique = new Map<string, string>();
@@ -591,8 +599,6 @@ export class IsgService {
       where: { matchKey: { in: toCreate.map(([key]) => key) } },
       select: { id: true },
     });
-    // Listede Kokpit'ten gelmiş benzer firma varsa uzmana hemen sorulur
-    if (own && created.length > 0) await this.suggestMatches(created.map((firm) => firm.id));
     // Uzmanın eklediği firma kendi listesine girer; yalnız atanan firma listeye girmez
     const listOwner = listFor ?? (own ? actor.id : null);
     if (listOwner) {
@@ -601,6 +607,8 @@ export class IsgService {
         skipDuplicates: true,
       });
     }
+    // Listede Kokpit'ten gelmiş benzer firma varsa uzmana hemen sorulur
+    if (own && created.length > 0) await this.suggestMatches(created.map((firm) => firm.id));
 
     return {
       /** Eklenen firmalar (takvime doğrudan yazılan firma hemen o güne konur) */
@@ -802,11 +810,11 @@ export class IsgService {
       select: {
         privateFirmId: true,
         officialFirmId: true,
-        privateFirm: { select: { expertId: true, listedBy: { where: { expertId: actor.id }, select: { firmId: true } } } },
+        privateFirm: { select: { ...ownerSelect, listedBy: { where: { expertId: actor.id }, select: { firmId: true } } } },
       },
     });
     if (!match) throw notFound("Eşleşme önerisi bulunamadı.");
-    if (!match.privateFirm.listedBy.length) this.assertFirmEditor(actor, match.privateFirm.expertId);
+    if (!match.privateFirm.listedBy.length) this.assertFirmEditor(actor, match.privateFirm);
     if (!same) {
       await prisma.isgFirmMatch.update({ where: { id }, data: { rejected: true } });
       return { merged: false };
@@ -818,10 +826,10 @@ export class IsgService {
   async linkFirm(actor: IsgActor, id: number, officialFirmId: number) {
     const firm = await prisma.isgFirm.findUnique({
       where: { id },
-      select: { expertId: true, customerId: true },
+      select: { ...ownerSelect, customerId: true },
     });
     if (!firm) throw notFound("Firma bulunamadı.");
-    this.assertFirmEditor(actor, firm.expertId);
+    this.assertFirmEditor(actor, firm);
     if (firm.customerId) throw invalid("Bu firma zaten Kokpit kaydına bağlı.", "officialFirmId");
     const official = await prisma.isgFirm.findUnique({
       where: { id: officialFirmId },
@@ -938,7 +946,16 @@ export class IsgService {
           // Başka uzmanın kendi eklediği (özel) firma aramada çıkmaz
           ...(this.canViewAll(actor)
             ? []
-            : [{ OR: [{ isPrivate: false }, { expertId: actor.id }, { createdById: actor.id }] }]),
+            : [
+                {
+                  OR: [
+                    { isPrivate: false },
+                    { expertId: actor.id },
+                    { createdById: actor.id },
+                    { listedBy: { some: { expertId: actor.id } } },
+                  ],
+                },
+              ]),
           ...(excludeExpertId ? [{ listedBy: { none: { expertId: excludeExpertId } } }] : []),
         ],
       },
@@ -985,7 +1002,7 @@ export class IsgService {
   ) {
     const firm = await prisma.isgFirm.findUnique({ where: { id }, select: firmSelect });
     if (!firm) throw notFound("Firma bulunamadı.");
-    this.assertFirmEditor(actor, firm.expertId);
+    this.assertFirmEditor(actor, firm);
 
     const data: Prisma.IsgFirmUncheckedUpdateInput = {};
 
@@ -1046,8 +1063,8 @@ export class IsgService {
   async setPhysician(actor: IsgActor, input: { firmIds: number[]; physicianName?: string | null }) {
     const ids = [...new Set(input.firmIds)];
     if (!this.canAssign(actor)) {
-      const firms = await prisma.isgFirm.findMany({ where: { id: { in: ids } }, select: { expertId: true } });
-      for (const firm of firms) this.assertFirmEditor(actor, firm.expertId);
+      const firms = await prisma.isgFirm.findMany({ where: { id: { in: ids } }, select: ownerSelect });
+      for (const firm of firms) this.assertFirmEditor(actor, firm);
     }
     const { count } = await prisma.isgFirm.updateMany({
       where: { id: { in: ids } },
@@ -1104,10 +1121,10 @@ export class IsgService {
   async deleteFirm(actor: IsgActor, id: number) {
     const firm = await prisma.isgFirm.findUnique({
       where: { id },
-      select: { expertId: true, _count: { select: { entries: true } } },
+      select: { ...ownerSelect, _count: { select: { entries: true } } },
     });
     if (!firm) throw notFound("Firma bulunamadı.");
-    this.assertFirmEditor(actor, firm.expertId);
+    this.assertFirmEditor(actor, firm);
 
     if (firm._count.entries > 0) {
       throw invalid(
