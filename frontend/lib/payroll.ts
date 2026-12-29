@@ -1288,7 +1288,10 @@ export type SeveranceCalcInput = {
   extraDays: number;
   includeNotice: boolean;
   includeSeverance: boolean;
+  /** Hesaba esas ücret: ücret kartı ya da demo maaş (gerçek ücret); ikisinde de tamamı resmi fişte */
+  wageSource: SeveranceWageSource;
 };
+export type SeveranceWageSource = "CARD" | "DEMO";
 export type SeveranceInput = SeveranceCalcInput & {
   userId: number;
   ledgerDate: string | null;
@@ -1339,6 +1342,8 @@ export type SeveranceDefaults = {
   monthlyGross: string | null;
   /** Net'ten brüte ücret kartında anlaşılan net; brüt bundan hesaplandı */
   netWage: string | null;
+  /** Ücret Kartı'ndaki demo maaş (kartın biriminde) ve brüt karşılığı; yoksa null */
+  demo: { salary: string; method: "GROSS" | "NET"; gross: string | null } | null;
   otherPayments: string;
   otherPaymentTitles: string[];
   cumulativeTaxBase: string;
