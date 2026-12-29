@@ -108,8 +108,10 @@ export function IsgImportPanel({
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<IsgImportPreview | null>(null);
   const [choices, setChoices] = useState<Record<string, IsgImportChoice>>({});
-  // Yükleme atama yapmaz; gidilen firmalar istenirse uzmanın listesine eklenir
-  const [list, setList] = useState(false);
+  // Yükleme atama yapmaz; gidilen firmalar istenirse uzmanın listesine eklenir.
+  // Uzman kendi programını yüklüyorsa gittiği firmalardır, kutu işaretli gelir.
+  const own = expertId === null;
+  const [list, setList] = useState(own);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -224,6 +226,15 @@ export function IsgImportPanel({
             <span className="min-w-0 truncate text-sm text-muted-foreground">
               {file?.name ?? "Excel dosyası (.xlsx)"}
             </span>
+            {!file && (
+              <a
+                href="/ornekler/ziyaret-programi-bos.xlsx"
+                download
+                className="ml-auto shrink-0 text-sm font-medium text-primary underline underline-offset-2"
+              >
+                Boş örnek indir
+              </a>
+            )}
           </div>
 
           {busy && (
@@ -276,7 +287,9 @@ export function IsgImportPanel({
                   className="mt-0.5 size-4 shrink-0"
                 />
                 <span>
-                  Firmaları {preview.expertName} adlı uzmanın listesine ekle
+                  {own
+                    ? "Firmaları listeme ekle"
+                    : `Firmaları ${preview.expertName} adlı uzmanın listesine ekle`}
                   <span className="block text-xs text-muted-foreground">
                     Firmaların atalı uzmanı değişmez. Excel&apos;de “farklı
                     uzmanda” işaretli firmalar listeye eklenmez, ziyaretleri
@@ -284,6 +297,15 @@ export function IsgImportPanel({
                   </span>
                 </span>
               </label>
+
+              {/* Excel'de kontrol tablosu yoksa uzman onları takvimde doldurur */}
+              {preview.checks === 0 && (
+                <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                  Excel&apos;de iptal, bulunamayan gibi firmaların listesi yok.
+                  Varsa aktardıktan sonra takvimin altındaki tablolara
+                  ekleyebilirsiniz.
+                </p>
+              )}
 
               <ColorSummary names={preview.names} />
 
