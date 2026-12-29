@@ -1621,7 +1621,8 @@ function AddFirmsPanel({
           </Field>
         ) : (
           <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-            Eklediğiniz firma size atanır ve takviminizde sağdaki listeye gelir.
+            Eklediğiniz firma takviminizde sağdaki listeye gelir. Atama
+            yapılmaz.
           </p>
         )}
 
