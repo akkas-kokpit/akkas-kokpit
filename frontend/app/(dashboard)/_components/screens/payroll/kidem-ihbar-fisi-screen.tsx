@@ -195,6 +195,10 @@ export function KidemIhbarFisiScreen() {
           setRow(data);
           setDepartment(data.department);
           setForm(fromRow(data));
+          // Kayıtlı fişte de ücret kaynağı seçimi için kartın ve demo maaşın brütü (fişteki değerler değişmez)
+          fetchSeveranceDefaults(data.person.id, data.endDate)
+            .then((d) => setWages({ card: d.monthlyGross, demo: d.demo }))
+            .catch(() => undefined);
         })
         .catch((err) => setError(errorText(err, "Fiş bulunamadı.")));
     }
