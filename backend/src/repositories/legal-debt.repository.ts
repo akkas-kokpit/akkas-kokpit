@@ -7,7 +7,7 @@ import { normalizeSearch } from "../utils/customer-search.js";
 
 /*
  * Alacak Takibi veritabanı işlemleri. Kaldırılan kayıtlar (deletedAt dolu) gelmez.
- * "Alacak Takibi: görüntüle" izni olmayan kişi yalnızca avukatı olduğu dosyaları görür.
+ * İzni rota arar; izni olan bütün alacakları görür (controller viewAll: true gönderir).
  */
 
 export function debtScope(actor: LegalActor): Prisma.LegalDebtWhereInput {
@@ -24,9 +24,10 @@ const debtInclude = {
     steps: { ...live, orderBy: { id: "asc" } },
     payments: { ...live, orderBy: [{ date: "desc" }, { id: "desc" }] },
     notes: { ...live, orderBy: [{ date: "desc" }, { id: "desc" }], take: 1 },
+    cases: { ...live, select: { id: true }, take: 1 },
 } satisfies Prisma.LegalDebtInclude;
 
-const debtDetailInclude = {
+export const debtDetailInclude = {
     ...debtInclude,
     notes: { ...live, orderBy: [{ date: "desc" }, { id: "desc" }] },
     documents: { ...live, orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
@@ -85,6 +86,53 @@ export class LegalDebtRepository {
 
     async update(id: number, data: Prisma.LegalDebtUncheckedUpdateInput): Promise<void> {
         await prisma.legalDebt.update({ where: { id }, data });
+    }
+
+    /**
+     * Hukuki dosyaya aktarma: dosya, notları, belgeleri ve aşama birlikte yazılır ya da
+     * hiçbiri yazılmaz. target sayıysa veriler o dosyaya eklenir, değilse yeni dosya açılır.
+     */
+    async transfer(
+        debtId: number,
+        target: number | Prisma.LegalCaseUncheckedCreateInput,
+        caseData: Prisma.LegalCaseUncheckedUpdateInput,
+        rows: {
+            notes: Omit<Prisma.LegalCaseNoteUncheckedCreateInput, "caseId">[];
+            documents: Omit<Prisma.LegalDocumentUncheckedCreateInput, "caseId">[];
+        },
+        step: { date: Date; fileNo: string | null; note: string | null; createdById: number },
+    ): Promise<number> {
+        return prisma.$transaction(async (tx) => {
+            const caseId =
+                typeof target === "number"
+                    ? target
+                    : (await tx.legalCase.create({ data: target, select: { id: true } })).id;
+            await tx.legalCase.update({ where: { id: caseId }, data: { ...caseData, debtId } });
+            await tx.legalCaseNote.createMany({ data: rows.notes.map((row) => ({ ...row, caseId })) });
+            await tx.legalDocument.createMany({ data: rows.documents.map((row) => ({ ...row, caseId })) });
+            await tx.legalDebt.update({
+                where: { id: debtId },
+                data: {
+                    stage: "TRANSFERRED",
+                    updatedById: step.createdById,
+                    steps: { create: { stage: "TRANSFERRED", ...step } },
+                },
+            });
+            return caseId;
+        });
+    }
+
+    /** Aktarma geri alınınca bağ kopar, hukuki dosya kalır */
+    async unlinkCases(debtId: number): Promise<void> {
+        await prisma.legalCase.updateMany({ where: { debtId, deletedAt: null }, data: { debtId: null } });
+    }
+
+    /** İhtar aşamasının tarihi, formdaki "gönderildiği tarih" ile aynı kalır */
+    async setNoticeStepDate(debtId: number, date: Date | null, updatedById: number): Promise<void> {
+        await prisma.legalDebtStep.updateMany({
+            where: { debtId, stage: "NOTICE", deletedAt: null },
+            data: { date, updatedById },
+        });
     }
 
     /* ------------------------------- Seçenekler ------------------------------ */

@@ -830,14 +830,14 @@ export const navigationItems = [
 
   /* ---------- Hukuk Takip ---------- */
   {
-    // Grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri. Bu izin yalnızca
-    // kişinin avukatı olduğu dosyaları gösterir; hepsi için "legal:view-all",
-    // kayıt girmek için "legal:manage" (permission-catalog.ts).
+    // Grup firmalarının dava, icra, arabuluculuk ve ihtarnameleri. Her sekmenin
+    // kendi izinleri var (permission-catalog.ts); bu izin Yetkilendirme'de görünmez,
+    // sekme izinlerinden biri verilince kendiliğinden açılır (PAGE_OPENED_BY).
     label: "Hukuk Takip",
     href: "/hukuk",
     icon: Scale,
     permission: "legal:view",
-    permissionLabel: "Hukuk Takip: kendi davalarını görüntüle",
+    permissionLabel: "Hukuk Takip sayfasını aç",
     permissionGroup: "Hukuk Takip",
     newUntil: "2027-03-31",
   },

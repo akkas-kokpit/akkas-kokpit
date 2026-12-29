@@ -28,6 +28,7 @@ import { groupNavigation, navigationItems } from "../../../_lib/navigation";
 import {
   ALL_PERMISSIONS,
   groupedPermissions,
+  PAGE_OPENED_BY,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
 import { BASE_PERMISSIONS, type Permission } from "../../../_lib/permissions";
@@ -344,6 +345,7 @@ function PersonAccess({
           (item) =>
             !(LEAVE_MODULE_PERMISSIONS.includes(item.permission) && leaveBlock !== null) &&
             (granted.has(item.permission) ||
+              PAGE_OPENED_BY[item.permission]?.some((p) => granted.has(p)) ||
               (item.permission === INBOX_PERMISSION && inboxAccess !== null)),
         ),
       ),

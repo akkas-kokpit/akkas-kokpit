@@ -4,6 +4,7 @@ import type {
     LegalCaseItem,
     LegalCaseStatus,
     LegalCaseType,
+    LegalFollowState,
     LegalOutcome,
     LegalPartyRole,
     LegalRisk,
@@ -12,7 +13,7 @@ import { daysUntil, todayString } from "./isg-tracking-dates.js";
 
 /*
  * Hukuk Takip Excel çıktısı: ekranda süzülmüş dava listesi.
- * Son tarihi geçen satır kırmızı; 7 gün içinde duruşması ya da son tarihi olan sarı.
+ * Pasif satır gri; son tarihi geçen kırmızı; 7 gün içinde duruşması ya da son tarihi olan sarı.
  * Etiketler frontend/lib/legal.ts ile aynıdır.
  */
 
@@ -20,19 +21,26 @@ import { daysUntil, todayString } from "./isg-tracking-dates.js";
 const LEGAL_WARNING_DAYS = 7;
 
 const TYPE_LABELS: Record<LegalCaseType, string> = {
-    LAWSUIT: "Dava",
-    ENFORCEMENT: "İcra takibi",
+    LAWSUIT: "Hukuk davası",
+    ENFORCEMENT: "İcra",
+    INSTRUCTION: "Talimat",
+    MISC: "Değişik iş",
     MEDIATION: "Arabuluculuk",
     NOTICE: "İhtarname",
 };
 const STATUS_LABELS: Record<LegalCaseStatus, string> = {
     PREPARATION: "Hazırlık",
-    PENDING: "Derdest",
-    DECIDED: "Karar verildi",
+    PENDING: "Açık",
+    DECIDED: "Karara çıkmış",
     APPEAL: "İstinafta",
     CASSATION: "Temyizde",
     FINALIZED: "Kesinleşti",
     CLOSED: "Kapandı",
+};
+const FOLLOW_LABELS: Record<LegalFollowState, string> = {
+    OBJECTED: "İtiraz var, durdurulmuş",
+    STOPPED: "Durdurulmuş",
+    LAPSED: "Takipsizlik, kapalı",
 };
 const PARTY_LABELS: Record<LegalPartyRole, string> = {
     CLAIMANT: "Davacı / alacaklı",
@@ -56,22 +64,26 @@ const BORDER: Partial<ExcelJS.Borders> = {
 };
 
 const COLUMNS = [
-    { header: "Firma", key: "company", width: 28 },
+    { header: "Son durum", key: "note", width: 50 },
+    { header: "Firma / müşteri", key: "company", width: 28 },
     { header: "Tür", key: "type", width: 14 },
     { header: "Dosya no", key: "fileNo", width: 16 },
-    { header: "Mahkeme / daire", key: "court", width: 30 },
+    { header: "Birim", key: "court", width: 30 },
     { header: "Konu", key: "subject", width: 36 },
     { header: "Tarafımız", key: "party", width: 18 },
     { header: "Karşı taraf", key: "counterparty", width: 28 },
     { header: "Avukat", key: "lawyer", width: 24 },
     { header: "Durum", key: "status", width: 14 },
+    { header: "Takip", key: "follow", width: 22 },
+    { header: "Pasif", key: "passive", width: 8 },
     { header: "Sonuç", key: "outcome", width: 12 },
     { header: "Risk", key: "risk", width: 9 },
     { header: "Açılış tarihi", key: "openedAt", width: 13 },
-    { header: "Dava değeri (TL)", key: "amount", width: 17 },
+    { header: "Dosya borcu / dava değeri (TL)", key: "amount", width: 19 },
+    { header: "Yatan para (TL)", key: "paid", width: 16 },
+    { header: "Yatma tarihi", key: "paidAt", width: 13 },
     { header: "Sonraki duruşma", key: "hearing", width: 18 },
     { header: "Son tarih", key: "deadline", width: 32 },
-    { header: "Son durum", key: "note", width: 50 },
 ];
 
 /** "2026-11-04" → "04.11.2026" */
@@ -80,6 +92,7 @@ function trDate(value: string | null): string {
 }
 
 function fillFor(item: LegalCaseItem, today: string): string | null {
+    if (item.isPassive) return "FFBFBFBF";
     const deadline = item.nextDeadline ? daysUntil(item.nextDeadline.dueDate, today) : null;
     const hearing = item.nextHearing ? daysUntil(item.nextHearing.date, today) : null;
     if (deadline !== null && deadline < 0) return "FFFDE2E2";
@@ -93,9 +106,10 @@ export async function buildLegalCasesWorkbook(items: LegalCaseItem[]): Promise<B
     workbook.created = new Date();
     const today = todayString();
 
-    const sheet = workbook.addWorksheet("Hukuk Dosyaları", { views: [{ state: "frozen", ySplit: 1 }] });
+    const sheet = workbook.addWorksheet("Hukuki Dosyalar", { views: [{ state: "frozen", ySplit: 1 }] });
     sheet.columns = COLUMNS;
     sheet.getColumn("amount").numFmt = "#,##0.00";
+    sheet.getColumn("paid").numFmt = "#,##0.00";
 
     const header = sheet.getRow(1);
     header.height = 22;
@@ -108,19 +122,23 @@ export async function buildLegalCasesWorkbook(items: LegalCaseItem[]): Promise<B
 
     for (const item of items) {
         const row = sheet.addRow({
-            company: item.company.name,
+            company: item.company?.name ?? item.clientName ?? "",
             type: TYPE_LABELS[item.type],
             fileNo: item.fileNo ?? "",
             court: item.court ?? "",
-            subject: item.subject,
+            subject: item.subject ?? "",
             party: item.partyRole ? PARTY_LABELS[item.partyRole] : "",
             counterparty: item.counterparty ?? "",
             lawyer: item.lawyer?.name ?? "",
             status: STATUS_LABELS[item.status],
+            follow: item.followState ? FOLLOW_LABELS[item.followState] : "",
+            passive: item.isPassive ? "Pasif" : "",
             outcome: item.outcome ? OUTCOME_LABELS[item.outcome] : "",
             risk: item.risk ? RISK_LABELS[item.risk] : "",
             openedAt: trDate(item.openedAt),
             amount: item.amount,
+            paid: item.paidAmount,
+            paidAt: trDate(item.paidAt),
             hearing: item.nextHearing
                 ? [trDate(item.nextHearing.date), item.nextHearing.time].filter(Boolean).join(" ")
                 : "",

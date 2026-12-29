@@ -54,6 +54,8 @@ export function LegalDebtDialog({
   const [fileNo, setFileNo] = useState("");
   const [customerStatus, setCustomerStatus] = useState<LegalCustomerStatus | "">(item?.customerStatus ?? "");
   const [noticeDelivery, setNoticeDelivery] = useState<LegalNoticeDelivery | "">(item?.noticeDelivery ?? "");
+  const [noticeSentAt, setNoticeSentAt] = useState(item?.noticeSentAt ?? "");
+  const [noticeDeliveredAt, setNoticeDeliveredAt] = useState(item?.noticeDeliveredAt ?? "");
   const [noticeAmount, setNoticeAmount] = useState(moneyInput(item?.noticeAmount ?? null));
   const [accelerationAmount, setAccelerationAmount] = useState(moneyInput(item?.accelerationAmount ?? null));
   const [balance, setBalance] = useState(moneyInput(item?.balance ?? null));
@@ -114,6 +116,8 @@ export function LegalDebtDialog({
       collectorId: collectorId ? Number(collectorId) : null,
       customerStatus: customerStatus || null,
       noticeDelivery: noticeDelivery || null,
+      noticeSentAt: noticeSentAt || null,
+      noticeDeliveredAt: (noticeDelivery === "DELIVERED" && noticeDeliveredAt) || null,
       noticeAmount: amounts[0] ?? null,
       accelerationAmount: amounts[1] ?? null,
       balance: amounts[2] ?? null,
@@ -194,7 +198,10 @@ export function LegalDebtDialog({
                 <LabelOptions labels={OPEN_STAGE_LABELS} />
               </select>
             </Field>
-            <Field label={`${DEBT_STAGE_LABELS[stage]} tarihi`} required error={fieldErrors.date}>
+            <Field
+              label={stage === "NOTICE" ? "İhtarın gönderildiği tarih" : `${DEBT_STAGE_LABELS[stage]} tarihi`}
+              required
+              error={fieldErrors.date}>
               <input type="date" className={inputClass} value={date} disabled={busy} onChange={(e) => setDate(e.target.value)} />
             </Field>
             {stage !== "NOTICE" && (
@@ -243,6 +250,18 @@ export function LegalDebtDialog({
             onChange={(e) => setBalance(e.target.value)}
           />
         </Field>
+        {/* Yeni ihtarda yukarıdaki aşama tarihi zaten gönderildiği tarihtir */}
+        {(item || stage !== "NOTICE") && (
+          <Field label="İhtarın gönderildiği tarih" error={fieldErrors.noticeSentAt}>
+            <input
+              type="date"
+              className={inputClass}
+              value={noticeSentAt}
+              disabled={busy}
+              onChange={(e) => setNoticeSentAt(e.target.value)}
+            />
+          </Field>
+        )}
         <Field label="İhtar tebliği">
           <select
             className={inputClass}
@@ -254,6 +273,17 @@ export function LegalDebtDialog({
             <LabelOptions labels={NOTICE_DELIVERY_LABELS} />
           </select>
         </Field>
+        {noticeDelivery === "DELIVERED" && (
+          <Field label="Tebliğ edildiği tarih" error={fieldErrors.noticeDeliveredAt} hint="Karşı tarafın eline geçtiği gün.">
+            <input
+              type="date"
+              className={inputClass}
+              value={noticeDeliveredAt}
+              disabled={busy}
+              onChange={(e) => setNoticeDeliveredAt(e.target.value)}
+            />
+          </Field>
+        )}
         <Field label="Avukat" error={fieldErrors.lawyerId}>
           <select
             className={inputClass}
