@@ -278,7 +278,7 @@ export function IsgImportPanel({
                 <span>
                   Firmaları {preview.expertName} adlı uzmanın listesine ekle
                   <span className="block text-xs text-muted-foreground">
-                    Firmaların sorumlu uzmanı değişmez. Excel&apos;de “farklı
+                    Firmaların atalı uzmanı değişmez. Excel&apos;de “farklı
                     uzmanda” işaretli firmalar listeye eklenmez, ziyaretleri
                     takvimde görünür.
                   </span>
@@ -443,7 +443,7 @@ function ErrorLine({ text }: { text: string }) {
 
 /** "ENKOSAN · Ömer Çiçek": firmanın kimde olduğu seçerken görünsün */
 const optionLabel = (option: IsgImportFirmOption) =>
-  `${option.displayName} · ${option.own ? "kendi firması" : (option.expertName ?? "atanmamış")}`;
+  `${option.displayName} · ${option.own ? "listesinde" : (option.expertName ?? "atanmamış")}`;
 
 /** Excel'deki bir ad ve karşılığı */
 function NameLine({

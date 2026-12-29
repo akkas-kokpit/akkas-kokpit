@@ -16,7 +16,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Building2,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -60,7 +59,7 @@ import {
   listIsgFirm,
   unlistIsgFirm,
   searchIsgFirms,
-  updateIsgFirm,
+  setIsgNickname,
   deleteIsgEntry,
   fetchIsgCalendar,
   ISG_DAY_KINDS,
@@ -92,6 +91,7 @@ import { IsgImportBulk } from "./isg-import-bulk";
 import { IsgImportPanel } from "./isg-import-panel";
 import {
   ISG_ZOOM_CLASS,
+  SUGGEST_FIELD_CLASS,
   ExpertPicker,
   formatIsgDate,
   ISG_INPUT_CLASS,
@@ -99,6 +99,7 @@ import {
   ISG_PAGE_ZOOM,
   useIsgExpert,
 } from "./isg-shared";
+import { SuggestInput, type SuggestOption } from "./isg-suggest-input";
 
 /* ---------- Tarih yardımcıları ("YYYY-MM-DD", UTC) ---------- */
 
@@ -700,8 +701,9 @@ export function IsgCalendarScreen() {
   /* ---------- Kontroller (Excel'in altındaki elle yapılan liste) ---------- */
 
   const checks = useMemo(() => {
+    // Uzmanın gittiği firmalar: listesindekiler (atama sayılmaz)
     const ownActive = firms.filter(
-      (firm) => firm.isOwn && firm.status === "ACTIVE",
+      (firm) => firm.isListed && firm.status === "ACTIVE",
     );
     const missing = ownActive
       .map((firm) => ({ firm, planned: counts.get(firm.id)?.planned ?? 0 }))
@@ -974,7 +976,16 @@ export function IsgCalendarScreen() {
    * listemdeki firma → bütün listedeki aynı adlı firma → yoksa yeni firma
    * (uzmanın kendi listesine) açılır ve o güne konur.
    */
-  const typeFirm = async (date: string, raw: string) => {
+  const typeFirm = async (
+    date: string,
+    raw: string,
+    picked?: { firmId: number; name: string; foreign?: boolean },
+  ) => {
+    // Öneriden seçildi: hangi firma olduğu belli
+    if (picked) {
+      await addToDay({ type: "firm", ...picked }, date);
+      return;
+    }
     const text = raw.trim().replace(/\s+/g, " ");
     if (text.length < 2) return;
     const key = (value: string | null | undefined) =>
@@ -1003,7 +1014,7 @@ export function IsgCalendarScreen() {
       });
     const mine = pick(
       (data?.firms ?? []).filter(
-        (firm) => (firm.isOwn || firm.isListed) && firm.status === "ACTIVE",
+        (firm) => firm.isListed && firm.status === "ACTIVE",
       ),
     );
     if (mine === "many") {
@@ -1545,7 +1556,7 @@ export function IsgCalendarScreen() {
           // Takvimdeki boş "firma yaz" satırı: geri alınacak yazı yok
           !(
             target instanceof HTMLInputElement &&
-            target.getAttribute("list") === FIRM_LIST_ID &&
+            target.dataset.firmaSatiri !== undefined &&
             !target.value
           ));
       if (typing || document.querySelector('[role="dialog"], dialog[open]'))
@@ -1558,6 +1569,20 @@ export function IsgCalendarScreen() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  // Takvime yazarken önerilenler: uzmanın listesindeki firmalar
+  const firmOptions = useMemo(
+    () =>
+      (data?.firms ?? [])
+        .filter((firm) => firm.isListed && firm.status === "ACTIVE")
+        .map(firmOption),
+    [data],
+  );
+
+  const choices = useMemo(
+    () => ({ physicians: physicianChoices, firms: firmOptions, expertParam }),
+    [physicianChoices, firmOptions, expertParam],
+  );
 
   const monthEmpty = !loading && entries.length === 0;
   // Kopyalanan ay yalnız kendi uzmanında geçerli; aynı aya yapıştırılmaz
@@ -1573,30 +1598,12 @@ export function IsgCalendarScreen() {
 
   return (
     // Ekran tarayıcıdaki %80 görünümü gibi: daha çok gün ve firma sığar
-    <PhysiciansContext.Provider value={physicianChoices}>
+    <ChoicesContext.Provider value={choices}>
       <div
         ref={scrollRef}
         className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2")}
       >
         <Toaster toasts={toasts} onDismiss={dismissToast} />
-
-        {/* Gün başlığındaki "Kiminle" için öneriler */}
-        <datalist id={COMPANION_LIST_ID}>
-          <option value="Bireysel" />
-          {physicianOptions.map((name) => (
-            <option key={name} value={`Dr. ${name}`} />
-          ))}
-        </datalist>
-        <datalist id={FIRM_LIST_ID}>
-          {(data?.firms ?? [])
-            .filter(
-              (firm) =>
-                (firm.isOwn || firm.isListed) && firm.status === "ACTIVE",
-            )
-            .map((firm) => (
-              <option key={firm.id} value={firm.displayName} />
-            ))}
-        </datalist>
 
         {/* Başlık: ay, uzman, kopyalama */}
         <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:rounded-xl sm:border sm:border-border sm:bg-card sm:px-4 sm:py-2">
@@ -2064,7 +2071,9 @@ export function IsgCalendarScreen() {
                               }}
                               companion={companions.get(date) ?? ""}
                               onSaveNote={(text) => saveDay(date, "text", text)}
-                              onTypeFirm={(text) => typeFirm(date, text)}
+                              onTypeFirm={(text, picked) =>
+                                typeFirm(date, text, picked)
+                              }
                               // Haftanın en dolu gününde de yazılacak bir boş satır kalsın
                               minRows={Math.max(
                                 2,
@@ -2139,7 +2148,6 @@ export function IsgCalendarScreen() {
                   expertParam={expert.expertId}
                   expertId={expert.expertId}
                   firmsHref={`/isg/firmalar?liste=${expert.isSelf ? "benim" : expert.expertId}`}
-                  canEditAll={expert.canViewAll}
                   onFirmAdded={() => void load()}
                   onListed={(firmId, name, listed) => {
                     const id = remember(listStep(firmId, name, listed));
@@ -2150,8 +2158,9 @@ export function IsgCalendarScreen() {
                       label: `Takvimdeki ad değişti, ${shortName ?? firm.name}`,
                       months: monthsOf(month),
                       undo: () =>
-                        updateIsgFirm(firm.id, { shortName: firm.shortName }),
-                      redo: () => updateIsgFirm(firm.id, { shortName }),
+                        setIsgNickname(firm.id, firm.nickname, expertParam),
+                      redo: () =>
+                        setIsgNickname(firm.id, shortName, expertParam),
                     })
                   }
                   showToast={showToast}
@@ -2283,8 +2292,7 @@ export function IsgCalendarScreen() {
             mode={dayMode}
             entries={entriesByDay.get(openDay) ?? []}
             firms={firms.filter(
-              (firm) =>
-                (firm.isOwn || firm.isListed) && firm.status !== "ENDED",
+              (firm) => firm.isListed && firm.status !== "ENDED",
             )}
             firmById={firmById}
             counts={counts}
@@ -2341,7 +2349,7 @@ export function IsgCalendarScreen() {
           />
         )}
       </div>
-    </PhysiciansContext.Provider>
+    </ChoicesContext.Provider>
   );
 }
 
@@ -2399,6 +2407,7 @@ function DayPanel({
   const [saving, setSaving] = useState(false);
   const [companionText, setCompanionText] = useState(companion);
   const [regionText, setRegionText] = useState(region);
+  const companionOptions = useCompanionOptions();
 
   const inDay = new Set(entries.map((entry) => entry.firmId).filter(Boolean));
   const kindsInDay = new Set(
@@ -2436,26 +2445,18 @@ function DayPanel({
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="gun-kiminle">Kiminle</Label>
-                  <span className="relative block">
-                    <Input
-                      id="gun-kiminle"
-                      list={COMPANION_LIST_ID}
-                      value={companionText}
-                      onChange={(event) => setCompanionText(event.target.value)}
-                      onBlur={() => onSaveCompanion(companionText)}
-                      placeholder="Bireysel ya da Dr. adı"
-                      maxLength={60}
-                      className="pr-9 [&::-webkit-calendar-picker-indicator]:hidden!"
-                    />
-                    <CompanionSelect
-                      label="Kiminle listesi"
-                      onPick={(value) => {
-                        setCompanionText(value);
-                        onSaveCompanion(value);
-                      }}
-                      className="w-8"
-                    />
-                  </span>
+                  <SuggestInput
+                    id="gun-kiminle"
+                    value={companionText}
+                    onValueChange={setCompanionText}
+                    options={companionOptions}
+                    onPick={(option) => onSaveCompanion(option.label)}
+                    onBlur={() => onSaveCompanion(companionText)}
+                    placeholder="Bireysel ya da Dr. adı"
+                    maxLength={60}
+                    className={cn(SUGGEST_FIELD_CLASS, "pr-9")}
+                    arrowClassName=""
+                  />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="gun-bolge">Bölge</Label>
@@ -2874,7 +2875,7 @@ function DayCell({
   onTypeFirm,
 }: {
   /** Boş satıra yazılan firma adı (Excel'deki gibi) */
-  onTypeFirm?: (text: string) => Promise<void>;
+  onTypeFirm?: TypeFirm;
   date: string;
   isToday: boolean;
   /** Hafta görünümü: yüksek kutu */
@@ -3031,7 +3032,7 @@ function DayCell({
                   key="yaz"
                   className="h-[17px] border-b border-slate-200 dark:border-slate-700 pointer-coarse:h-10"
                 >
-                  <TypeFirmRow onSubmit={onTypeFirm} />
+                  <TypeFirmRow entries={entries} onSubmit={onTypeFirm} />
                 </li>
               ) : (
                 <li
@@ -3044,34 +3045,96 @@ function DayCell({
       </ul>
       {tall && onTypeFirm && !selecting && (
         <div className="mt-1 h-6 rounded border border-dashed border-slate-300 dark:border-slate-600">
-          <TypeFirmRow onSubmit={onTypeFirm} />
+          <TypeFirmRow entries={entries} onSubmit={onTypeFirm} />
         </div>
       )}
     </div>
   );
 }
 
-/** Takvime yazarken önerilen firma adları (uzmanın listesi) */
-const FIRM_LIST_ID = "isg-firma-secenekleri";
+const OTHER_FIRMS = "Listenizde olmayanlar";
+
+/** Aynı kısa adlı iki firma unvanından ve ilçesinden ayırt edilir */
+const firmOption = (firm: {
+  id: number;
+  name: string;
+  displayName: string;
+  district: string | null;
+}): SuggestOption => ({
+  id: firm.id,
+  label: firm.displayName,
+  hint: firm.name !== firm.displayName ? firm.name : undefined,
+  side: firm.district ?? undefined,
+});
+
+/** picked: öneriden seçilen firma; yoksa yazılan adla yeni firma açılır */
+type TypeFirm = (
+  text: string,
+  picked?: { firmId: number; name: string; foreign?: boolean },
+) => Promise<void>;
 
 /**
- * Günün ilk boş satırı: tıklayınca yazılır (Excel'deki gibi). Listemdeki
- * firmalar önerilir; listede olmayan ad yazılırsa firma listeme de eklenir.
+ * Günün ilk boş satırı: tıklayınca yazılır (Excel'deki gibi). Önce listemdeki,
+ * sonra öteki OSGB firmaları önerilir. Hiçbirinde olmayan ad ancak "yeni firma
+ * aç" satırı seçilirse açılır; yazıp bırakmak kayıt açmaz.
  */
 function TypeFirmRow({
+  entries,
   onSubmit,
 }: {
-  onSubmit: (text: string) => Promise<void>;
+  /** O günün kayıtları: aynı firma ikinci kez seçilemez */
+  entries: IsgEntry[];
+  onSubmit: TypeFirm;
 }) {
+  const { firms, expertParam } = useContext(ChoicesContext);
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
+  const query = text.trim();
+  const [pool, setPool] = useState<{
+    query: string;
+    firms: IsgFirmSearchResult[];
+  } | null>(null);
 
-  const submit = async () => {
-    const value = text.trim();
-    if (value.length < 2 || saving) return;
+  useEffect(() => {
+    if (query.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      searchIsgFirms(query, expertParam)
+        .then((found) => !cancelled && setPool({ query, firms: found }))
+        .catch(() => !cancelled && setPool({ query, firms: [] }));
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, expertParam]);
+
+  const inDay = new Set(entries.map((entry) => entry.firmId));
+  const mine = new Set(firms.map((firm) => firm.id));
+  const others = (pool?.firms ?? []).filter((firm) => !mine.has(firm.id));
+  const options: SuggestOption[] = [
+    ...firms,
+    ...others.map((firm) => ({ ...firmOption(firm), group: OTHER_FIRMS })),
+  ].map((option) =>
+    inDay.has(Number(option.id))
+      ? { ...option, blocked: "bu günde var" }
+      : option,
+  );
+
+  const submit = async (value: string, picked?: SuggestOption) => {
+    if (saving) return;
     setSaving(true);
     try {
-      await onSubmit(value);
+      await onSubmit(
+        value,
+        picked && {
+          firmId: Number(picked.id),
+          name: picked.label,
+          foreign: others.some(
+            (firm) => firm.id === picked.id && firm.expertId !== null,
+          ),
+        },
+      );
       setText("");
     } finally {
       setSaving(false);
@@ -3079,38 +3142,34 @@ function TypeFirmRow({
   };
 
   return (
-    <input
-      type="text"
-      list={FIRM_LIST_ID}
+    <SuggestInput
+      data-firma-satiri=""
+      wrapperClassName="h-full"
+      options={options}
+      minChars={2}
+      limit={6}
+      busy={query.length >= 2 && pool?.query !== query}
+      onPick={(option) => void submit(option.label, option)}
+      onCreate={(value) => void submit(value)}
+      createLabel="adıyla yeni firma aç"
       value={text}
       disabled={saving}
       aria-label="Firma yaz"
-      title="Firma adını yazıp Enter'a basın. Hiçbir listede yoksa yeni firma olarak açılır."
+      title="Firma adından en az iki harf yazıp listeden seçin."
       placeholder="+ firma ekle"
       onClick={(event) => event.stopPropagation()}
-      onChange={(event) =>
-        setText(event.target.value.toLocaleUpperCase("tr-TR"))
-      }
+      onValueChange={(value) => setText(value.toLocaleUpperCase("tr-TR"))}
       onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          void submit();
-        } else if (event.key === "Escape") {
+        if (event.key === "Escape") {
           setText("");
           event.currentTarget.blur();
         }
       }}
-      onBlur={() => {
-        // Listeden seçilen ad yazıldıysa Enter'a basmadan da eklenir
-        if (text.trim().length >= 2) void submit();
-      }}
+      onBlur={() => !saving && setText("")}
       className="block h-full w-full cursor-text bg-transparent px-1 text-center text-[12px] leading-4 font-medium text-slate-900 outline-none placeholder:text-transparent placeholder:normal-case pointer-coarse:pointer-events-none pointer-coarse:text-[16px] pointer-coarse:placeholder:text-slate-400 hover:placeholder:text-slate-400 focus:bg-teal-50 focus:placeholder:text-slate-400 disabled:opacity-60 dark:text-slate-100 dark:focus:bg-teal-950"
     />
   );
 }
-
-/** Hekim adlarının önerildiği liste (takvim ekranında bir kez çizilir) */
-const COMPANION_LIST_ID = "isg-kiminle-secenekleri";
 
 /** "2026-12-08" → "8 Aralık 2026 Salı" */
 function fullDayTitle(date: string) {
@@ -3353,56 +3412,27 @@ function RegionInput({
 }
 
 /** Kokpit'teki hekimler ("Dr. Ali KÖSE"): "Kiminle" ve hekim alanlarındaki liste */
-const PhysiciansContext = createContext<string[]>([]);
+const ChoicesContext = createContext<{
+  physicians: string[];
+  /** Takvime yazarken önerilen firmalar (uzmanın listesi) */
+  firms: SuggestOption[];
+  /** Başka uzmanın takvimi açıksa o uzman */
+  expertParam: number | null;
+}>({ physicians: [], firms: [], expertParam: null });
 
-/**
- * Yazı kutusunun sağındaki ok: Bireysel ya da hekim listeden seçilir. Listede
- * olmayan ad kutuya elle yazılabilir.
- */
-function CompanionSelect({
-  label,
-  onPick,
-  className,
-}: {
-  label: string;
-  onPick: (value: string) => void;
-  className?: string;
-}) {
-  const physicians = useContext(PhysiciansContext);
-  return (
-    <span
-      className={cn(
-        "absolute inset-y-0 right-0 flex w-4 items-center justify-center rounded-sm text-slate-500 hover:bg-white hover:text-slate-900",
-        className,
-      )}
-      title="Listeden seç"
-    >
-      <ChevronDown className="size-3" aria-hidden />
-      <select
-        value=""
-        aria-label={label}
-        onClick={(event) => event.stopPropagation()}
-        onChange={(event) =>
-          onPick(event.target.value === "temizle" ? "" : event.target.value)
-        }
-        className="absolute inset-0 cursor-pointer text-sm opacity-0"
-      >
-        <option value="" disabled>
-          Kiminle?
-        </option>
-        <option value="Bireysel">Bireysel</option>
-        {physicians.length > 0 && (
-          <optgroup label="Hekimler">
-            {physicians.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </optgroup>
-        )}
-        <option value="temizle">Boş bırak</option>
-      </select>
-    </span>
+/** "Kiminle" önerileri: Bireysel ve hekimler; listede olmayan ad elle yazılır */
+function useCompanionOptions(): SuggestOption[] {
+  const { physicians } = useContext(ChoicesContext);
+  return useMemo(
+    () => [
+      { id: "bireysel", label: "Bireysel" },
+      ...physicians.map((name) => ({
+        id: name,
+        label: name,
+        group: "Hekimler",
+      })),
+    ],
+    [physicians],
   );
 }
 
@@ -3424,13 +3454,16 @@ function CompanionInput({
   const [text, setText] = useState(initial);
   const filled = text.trim() !== "";
   const doctor = filled && !isSolo(text);
+  const options = useCompanionOptions();
   return (
     <span className="group/kim relative flex">
-      <input
+      <SuggestInput
         value={text}
         autoFocus={autoFocus}
-        list={COMPANION_LIST_ID}
-        onChange={(event) => setText(event.target.value)}
+        options={options}
+        onValueChange={setText}
+        onPick={(option) => onSave(option.label)}
+        arrowClassName="w-4 rounded-sm text-slate-500 opacity-0 group-focus-within/kim:opacity-100 group-hover/kim:opacity-100 hover:bg-white hover:text-slate-900"
         onBlur={() => onSave(text)}
         onKeyDown={(event) =>
           event.key === "Enter" && event.currentTarget.blur()
@@ -3442,19 +3475,11 @@ function CompanionInput({
         aria-label={`${formatIsgDate(date)} kiminle`}
         className={cn(
           "h-[15px] w-full min-w-0 rounded-sm px-1 text-center text-[11.5px] font-bold uppercase outline-none placeholder:font-normal placeholder:normal-case placeholder:text-slate-400 focus:bg-white",
-          "bg-transparent hover:bg-white [&::-webkit-calendar-picker-indicator]:hidden!",
+          "bg-transparent hover:bg-white",
           doctor
             ? "text-teal-800 dark:text-teal-300"
             : "text-slate-700 dark:text-slate-300",
         )}
-      />
-      <CompanionSelect
-        label={`${formatIsgDate(date)} kiminle listesi`}
-        onPick={(value) => {
-          setText(value);
-          onSave(value);
-        }}
-        className="opacity-0 group-focus-within/kim:opacity-100 group-hover/kim:opacity-100"
       />
     </span>
   );
@@ -3621,7 +3646,6 @@ function FirmSidebar({
   onSelect,
   expertParam,
   firmsHref,
-  canEditAll,
   onFirmAdded,
   onListed,
   onRenamed,
@@ -3638,7 +3662,6 @@ function FirmSidebar({
   /** Takvimi açılan uzman: aramada onun firmaları tekrar gösterilmez */
   expertId: number | null;
   firmsHref: string;
-  canEditAll: boolean;
   onFirmAdded: () => void;
   /** Listeye eklendi / çıkarıldı: geçmişe yazılır, geri alma işlevi döner */
   onListed: (firmId: number, name: string, listed: boolean) => () => void;
@@ -3681,15 +3704,7 @@ function FirmSidebar({
   const poolFirms =
     poolQuery.length >= 2 && pool?.query === poolQuery ? pool.firms : [];
 
-  const own = firms.filter(
-    (firm) =>
-      ((firm.isOwn && !firm.isHidden) || firm.isListed) &&
-      firm.status === "ACTIVE",
-  );
-  // Uzmana atalı ama listesinden çıkarılanlar unutulmasın
-  const hiddenCount = firms.filter(
-    (firm) => firm.isOwn && firm.isHidden && firm.status === "ACTIVE",
-  ).length;
+  const own = firms.filter((firm) => firm.isListed && firm.status === "ACTIVE");
   const q = search.trim().toLocaleLowerCase("tr-TR");
   const visible = own.filter(
     (firm) =>
@@ -3699,18 +3714,15 @@ function FirmSidebar({
         .includes(q),
   );
   const missingCount = own.filter(
-    // Aylık ziyaret sayısı firmanın sorumlu uzmanını bağlar
-    (firm) =>
-      firm.isOwn && (counts.get(firm.id)?.planned ?? 0) < firm.monthlyVisits,
+    (firm) => (counts.get(firm.id)?.planned ?? 0) < firm.monthlyVisits,
   ).length;
 
   const saveShortName = async (id: number, text: string) => {
     try {
       const shortName = text.trim() || null;
       const firm = firms.find((item) => item.id === id);
-      await updateIsgFirm(id, { shortName });
-      if (firm && (firm.shortName ?? null) !== shortName)
-        onRenamed(firm, shortName);
+      await setIsgNickname(id, shortName, expertParam);
+      if (firm && firm.nickname !== shortName) onRenamed(firm, shortName);
       setEditing(null);
       onFirmAdded();
     } catch (err) {
@@ -3718,7 +3730,7 @@ function FirmSidebar({
     }
   };
 
-  /** Firmayı takvimdeki uzmanın listesine ekler; sorumlu uzmanı değişmez */
+  /** Firmayı takvimdeki uzmanın listesine ekler; ataması değişmez */
   const addToList = async (firm: IsgFirmSearchResult) => {
     try {
       await listIsgFirm(firm.id, expertParam);
@@ -3727,7 +3739,7 @@ function FirmSidebar({
         kind: "success",
         title: `${firm.displayName} listeye eklendi.`,
         description: firm.expertName
-          ? `Sorumlu uzmanı ${firm.expertName} olarak kalır.`
+          ? `Atalı uzmanı ${firm.expertName} olarak kalır.`
           : undefined,
         actionLabel: "Geri al",
         onAction: onListed(firm.id, firm.displayName, true),
@@ -3740,6 +3752,7 @@ function FirmSidebar({
   };
 
   /** Yalnız listeden çıkarır; atama ve takvimdeki ziyaretler değişmez */
+  const [removing, setRemoving] = useState<IsgCalendarFirm | null>(null);
   const removeFirm = async (firm: IsgCalendarFirm) => {
     try {
       await unlistIsgFirm(firm.id, expertParam);
@@ -3844,14 +3857,6 @@ function FirmSidebar({
             {missingCount} firmanın bu ay planı eksik.
           </p>
         )}
-        {hiddenCount > 0 && (
-          <p
-            className="text-xs text-muted-foreground"
-            title="Uzmana atalı ama listesinden çıkarılmış. Aramayla bulup + ile geri ekleyebilirsiniz."
-          >
-            {hiddenCount} atalı firma listeden çıkarılmış.
-          </p>
-        )}
         <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-background px-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40">
           <Search
             className="size-3.5 shrink-0 text-muted-foreground"
@@ -3943,7 +3948,7 @@ function FirmSidebar({
                     }
                     onClick={() => toggle({ type: "firm", firmId: firm.id })}
                     className={cn(
-                      "group flex w-full cursor-grab items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm hover:bg-muted active:cursor-grabbing",
+                      "group flex min-h-8 w-full cursor-grab items-center gap-1.5 rounded-md py-1 pr-9 pl-1.5 text-left pointer-coarse:pr-17 text-sm hover:bg-muted active:cursor-grabbing",
                       flag &&
                         highlight &&
                         !active &&
@@ -3988,10 +3993,10 @@ function FirmSidebar({
                         !firm.isOwn) && (
                         <span className="block truncate text-[10px] leading-tight text-muted-foreground">
                           {[
-                            // Listeye eklenmiş, başka uzmana atalı firma
+                            // Atalı uzmanı başka biriyse adı yazar
                             !firm.isOwn
                               ? firm.expertName
-                                ? `uzman: ${firm.expertName}`
+                                ? `atalı: ${firm.expertName}`
                                 : "atanmamış"
                               : null,
                             firm.name !== firm.displayName ? firm.name : null,
@@ -4002,7 +4007,7 @@ function FirmSidebar({
                         </span>
                       )}
                     </span>
-                    {!firm.isOwn && count.planned > 0 && (
+                    {firm.monthlyVisits === 0 && count.planned > 0 && (
                       <span
                         title={`Bu ay planlanan ${count.planned}, gidilen ${count.done}`}
                         className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground tabular-nums"
@@ -4010,7 +4015,7 @@ function FirmSidebar({
                         {count.planned}
                       </span>
                     )}
-                    {firm.isOwn && firm.monthlyVisits > 0 && (
+                    {firm.monthlyVisits > 0 && (
                       <span
                         title={`Bu ay planlanan ${count.planned}, gereken ${firm.monthlyVisits}, gidilen ${count.done}`}
                         className={cn(
@@ -4024,31 +4029,30 @@ function FirmSidebar({
                       </span>
                     )}
                   </button>
-                  <span className="absolute top-1/2 right-12 hidden -translate-y-1/2 rounded-md bg-card shadow-sm group-focus-within/firm:flex group-hover/firm:flex">
-                    {(firm.isOwn || canEditAll) && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditing({
-                            id: firm.id,
-                            text: firm.shortName ?? firm.displayName,
-                          })
-                        }
-                        title="Kısa adı değiştir"
-                        aria-label={`${firm.displayName} kısa adını değiştir`}
-                        className="p-1 text-muted-foreground hover:text-foreground"
-                      >
-                        <Pencil className="size-3.5" aria-hidden />
-                      </button>
-                    )}
+                  {/* Çarpı hep aynı yerde ve büyük; kalem üzerine gelince (telefonda hep) */}
+                  <span className="absolute inset-y-0 right-0 flex items-center">
                     <button
                       type="button"
-                      onClick={() => void removeFirm(firm)}
-                      title="Listeden çıkar (atama değişmez)"
-                      aria-label={`${firm.displayName} listeden çıkar`}
-                      className="p-1 text-muted-foreground hover:text-destructive"
+                      onClick={() =>
+                        setEditing({
+                          id: firm.id,
+                          text: firm.shortName ?? firm.displayName,
+                        })
+                      }
+                      title="Kısa adı değiştir (yalnız bu takvimde görünür)"
+                      aria-label={`${firm.displayName} kısa adını değiştir`}
+                      className="flex size-8 items-center justify-center rounded-md bg-card text-muted-foreground opacity-0 shadow-sm group-hover/firm:opacity-100 hover:text-foreground focus-visible:opacity-100 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none"
                     >
-                      <X className="size-3.5" aria-hidden />
+                      <Pencil className="size-4" aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRemoving(firm)}
+                      title="Listemden çıkar"
+                      aria-label={`${firm.displayName} listeden çıkar`}
+                      className="flex size-8 items-center justify-center rounded-md text-muted-foreground/60 hover:bg-red-100 hover:text-red-700 dark:hover:bg-red-950"
+                    >
+                      <X className="size-[18px]" aria-hidden />
                     </button>
                   </span>
                 </>
@@ -4074,8 +4078,7 @@ function FirmSidebar({
           <li className="mt-2 border-t border-border px-1.5 pt-2 pb-1 text-[11px] font-semibold text-muted-foreground uppercase">
             Diğer OSGB firmaları
             <span className="block font-normal normal-case">
-              Takvime konabilir ya da + ile listeye eklenir. Sorumlu uzmanı
-              değişmez.
+              Takvime konabilir ya da + ile listeye eklenir. Ataması değişmez.
             </span>
           </li>
         )}
@@ -4097,7 +4100,7 @@ function FirmSidebar({
                 title={
                   free
                     ? "Atanmamış firma"
-                    : `${firm.expertName} adlı uzmanın firması; onun sorumluluğunda kalır.`
+                    : `Atalı uzmanı ${firm.expertName}; ataması değişmez.`
                 }
                 className={cn(
                   "group flex min-w-0 flex-1 cursor-grab items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-sm hover:bg-muted active:cursor-grabbing",
@@ -4118,7 +4121,7 @@ function FirmSidebar({
                     {[
                       firm.name !== firm.displayName ? firm.name : null,
                       firm.district,
-                      free ? "atanmamış" : `uzman: ${firm.expertName}`,
+                      free ? "atanmamış" : `atalı: ${firm.expertName}`,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -4174,7 +4177,7 @@ function FirmSidebar({
           asking === "new"
             ? "Aradığınız firma yukarıdaki sonuçlarda varsa onu seçin; aynı firma iki kez açılmasın."
             : asking?.expertName
-              ? `${asking.name} · Sorumlu uzmanı ${asking.expertName} olarak kalır.`
+              ? `${asking.name} · Atalı uzmanı ${asking.expertName} olarak kalır.`
               : `${asking?.name ?? ""} · Atama yapılmaz, yalnız listede görünür.`
         }
         confirmLabel={asking === "new" ? "Yeni firma aç" : "Listeye ekle"}
@@ -4183,6 +4186,22 @@ function FirmSidebar({
           if (asking === "new") void addFirm();
           else if (asking) void addToList(asking);
           setAsking(null);
+        }}
+      />
+      <ConfirmDialog
+        open={removing !== null}
+        title={`${removing?.displayName ?? "Firma"} listenizden çıkarılsın mı?`}
+        description={
+          removing && counts.get(removing.id)?.planned
+            ? "Takvimdeki ziyaretleri silinmez, ataması değişmez. İsterseniz aramayla yeniden ekleyebilirsiniz."
+            : "Ataması değişmez. İsterseniz aramayla yeniden ekleyebilirsiniz."
+        }
+        confirmLabel="Listeden çıkar"
+        destructive
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing) void removeFirm(removing);
+          setRemoving(null);
         }}
       />
     </aside>
@@ -4194,7 +4213,7 @@ function FirmSidebar({
 /**
  * Haftalık Kokpit aktarımında gelen firma, uzmanın kendi eklediği firmaya
  * benziyorsa uzmana sorulur. "Aynı firma": kayıtlar birleşir, uzmanın yazdığı
- * ad kısa ad olarak kalır. "Farklı firma": bir daha sorulmaz.
+ * ad kendi takviminde kalır. "Farklı firma": bir daha sorulmaz.
  */
 function FirmMatches({
   expertId,
@@ -4237,9 +4256,7 @@ function FirmMatches({
         title: same
           ? `${match.firm.displayName} Kokpit kaydıyla eşleşti.`
           : "Farklı firma olarak kaydedildi.",
-        description: same
-          ? "Takvimde ve listelerde kısa adı aynı kalır."
-          : undefined,
+        description: same ? "Takviminizdeki adı aynı kalır." : undefined,
       });
       if (same) onMerged();
     } catch (err) {
@@ -4582,17 +4599,20 @@ function CheckTable({
   const [busy, setBusy] = useState(false);
   // Silinmek üzere onay bekleyen satır
   const [confirming, setConfirming] = useState<number | null>(null);
-  const listId = `isg-check-${title.replace(/[^A-ZÇĞİÖŞÜ]/g, "")}`;
+  const options = useMemo(() => firms.map(firmOption), [firms]);
+  // Öneriden seçilen firma; ad değiştirilirse bağ kalkar
+  const [picked, setPicked] = useState<SuggestOption | null>(null);
 
   const submit = async () => {
     const value = text.trim();
     if (!value || !onAdd) return;
     // Yazılan, takvimdeki bir firmanın adıysa firmaya bağlanır
     const lower = value.toLocaleLowerCase("tr-TR");
-    const firm = firms.find(
-      (item) =>
-        item.displayName.toLocaleLowerCase("tr-TR") === lower ||
-        item.name.toLocaleLowerCase("tr-TR") === lower,
+    const firm = firms.find((item) =>
+      picked?.label === value
+        ? item.id === picked.id
+        : item.displayName.toLocaleLowerCase("tr-TR") === lower ||
+          item.name.toLocaleLowerCase("tr-TR") === lower,
     );
     setBusy(true);
     try {
@@ -4653,58 +4673,63 @@ function CheckTable({
       </h3>
 
       {/* Excel'deki gibi iki sütun: firma | açıklama */}
-      <table className="w-full table-fixed border-collapse text-[12.5px]">
-        <colgroup>
-          <col className="w-[45%]" />
-          <col />
-          <col className="w-7" />
-        </colgroup>
-        <tbody>
-          {rows.map((row) => (
-            <tr
-              key={row.key}
-              className="group/row border-b border-slate-200 dark:border-slate-700"
-            >
-              <td
-                className={cn(
-                  "border-r border-l-4 border-r-slate-200 px-2 py-1 align-top font-semibold text-slate-900 uppercase dark:border-r-slate-700 dark:text-slate-100",
-                  nameClass,
-                )}
+      {/* 6 satırdan fazlası (yedincisi yarım görünür) tablonun içinde kayar, sayısı başlıkta */}
+      <div className="max-h-[188px] shrink-0 overflow-y-auto [scrollbar-width:thin]">
+        <table className="w-full table-fixed border-collapse text-[12.5px]">
+          <colgroup>
+            <col className="w-[45%]" />
+            <col />
+            <col className="w-7" />
+          </colgroup>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={row.key}
+                className="group/row border-b border-slate-200 dark:border-slate-700"
               >
-                {row.text}
-              </td>
-              <td className="px-1 py-0.5 align-top text-slate-800 dark:text-slate-200">
-                {row.auto || !row.noteId || !onUpdate ? (
-                  <span className="block px-1 py-0.5">{row.note}</span>
-                ) : (
-                  <NoteInput
-                    key={row.note ?? ""}
-                    initial={row.note ?? ""}
-                    label={`${row.text} açıklaması`}
-                    onSave={(value) => onUpdate(row.noteId!, value || null)}
-                  />
-                )}
-              </td>
-              <td className="px-0.5 py-1 text-center align-top">
-                {!row.auto && row.noteId && onDelete && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirming(row.noteId!)}
-                    aria-label={`${row.text} satırını sil`}
-                    title="Sil"
-                    className="rounded p-0.5 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:text-destructive focus-visible:opacity-100"
-                  >
-                    <X className="size-3" aria-hidden />
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length === 0 && (
-        <p className="px-3 py-2 text-[13px] text-muted-foreground">Yok</p>
-      )}
+                <td
+                  className={cn(
+                    "border-r border-l-4 border-r-slate-200 px-2 py-1 align-top font-semibold text-slate-900 uppercase dark:border-r-slate-700 dark:text-slate-100",
+                    nameClass,
+                  )}
+                >
+                  <span className="block truncate" title={row.text}>
+                    {row.text}
+                  </span>
+                </td>
+                <td className="px-1 py-0.5 align-top text-slate-800 dark:text-slate-200">
+                  {row.auto || !row.noteId || !onUpdate ? (
+                    <span className="block px-1 py-0.5">{row.note}</span>
+                  ) : (
+                    <NoteInput
+                      key={row.note ?? ""}
+                      initial={row.note ?? ""}
+                      label={`${row.text} açıklaması`}
+                      onSave={(value) => onUpdate(row.noteId!, value || null)}
+                    />
+                  )}
+                </td>
+                <td className="px-0.5 py-1 text-center align-top">
+                  {!row.auto && row.noteId && onDelete && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirming(row.noteId!)}
+                      aria-label={`${row.text} satırını sil`}
+                      title="Sil"
+                      className="rounded p-0.5 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                    >
+                      <X className="size-3" aria-hidden />
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && (
+          <p className="px-3 py-2 text-[13px] text-muted-foreground">Yok</p>
+        )}
+      </div>
 
       {confirming !== null && (
         <div className="flex items-center justify-end gap-1 border-b border-border bg-red-50 px-2 py-1 text-xs dark:bg-red-950">
@@ -4748,18 +4773,21 @@ function CheckTable({
                 void submit();
               }}
             >
-              <Input
+              <SuggestInput
                 autoFocus
-                list={listId}
                 value={text}
-                onChange={(event) => setText(event.target.value)}
+                onValueChange={setText}
+                options={options}
+                onPick={setPicked}
+                minChars={2}
+                limit={6}
                 onKeyDown={(event) =>
                   event.key === "Escape" && setAdding(false)
                 }
                 maxLength={300}
                 placeholder="Firma"
                 aria-label={`${title}: firma`}
-                className="h-7 text-xs"
+                className={cn(SUGGEST_FIELD_CLASS, "h-7 text-xs md:text-xs")}
               />
               <Input
                 value={note}
@@ -4772,11 +4800,6 @@ function CheckTable({
                 aria-label={`${title}: açıklama`}
                 className="h-7 text-xs"
               />
-              <datalist id={listId}>
-                {firms.map((firm) => (
-                  <option key={firm.id} value={firm.displayName} />
-                ))}
-              </datalist>
               <Button
                 type="submit"
                 size="icon-sm"
@@ -4903,7 +4926,7 @@ function EntryPanel({
   const [physicianName, setPhysicianName] = useState(
     entry.physicianName ?? firm?.physicianName ?? "",
   );
-  const physicians = useContext(PhysiciansContext);
+  const { physicians } = useContext(ChoicesContext);
   // Hekim listede yoksa adı elle yazılır
   const [typing, setTyping] = useState(false);
   const [note, setNote] = useState(entry.note ?? "");

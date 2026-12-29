@@ -77,7 +77,10 @@ export type IsgImportUndo = {
   listedFirmIds?: number[];
   noteDates: string[];
   /** Kısa adı bu yüklemede Excel'den yazılan firmalar */
+  /** Eski yüklemeler: Excel'deki ad firmanın ortak kısa adına yazılırdı */
   shortNames?: { firmId: number; shortName: string }[];
+  /** Uzmanın takvimine Excel'den alınan kısa adlar */
+  nicknames?: { firmId: number; shortName: string }[];
 };
 
 const invalid = (message: string, code = "ISG_IMPORT_INVALID") =>
@@ -98,6 +101,8 @@ type LoadedFirm = {
   shortName: string | null;
   matchKey: string;
   expertId: number | null;
+  /** Uzmanın listesinde ya da ona atalı: eşleşmede öne geçer */
+  own: boolean;
   isPrivate: boolean;
   status: "ACTIVE" | "ENDED";
   expertName: string | null;
@@ -210,14 +215,20 @@ export class IsgImportService {
         isPrivate: true,
         status: true,
         expert: { select: { firstName: true, lastName: true } },
+        listedBy: { where: { expertId }, select: { firmId: true } },
+        nicknames: { where: { expertId }, select: { shortName: true } },
       },
     });
-    const firms: LoadedFirm[] = rows.map(({ expert, ...firm }) => {
-      const displayName = displayFirmName(firm);
+    const firms: LoadedFirm[] = rows.map(({ expert, listedBy, nicknames, ...firm }) => {
+      const nickname = nicknames[0]?.shortName;
+      const displayName = nickname ?? displayFirmName(firm);
       // Takvimdeki iki kelimelik ad eşleştirmede kullanılmaz: "REMTA MAKİNA" iki firmaya uyabilir
-      const names = [...new Set([firm.name, firm.shortName?.trim() || firm.name, autoShortName(firm.name)])];
+      const names = [
+        ...new Set([firm.name, firm.shortName?.trim() || firm.name, nickname ?? firm.name, autoShortName(firm.name)]),
+      ];
       return {
         ...firm,
+        own: listedBy.length > 0 || firm.expertId === expertId,
         displayName,
         expertName: expert ? `${expert.firstName} ${expert.lastName}`.trim() : null,
         keys: new Set(names.map(compactKey)),
@@ -332,7 +343,7 @@ export class IsgImportService {
           displayName: firm.displayName,
           name: firm.name,
           expertName: firm.expertName,
-          own: firm.expertId === expertId,
+          own: firm.own,
         })),
         ...row.options.filter((option) => !ids.has(option.id)),
       ].slice(0, Math.max(MAX_OPTIONS, found.length));
@@ -346,7 +357,7 @@ export class IsgImportService {
     expertId: number,
     manager: boolean,
   ): NameRow {
-    const tier = (firm: LoadedFirm) => (firm.expertId === expertId ? 0 : firm.expertId === null ? 1 : 2);
+    const tier = (firm: LoadedFirm) => (firm.own ? 0 : firm.expertId === null ? 1 : 2);
     // Başka uzmanın kendi eklediği firma uzmana gösterilmez
     const visible = (firm: LoadedFirm) => manager || !firm.isPrivate || firm.expertId === expertId;
     const option = (firm: LoadedFirm): FirmOption => ({
@@ -354,7 +365,7 @@ export class IsgImportService {
       displayName: firm.displayName,
       name: firm.name,
       expertName: firm.expertName,
-      own: firm.expertId === expertId,
+      own: firm.own,
     });
     const base = { key, name: written.name, dates: written.dates, marks: written.marks, sameAs: [], reason: null };
 
@@ -499,7 +510,13 @@ export class IsgImportService {
             ...(input.quick ? {} : { status: "ACTIVE" as const }),
             ...(manager ? {} : { OR: [{ isPrivate: false }, { expertId }] }),
           },
-          select: { id: true, name: true, shortName: true, expertId: true, physicianName: true },
+          select: {
+            id: true,
+            name: true,
+            shortName: true,
+            physicianName: true,
+            nicknames: { where: { expertId }, select: { shortName: true } },
+          },
         });
         if (chosen.length !== chosenIds.size) {
           throw invalid("Seçilen firmalardan biri artık listede yok. Dosyayı yeniden yükleyin.");
@@ -537,11 +554,9 @@ export class IsgImportService {
           names.filter((row) => row.marks.includes("OP_FARKLI_UZMANDA")).map((row) => firmIds.get(row.key)),
         );
         const toList = [
-          ...(input.list ? chosen.filter((firm) => firm.expertId !== expertId && !elsewhere.has(firm.id)) : []).map(
-            (firm) => firm.id,
-          ),
-          // Yöneticinin yüklemesinde açılan yeni firma atanmamıştır; listede görünsün
-          ...(manager && !input.quick ? createdFirmIds : []),
+          ...(input.list ? chosen.filter((firm) => !elsewhere.has(firm.id)) : []).map((firm) => firm.id),
+          // Yeni açılan firma uzmanın Excel'inden geldi, gittiği firmadır
+          ...createdFirmIds,
         ];
         const listedFirmIds = (
           await tx.isgListedFirm.createManyAndReturn({
@@ -552,20 +567,19 @@ export class IsgImportService {
         ).map((row) => row.firmId);
 
         // Takvimde uzmanın Excel'de yazdığı ad görünsün ("ÖZDEKOR", "ÖZDEKOR YAPI İNŞ."
-        // değil). Elle verilmiş kısa ad değişmez; uzman başkasının firmasına dokunmaz.
-        const shortNames: { firmId: number; shortName: string }[] = [];
+        // değil). Ad yalnız bu uzmanın takvimine yazılır; önceden verdiği ad değişmez.
+        const nicknames: { firmId: number; shortName: string }[] = [];
         for (const firm of chosen) {
-          if (firm.shortName?.trim()) continue;
-          if (!manager && firm.expertId !== null && firm.expertId !== expertId) continue;
+          if (firm.nicknames.length) continue;
           // Aynı firma birkaç türlü yazılmışsa en çok geçen, hatalı olmayan yazım
           const written = names
             .filter((row) => firmIds.get(row.key) === firm.id && !isMisspelled(row.name, firm.name))
             .sort((a, b) => b.dates.length - a.dates.length)[0];
           const shortName = written && writtenShortName(written.name, firm.name);
           if (!shortName || shortName === displayFirmName(firm)) continue;
-          await tx.isgFirm.update({ where: { id: firm.id }, data: { shortName } });
-          shortNames.push({ firmId: firm.id, shortName });
+          nicknames.push({ firmId: firm.id, shortName });
         }
+        await tx.isgFirmNickname.createMany({ data: nicknames.map((row) => ({ ...row, expertId })) });
 
         // Kayıtlar: takvimde olan yeniden yazılmaz
         const current = await tx.isgCalendarEntry.findMany({
@@ -645,7 +659,7 @@ export class IsgImportService {
           skipped,
           createdFirms: createdFirmIds.length,
           checks: checkNoteIds.length,
-          shortNames: shortNames.length,
+          shortNames: nicknames.length,
           undo: {
             entryIds: entries.map((entry) => entry.id),
             checkNoteIds,
@@ -653,7 +667,7 @@ export class IsgImportService {
             claimedFirmIds: [],
             listedFirmIds,
             noteDates,
-            shortNames,
+            nicknames,
           } satisfies IsgImportUndo,
         };
       },
@@ -786,6 +800,9 @@ export class IsgImportService {
         },
       });
       // Kısa ad sonradan elle değiştirildiyse kalır
+      for (const { firmId, shortName } of undo.nicknames ?? []) {
+        await tx.isgFirmNickname.deleteMany({ where: { expertId, firmId, shortName } });
+      }
       for (const { firmId, shortName } of undo.shortNames ?? []) {
         await tx.isgFirm.updateMany({
           where: { id: firmId, shortName, ...(manager ? {} : { expertId }) },

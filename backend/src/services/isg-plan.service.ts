@@ -9,7 +9,7 @@ import { PdfConverterMissingError, convertOfficeBufferToPdf } from "../utils/che
 import { displayFirmName } from "../utils/isg-short-name.js";
 import { fromDateOnly, todayInIstanbul } from "../utils/istanbul-date.js";
 import { sendPushToUser } from "./push.service.js";
-import type { IsgActor, IsgService } from "./isg.service.js";
+import { withNickname, type IsgActor, type IsgService } from "./isg.service.js";
 
 /**
  * İSG: uzmanın aylık planını yöneticiye göndermesi.
@@ -264,9 +264,10 @@ export class IsgPlanService {
     );
 
     const [firms, entries, plans] = await Promise.all([
-      prisma.isgFirm.findMany({
-        where: { expertId: { in: ids }, status: "ACTIVE" },
-        select: { id: true, expertId: true, monthlyVisits: true },
+      // Uzmanın gittiği firmalar: listesindekiler (atama sayılmaz)
+      prisma.isgListedFirm.findMany({
+        where: { expertId: { in: ids }, firm: { status: "ACTIVE" } },
+        select: { expertId: true, firm: { select: { id: true, monthlyVisits: true } } },
       }),
       prisma.isgCalendarEntry.findMany({
         where: { expertId: { in: ids }, kind: "VISIT", date: { gte: start, lt: end } },
@@ -281,7 +282,7 @@ export class IsgPlanService {
     const planByExpert = new Map(plans.map((plan) => [plan.expertId, plan]));
 
     const rows = users.map((user) => {
-      const own = firms.filter((firm) => firm.expertId === user.id);
+      const own = firms.filter((row) => row.expertId === user.id).map((row) => row.firm);
       const visits = entries.filter((entry) => entry.expertId === user.id);
       const plannedByFirm = new Map<number, number>();
       for (const visit of visits) {
@@ -318,8 +319,8 @@ export class IsgPlanService {
   }
 
   /**
-   * Plan Takibi → Firmalar: uzmana atanmış her firma (ve bu ay ziyaret
-   * yazılmış atanmamış firmalar) tek satırda, bu ayki ziyaret tarihleriyle.
+   * Plan Takibi → Firmalar: atanmış ya da bir uzmanın listesinde olan her firma
+   * (ve bu ay ziyaret yazılmış olanlar) tek satırda, bu ayki ziyaret tarihleriyle.
    */
   async firmsOverview(actor: IsgActor, month: string) {
     if (!this.isg.canViewAll(actor)) throw forbidden();
@@ -334,7 +335,7 @@ export class IsgPlanService {
     ).map((row) => row.firmId!);
 
     const firms = await prisma.isgFirm.findMany({
-      where: { OR: [{ expertId: { not: null } }, { id: { in: visitedIds } }] },
+      where: { OR: [{ expertId: { not: null } }, { listedBy: { some: {} } }, { id: { in: visitedIds } }] },
       select: {
         id: true,
         name: true,
@@ -397,16 +398,19 @@ export class IsgPlanService {
     const expertId = await this.isg.resolveExpert(actor, expertIdInput);
     const { start, end } = monthRange(month);
 
+    // Çıktıda firma adları uzmanın takvimindeki gibi: kendi kısa adı varsa o
+    const nickname = { where: { expertId }, select: { shortName: true } };
     const [expert, entries, notes, firms, checkNotes] = await Promise.all([
       prisma.user.findUnique({ where: { id: expertId }, select: { firstName: true, lastName: true } }),
       prisma.isgCalendarEntry.findMany({
         where: { expertId, date: { gte: start, lt: end } },
-        include: { firm: { select: { id: true, name: true, shortName: true } } },
+        include: { firm: { select: { id: true, name: true, shortName: true, nicknames: nickname } } },
         orderBy: [{ date: "asc" }, { sortOrder: "asc" }, { id: "asc" }],
       }),
       prisma.isgDayNote.findMany({ where: { expertId, date: { gte: start, lt: end } } }),
       prisma.isgFirm.findMany({
-        where: { expertId, status: "ACTIVE" },
+        where: { listedBy: { some: { expertId } }, status: "ACTIVE" },
+        include: { nicknames: nickname },
         orderBy: { name: "asc" },
       }),
       prisma.isgCheckNote.findMany({
@@ -461,7 +465,8 @@ export class IsgPlanService {
     sheet.getRow(1).height = 26;
 
     // Kontrol renkleri: Kokpit'teki takvimle aynı mantık
-    const firmLabel = (firm: { name: string; shortName: string | null }) => displayFirmName(firm);
+    const firmLabel = (firm: { name: string; shortName: string | null; nicknames: { shortName: string }[] }) =>
+      displayFirmName(withNickname(firm));
     const key = (text: string) => text.trim().toLocaleLowerCase("tr-TR");
     const visits = entries.filter((entry) => entry.kind === "VISIT" && entry.firmId && entry.status !== "MISSED");
     const perFirm = new Map<number, string[]>();
@@ -616,7 +621,7 @@ export class IsgPlanService {
     /* ---------- Firma listem: takvimin sağında, Kokpit'teki gibi ---------- */
     const LIST_COL = COLS + 2;
     const listed = [...firms].sort((a, b) =>
-      displayFirmName(a).localeCompare(displayFirmName(b), "tr", { numeric: true }),
+      firmLabel(a).localeCompare(firmLabel(b), "tr", { numeric: true }),
     );
     sheet.mergeCells(3, LIST_COL, 3, LIST_COL + 1);
     const listHead = sheet.getCell(3, LIST_COL);
@@ -644,7 +649,7 @@ export class IsgPlanService {
       const color = checkColor(firmCategories(firm.id));
       nameCell.value = {
         richText: [
-          { text: displayFirmName(firm), font: { bold: true, size: 10, color: { argb: "FF0F172A" } } },
+          { text: firmLabel(firm), font: { bold: true, size: 10, color: { argb: "FF0F172A" } } },
           ...(doctor
             ? [{ text: ` (${/^dr\.?\s/i.test(doctor) ? doctor : `Dr. ${doctor}`})`, font: { size: 9, color: { argb: "FF0F766E" } } }]
             : []),
