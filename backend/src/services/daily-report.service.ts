@@ -59,6 +59,7 @@ import {
   verifyLeaveAttachmentToken,
 } from "../utils/leave-attachment-url.js";
 import { LeaveNotifier } from "./leave-notifications.js";
+import { notifyReportReply } from "./report-reply-notifications.js";
 import type { LeaveReportRow } from "../utils/leave-excel.js";
 
 /** Bir izne eklenebilecek en fazla belge */
@@ -3026,7 +3027,7 @@ export class DailyReportService {
       );
     }
 
-    await this.dailyReportRepository.createComment({
+    const comment = await this.dailyReportRepository.createComment({
       reportId,
       authorId: viewerId,
       body,
@@ -3034,7 +3035,8 @@ export class DailyReportService {
       isShared: true,
       hiddenFromIds: hidden,
     });
-
+    // Raporu yazana e-posta ve telefon bildirimi (arka planda)
+    notifyReportReply(comment.id);
     return this.getComments(viewerId, role, reportId);
   }
 
