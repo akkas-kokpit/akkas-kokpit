@@ -110,7 +110,7 @@ export function MyShipmentsScreen() {
     }, [shipments]);
 
     return (
-        <div className="flex flex-col gap-3">
+        <div className="compact-scale flex flex-col gap-3">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-2.5">
@@ -135,7 +135,7 @@ export function MyShipmentsScreen() {
             )}
 
             {isFormOpen && options && (
-                <SidePanel label="Gönderi ekle" onClose={() => setIsFormOpen(false)}>
+                <SidePanel compact label="Gönderi ekle" onClose={() => setIsFormOpen(false)}>
                     <ShipmentForm
                         self
                         options={options}
@@ -256,7 +256,7 @@ export function MyShipmentsScreen() {
                 {shipments !== null && groups.past.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Henüz kayıt yok.</p>
                 ) : (
-                    <div className="max-h-[60vh] overflow-auto">
+                    <div className="relative max-h-[60vh] overflow-auto">
                         <table className="w-full min-w-[680px] border-collapse text-xs">
                             <thead>
                                 <tr className="text-left text-[11px] text-muted-foreground">

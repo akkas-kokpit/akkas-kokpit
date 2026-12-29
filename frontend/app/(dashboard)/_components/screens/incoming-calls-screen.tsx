@@ -161,7 +161,7 @@ export function IncomingCallsScreen() {
     }
 
     return (
-        <div className="flex flex-col gap-3">
+        <div className="compact-scale flex flex-col gap-3">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <CallbackDialog
@@ -327,7 +327,7 @@ export function IncomingCallsScreen() {
             </section>
 
             {panel && (
-                <SidePanel label={panel.mode === "edit" ? "Aramayı düzenle" : "Yeni arama"} onClose={() => setPanel(null)}>
+                <SidePanel compact label={panel.mode === "edit" ? "Aramayı düzenle" : "Yeni arama"} onClose={() => setPanel(null)}>
                     <CallForm
                         key={panel.mode === "edit" ? panel.call.id : "create"}
                         employees={employees}
@@ -390,7 +390,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 placeholder="Firma, kişi, telefon veya not"
-                className="h-8 w-64 max-w-full rounded-lg border border-input bg-background pr-8 pl-8 text-sm placeholder:text-subtle"
+                className="h-8 w-64 max-w-full md:w-72 rounded-lg border border-input bg-background pr-8 pl-8 text-sm placeholder:text-subtle"
             />
             {value && (
                 <button
@@ -470,7 +470,7 @@ function PendingCallbacks({
 
 const th = "sticky top-0 z-10 bg-card px-3 py-1.5 font-medium whitespace-nowrap shadow-[inset_0_-1px_0_var(--color-border)]";
 const td = "px-3 py-1 align-middle text-[13px]";
-const scrollBox = "max-h-[calc(100dvh-18rem)] min-h-64 overflow-auto";
+const scrollBox = "relative max-h-[calc(100dvh-18rem)] min-h-64 overflow-auto";
 
 function CallsTable({
     calls,
