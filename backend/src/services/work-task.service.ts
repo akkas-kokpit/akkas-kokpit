@@ -13,6 +13,7 @@ import type {
   WorkTaskDetail,
   WorkTaskListItem,
   WorkTaskOptionsResponse,
+  WorkTaskAllResponse,
   WorkTaskRequestLink,
   WorkTasksResponse,
 } from "../types/work-task.js";
@@ -51,11 +52,20 @@ export type RequestReassigner = (
 /** "Bütün görevleri yönet": herkese görev atar, bütün görevleri ve raporları görür */
 export const WORK_TASKS_MANAGE_ALL: Permission = "tasks:manage-all";
 
-/** Görev Raporları sayfası: panoda kendi işleri */
+/** Görev Dashboard sayfası: panoda kendi işleri */
 export const TASK_REPORTS_OWN: Permission = "task-reports:view";
 
+/** Görevlerim: ekibinin görevleri (yönettiği ekiplerin üyelerine atanmış görevler listede) */
+export const TASKS_VIEW_TEAM: Permission = "tasks:view-team";
+
+/** Görevlerim: tüm görevler (herkesin görevlerini salt okunur görür) */
+export const TASKS_VIEW_ALL: Permission = "tasks:view-all";
+
+/** Görev Dashboard: tüm ekipler (panoda herkesi salt okunur görür) */
+export const TASK_REPORTS_ALL: Permission = "task-reports:all";
+
 /**
- * Görev Raporları: ekibinin işleri. Yönetici yönettiği ekipleri görür ve aktarır;
+ * Görev Dashboard: ekibinin işleri. Yönetici yönettiği ekipleri görür ve aktarır;
  * yönetici olmayan üyesi olduğu ekipleri salt okunur görür.
  */
 export const TASK_REPORTS_TEAM: Permission = "task-reports:team";
@@ -123,15 +133,15 @@ export class WorkTaskService {
    * ================================================================ */
 
   /**
-   * Görme kapsamı (Görev Raporları ve salt okunur görev):
-   * - "Bütün görevleri yönet": herkes
+   * Görme kapsamı (Görev Dashboard ve salt okunur görev):
+   * - "Bütün görevleri yönet" ya da "tüm ekipler": herkes
    * - "ekibinin işleri": yönettiği ve üyesi olduğu ekipler
    * - "kendi işleri" (sayfa izni): kendisi
    * Görev atama ve düzenleme kapsamı (scopeOf) yalnızca yönettiği ekiplerdir.
    */
   async viewScopeOf(viewer: WorkTaskViewer): Promise<WorkTaskScope> {
     const scope = await this.scopeOf(viewer);
-    if (scope.kind === "all") return scope;
+    if (scope.kind === "all" || viewer.permissions.includes(TASK_REPORTS_ALL)) return { kind: "all" };
 
     const seesTeams = viewer.permissions.includes(TASK_REPORTS_TEAM);
     const memberTeams = seesTeams ? await this.repository.findMemberTeams(viewer.id) : [];
@@ -211,9 +221,10 @@ export class WorkTaskService {
     const isAssignee = task.assigneeId === viewer.id;
     const canEdit = this.canEditTask(viewer, scope, task);
     const canWork = isAssignee || canEdit;
-    // Görev raporu izniyle aynı ekipteki görevleri salt okunur görür
+    // "tüm görevler" herkesin görevini, Dashboard izni kapsamındaki görevleri salt okunur görür
     const canView =
       canWork ||
+      viewer.permissions.includes(TASKS_VIEW_ALL) ||
       (viewScope !== undefined &&
         viewer.permissions.includes("task-reports:view") &&
         this.covers(viewScope, task.assigneeId));
@@ -241,6 +252,46 @@ export class WorkTaskService {
         .filter((row) => row.createdById === viewer.id && row.assigneeId !== viewer.id)
         .map((row) => this.toListItem(viewer, row, today)),
       canAssign: this.canAssign(scope),
+    };
+  }
+
+  /**
+   * Görevlerim → Tüm görevler (kim atamış olursa olsun):
+   * - "tüm görevler": herkesin görevleri (salt okunur; düzenleme kuralları değişmez)
+   * - "ekibinin görevleri": yönettiği ekiplerin üyelerine atanmış görevler
+   * Ekip süzgeci için ekipler de döner.
+   */
+  async listAll(viewer: WorkTaskViewer): Promise<WorkTaskAllResponse> {
+    const today = todayInIstanbul();
+
+    if (viewer.permissions.includes(TASKS_VIEW_ALL)) {
+      const [rows, teams] = await Promise.all([this.repository.findAll(viewer.id), this.repository.findAllTeams()]);
+      return {
+        scope: "all",
+        tasks: rows.map((row) => this.toListItem(viewer, row, today)),
+        teams: teams.map((team) => ({
+          id: team.id,
+          name: team.name,
+          memberIds: team.members.map((member) => member.userId),
+        })),
+      };
+    }
+
+    if (!viewer.permissions.includes(TASKS_VIEW_TEAM)) {
+      throw this.forbidden("Bu listeyi görmek için \"ekibinin görevleri\" ya da \"tüm görevler\" izni gerekir.");
+    }
+
+    const teams = await this.repository.findManagedTeams(viewer.id);
+    const memberIds = [...new Set(teams.flatMap((team) => team.members.map((member) => member.userId)))];
+    const rows = memberIds.length > 0 ? await this.repository.findAll(viewer.id, memberIds) : [];
+    return {
+      scope: "team",
+      tasks: rows.map((row) => this.toListItem(viewer, row, today)),
+      teams: teams.map((team) => ({
+        id: team.id,
+        name: team.name,
+        memberIds: team.members.map((member) => member.userId),
+      })),
     };
   }
 

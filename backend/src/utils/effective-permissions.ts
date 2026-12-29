@@ -185,12 +185,19 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
 }
 
 /**
- * Başka bir izni de açan izinler: Görev Raporları'nda "ekibinin işleri" ve
+ * Başka bir izni de açan izinler: Görev Dashboard'da "ekibinin işleri" ve
  * "Bütün görevleri yönet" sayfayı da açar (sayfa izni = "kendi işleri").
  */
 const IMPLIED_PERMISSIONS: readonly { when: Permission; add: Permission }[] = [
   { when: "task-reports:team", add: "task-reports:view" },
   { when: "tasks:manage-all", add: "task-reports:view" },
+  // Görev Yönetimi: "tüm görevler" Görevlerim'i, "tüm ekipler" Dashboard'u açar;
+  // "Bütün görevleri yönet" ikisini de açar
+  { when: "tasks:manage-all", add: "tasks:view-all" },
+  { when: "tasks:manage-all", add: "task-reports:all" },
+  { when: "tasks:view-all", add: "tasks:view" },
+  { when: "tasks:view-team", add: "tasks:view" },
+  { when: "task-reports:all", add: "task-reports:view" },
   // Hukuk Takip: her sekmenin kendi izni var, "yönet" o sekmenin "görüntüle"sini açar
   { when: "legal-cases:manage-all", add: "legal-cases:manage" },
   { when: "legal-cases:manage", add: "legal-cases:view" },
@@ -209,7 +216,17 @@ const IMPLIED_PERMISSIONS: readonly { when: Permission; add: Permission }[] = [
 
 function withImpliedPermissions(permissions: Permission[]): Permission[] {
   const granted = new Set(permissions);
-  for (const rule of IMPLIED_PERMISSIONS) if (granted.has(rule.when)) granted.add(rule.add);
+  // Zincirler için (A → B → C) değişiklik kalmayana kadar
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const rule of IMPLIED_PERMISSIONS) {
+      if (granted.has(rule.when) && !granted.has(rule.add)) {
+        granted.add(rule.add);
+        changed = true;
+      }
+    }
+  }
   return PERMISSIONS.filter((permission) => granted.has(permission));
 }
 
