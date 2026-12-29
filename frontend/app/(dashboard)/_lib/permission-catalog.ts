@@ -261,16 +261,34 @@ const ACTION_PERMISSIONS = {
     note: "Üyesi olmasa da bütün projeleri görür ve her projede yönetici yetkisiyle çalışır (üyeler, ekipler, etiketler, arşiv)",
   },
 
-  "tasks:manage-all": {
-    label: "Bütün görevleri yönet",
+  "tasks:view-team": {
+    label: "Görevlerim: ekibinin görevleri",
     group: "Görev Yönetimi",
-    note: "Ekip ayırmadan bütün çalışanlara görev atar; Görev Raporları sayfasını açar ve orada bütün ekipleri ve kişileri görür. Ekip yöneticisi bu izin olmadan yalnız kendi ekibine görev atar",
+    note: "Görevlerim'de \"Tüm görevler\" sekmesi açılır ve yönettiği ekiplerin üyelerine atanmış bütün görevler listelenir (kimin atadığı fark etmez). Ekip yöneticisi bu görevleri zaten düzenleyebilir; ekip yöneticisi olmayan kişide sekme boş kalır",
+  },
+
+  "tasks:view-all": {
+    label: "Görevlerim: tüm görevler",
+    group: "Görev Yönetimi",
+    note: "Görevlerim'de \"Tüm görevler\" sekmesinde ekip ayırmadan herkesin görevleri listelenir (kimin atadığı fark etmez). Görevleri açıp okur; düzenleme \"Bütün görevleri yönet\" iznindedir",
   },
 
   "task-reports:team": {
-    label: "Görev Raporları: ekibinin işleri",
+    label: "Görev Dashboard: ekibinin işleri",
     group: "Görev Yönetimi",
-    note: "Görev Raporları sayfasını açar. Ekip yöneticisi yönettiği ekiplerin panosunu görür ve kart sürükleyerek görev aktarır; yönetici olmayan kişi üyesi olduğu ekiplerin panosunu görür, görevleri açıp okur ama aktaramaz ve yorum yazamaz",
+    note: "Görev Dashboard sayfasını açar. Ekip yöneticisi yönettiği ekiplerin panosunu görür ve kart sürükleyerek görev aktarır; yönetici olmayan kişi üyesi olduğu ekiplerin panosunu görür, görevleri açıp okur ama aktaramaz ve yorum yazamaz",
+  },
+
+  "task-reports:all": {
+    label: "Görev Dashboard: tüm ekipler",
+    group: "Görev Yönetimi",
+    note: "Görev Dashboard sayfasını açar ve panoda bütün ekipleri ve kişileri görür; görev aktaramaz, düzenleyemez",
+  },
+
+  "tasks:manage-all": {
+    label: "Bütün görevleri yönet",
+    group: "Görev Yönetimi",
+    note: "Ekip ayırmadan bütün çalışanlara görev atar; her görevi düzenler ve siler; Görev Dashboard'da herkesi görür ve kart aktarır. \"Görevlerim: tüm görevler\" ve \"Görev Dashboard: tüm ekipler\" izinlerini de kendiliğinden açar",
   },
 
   "offers:view-all": {
@@ -362,7 +380,7 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
   "tasks:view":
     "Kendisine atanan görevleri görür, durumunu değiştirir, yorum ve dosya ekler. Ekip yöneticisiyse buradan kendi ekibinin üyelerine görev de atar",
   "task-reports:view":
-    "Görev Raporları sayfasını açar ve panoda yalnız kendi işlerini (kendi sütununu) görür. Ekibinin işleri için \"Görev Raporları: ekibinin işleri\", herkes için \"Bütün görevleri yönet\" verilir; bu ikisi sayfayı kendiliğinden de açar",
+    "Görev Dashboard sayfasını açar ve panoda yalnız kendi işlerini (kendi sütununu) görür. Ekibinin işleri için \"Görev Dashboard: ekibinin işleri\", herkes için \"Görev Dashboard: tüm ekipler\" verilir; bunlar sayfayı kendiliğinden de açar",
   "my-vehicle-requests:view":
     "Araç talebi açar, talebinin sonucunu görür ve bekleyen talebini geri çeker",
   "leave-requests:view":
@@ -419,12 +437,54 @@ export type CatalogGroup = {
   permissions: Permission[];
 };
 
+/**
+ * Grubun içindeki sıra (yazılmayan gruplarda: önce sayfalar menü sırasıyla,
+ * sonra butonlar). Listede olmayan izin grubun sonuna eklenir.
+ */
+const GROUP_ORDER: Partial<Record<PermissionGroup, readonly Permission[]>> = {
+  "Görev Yönetimi": [
+    "tasks:view",
+    "tasks:view-team",
+    "tasks:view-all",
+    "task-reports:view",
+    "task-reports:team",
+    "task-reports:all",
+    "tasks:manage-all",
+  ],
+};
+
 /** İzinleri ekrandaki gruplara ayırır */
 export function groupedPermissions(): CatalogGroup[] {
-  return PERMISSION_GROUPS.map((title) => ({
-    title,
-    permissions: ALL_PERMISSIONS.filter(
-      (permission) => PERMISSION_CATALOG[permission].group === title,
-    ),
-  })).filter((group) => group.permissions.length > 0);
+  return PERMISSION_GROUPS.map((title) => {
+    const permissions = ALL_PERMISSIONS.filter((permission) => PERMISSION_CATALOG[permission].group === title);
+    const order = GROUP_ORDER[title];
+    if (order) {
+      const rank = (permission: Permission) => {
+        const index = order.indexOf(permission);
+        return index === -1 ? order.length : index;
+      };
+      permissions.sort((a, b) => rank(a) - rank(b));
+    }
+    return { title, permissions };
+  }).filter((group) => group.permissions.length > 0);
 }
+
+/**
+ * Başka bir izinle kendiliğinden açılan izinler (Yetkilendirme'de soluk
+ * işaretli görünür). Backend'deki karşılığı: effective-permissions.ts →
+ * IMPLIED_PERMISSIONS.
+ */
+export const IMPLIED_BY: Partial<Record<Permission, readonly Permission[]>> = {
+  "tasks:view": ["tasks:view-team", "tasks:view-all", "tasks:manage-all"],
+  "tasks:view-all": ["tasks:manage-all"],
+  "task-reports:view": ["task-reports:team", "task-reports:all", "tasks:manage-all"],
+  "task-reports:all": ["tasks:manage-all"],
+};
+
+/** Bu izin, verilmiş başka bir izinden kendiliğinden açılıyor mu (hangisinden) */
+export function impliedFrom(granted: readonly string[], permission: Permission): Permission | null {
+  return IMPLIED_BY[permission]?.find((source) => granted.includes(source)) ?? null;
+}
+
+/** Yeni eklenen izinler: Yetkilendirme'de "YENİ" işaretiyle görünür */
+export const NEW_PERMISSIONS: readonly Permission[] = ["tasks:view-team", "tasks:view-all", "task-reports:all"];

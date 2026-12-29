@@ -23,7 +23,7 @@ import {
  * Görev Yönetimi. "Görevlerim" (tasks:view) olan kişi kendisine atanan
  * görevleri görür. Görev atamak ekip yöneticiliği ya da "Bütün görevleri
  * yönet" (tasks:manage-all) ister; bunlar serviste kontrol edilir.
- * Görev Raporları "task-reports:view" ile açılır (ekip yöneticisine kendiliğinden).
+ * Görev Dashboard "task-reports:view" ile açılır (ekip yöneticisine kendiliğinden).
  */
 export const workTaskRouter = Router();
 
@@ -37,7 +37,7 @@ workTaskRouter.get(
   workTaskController.downloadAttachment,
 );
 
-/** Görev Raporları: kendi izniyle açılır, genel kontrolden ÖNCE tanımlı */
+/** Görev Dashboard: kendi izniyle açılır, genel kontrolden ÖNCE tanımlı */
 workTaskRouter.get(
   "/report",
   authenticate,
@@ -50,6 +50,8 @@ workTaskRouter.get(
 workTaskRouter.use(authenticate, requirePasswordChanged, requirePermission("tasks:view"));
 
 workTaskRouter.get("/", workTaskController.list);
+/** Görevlerim → Tüm görevler: "tasks:view-all" / "tasks:view-team" serviste kontrol edilir */
+workTaskRouter.get("/all", workTaskController.listAll);
 workTaskRouter.get("/options", workTaskController.options);
 workTaskRouter.get("/summary", workTaskController.summary);
 workTaskRouter.post("/", validate(createWorkTaskSchema), workTaskController.create);

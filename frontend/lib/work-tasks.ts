@@ -187,7 +187,22 @@ export function deleteWorkTaskAttachment(attachmentId: number) {
   return taskCall(`/work-tasks/attachments/${attachmentId}`, "DELETE");
 }
 
-/* ---------- Görev Raporları (kişi panosu) ---------- */
+/* ---------- Görevlerim → Tüm görevler ---------- */
+
+export type WorkTaskAllList = {
+  /** all: herkesin görevleri; team: yönettiği ekiplerin görevleri */
+  scope: "all" | "team";
+  tasks: WorkTaskListItem[];
+  /** Ekip süzgeci için: ekipler ve üyeleri */
+  teams: { id: number; name: string; memberIds: number[] }[];
+};
+
+/** Herkesin ("tüm görevler") ya da yönettiği ekiplerin ("ekibinin görevleri") görevleri */
+export function fetchAllWorkTasks(): Promise<WorkTaskAllList> {
+  return apiFetch<WorkTaskAllList>("/work-tasks/all");
+}
+
+/* ---------- Görev Dashboard (kişi panosu) ---------- */
 
 export type WorkTaskBoardTask = {
   id: number;

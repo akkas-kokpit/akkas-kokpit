@@ -621,11 +621,11 @@ export const navigationItems = [
   {
     // Kimin üstünde ne iş var. Yalnızca Yetkilendirme'den verilir. Ekip
     // yöneticisi yalnız kendi ekiplerini görür; bütün ekipler için "tasks:manage-all" gerekir.
-    label: "Görev Raporları",
+    label: "Görev Dashboard",
     href: "/gorev-yonetimi/gorev-raporlari",
     icon: ChartColumnBig,
     permission: "task-reports:view",
-    permissionLabel: "Görev Raporları: kendi işleri",
+    permissionLabel: "Görev Dashboard: kendi işleri",
     permissionGroup: "Görev Yönetimi",
     group: "workTasks",
   },

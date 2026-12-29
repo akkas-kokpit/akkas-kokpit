@@ -52,6 +52,15 @@ export type WorkTasksResponse = {
   canAssign: boolean;
 };
 
+/** Görevlerim → Tüm görevler */
+export type WorkTaskAllResponse = {
+  /** all: herkesin görevleri; team: yönettiği ekiplerin görevleri */
+  scope: "all" | "team";
+  tasks: WorkTaskListItem[];
+  /** Ekip süzgeci için: ekipler ve üyeleri */
+  teams: { id: number; name: string; memberIds: number[] }[];
+};
+
 /** Görev atanabilecek kişiler: kişi + hangi ekipten */
 export type WorkTaskAssigneeOption = WorkTaskPerson & { teams: string[] };
 
@@ -101,7 +110,7 @@ export type WorkTaskDetail = WorkTaskListItem & {
   canDelete: boolean;
 };
 
-/* ---------------- Görev Raporları (kişi panosu) ---------------- */
+/* ---------------- Görev Dashboard (kişi panosu) ---------------- */
 
 /** Panodaki kart */
 export type WorkTaskBoardTask = {

@@ -9,6 +9,7 @@ import {
   CircleAlert,
   CircleCheck,
   ListTodo,
+  Lock,
   Plus,
   Search,
   type LucideIcon,
@@ -21,9 +22,11 @@ import { dueTone, isOpenTask } from "@/lib/projects";
 import { personName } from "@/lib/requests";
 import { cn } from "@/lib/utils";
 import {
+  fetchAllWorkTasks,
   fetchWorkTasks,
   WORK_TASK_REPORTS_PATH,
   WORK_TASKS_CHANGED_EVENT,
+  type WorkTaskAllList,
   type WorkTaskList,
 } from "@/lib/work-tasks";
 
@@ -32,18 +35,25 @@ import { Segmented } from "./reports-screen";
 import { NewWorkTaskPanel } from "./work-tasks/new-work-task-panel";
 import { WorkTaskTable } from "./work-tasks/work-task-table";
 
-type Tab = "assigned" | "created";
+type Tab = "assigned" | "created" | "all";
 type Filter = "open" | "overdue" | "week" | "closed";
 
 /**
  * Görevlerim: bana atanan görevler. Görev atayabilen (ekip yöneticisi ya da
  * "Bütün görevleri yönet") kişi buradan görev atar ve atadıklarını
- * "Atadıklarım" sekmesinde izler.
+ * "Atadıklarım" sekmesinde izler. "Tüm görevler" sekmesi: "ekibinin görevleri"
+ * izniyle yönettiği ekiplerin, "tüm görevler" izniyle herkesin görevleri
+ * (herkesinkiler salt okunur; düzenleme yetkisi "Bütün görevleri yönet"te).
  */
 export function WorkTasksScreen() {
   const user = useSessionUser();
   const canSeeReports = hasPermission(user, "task-reports:view");
+  const canSeeAll = hasPermission(user, "tasks:view-all") || hasPermission(user, "tasks:view-team");
+  const canManageAll = hasPermission(user, "tasks:manage-all");
   const [data, setData] = useState<WorkTaskList | null>(null);
+  const [allData, setAllData] = useState<WorkTaskAllList | null>(null);
+  const [assignerId, setAssignerId] = useState("all");
+  const [teamId, setTeamId] = useState("all");
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("assigned");
   const [filter, setFilter] = useState<Filter>("open");
@@ -74,18 +84,60 @@ export function WorkTasksScreen() {
     return () => window.removeEventListener(WORK_TASKS_CHANGED_EVENT, reload);
   }, [load]);
 
+  // Tüm görevler: sekme ilk açılınca yüklenir, değişiklikte yenilenir
+  const loadAll = useCallback(async () => {
+    try {
+      setAllData(await fetchAllWorkTasks());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Görevler yüklenemedi.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab !== "all") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadAll();
+    const reload = () => void loadAll();
+    window.addEventListener(WORK_TASKS_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(WORK_TASKS_CHANGED_EVENT, reload);
+  }, [tab, loadAll]);
+
   const showCreated = Boolean(data && (data.canAssign || data.created.length > 0));
-  const all = useMemo(() => (data ? (tab === "assigned" ? data.assigned : data.created) : []), [data, tab]);
+  const showTabs = showCreated || canSeeAll;
+  const all = useMemo(
+    () =>
+      tab === "all"
+        ? (allData?.tasks ?? [])
+        : data
+          ? tab === "assigned"
+            ? data.assigned
+            : data.created
+          : [],
+    [data, allData, tab],
+  );
+  const loaded = tab === "all" ? allData !== null : data !== null;
   const open = all.filter((task) => isOpenTask(task.status));
   const overdue = open.filter((task) => dueTone(task) === "overdue");
   const soon = open.filter((task) => ["today", "soon"].includes(dueTone(task)));
 
-  // Atadıklarım: kişiye göre süzme
+  // Atadıklarım ve Tüm görevler: kişiye (Tüm görevlerde ayrıca atayana) göre süzme
   const people = useMemo(() => {
     const map = new Map<number, string>();
-    for (const task of data?.created ?? []) map.set(task.assignee.id, personName(task.assignee));
+    for (const task of tab === "all" ? (allData?.tasks ?? []) : (data?.created ?? [])) {
+      map.set(task.assignee.id, personName(task.assignee));
+    }
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], "tr"));
-  }, [data]);
+  }, [data, allData, tab]);
+  const assigners = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const task of allData?.tasks ?? []) map.set(task.createdBy.id, personName(task.createdBy));
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], "tr"));
+  }, [allData]);
+  const teamMembers = useMemo(() => {
+    const team = allData?.teams.find((item) => String(item.id) === teamId);
+    return team ? new Set(team.memberIds) : null;
+  }, [allData, teamId]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLocaleLowerCase("tr-TR");
@@ -95,13 +147,15 @@ export function WorkTasksScreen() {
       if (filter === "overdue" && tone !== "overdue") return false;
       if (filter === "week" && tone !== "today" && tone !== "soon") return false;
       if (filter === "closed" && isOpenTask(task.status)) return false;
-      if (tab === "created" && personId !== "all" && String(task.assignee.id) !== personId) return false;
+      if (tab !== "assigned" && personId !== "all" && String(task.assignee.id) !== personId) return false;
+      if (tab === "all" && assignerId !== "all" && String(task.createdBy.id) !== assignerId) return false;
+      if (tab === "all" && teamMembers && !teamMembers.has(task.assignee.id)) return false;
       if (!q) return true;
       return `${task.code} ${task.title} ${personName(task.assignee)} ${personName(task.createdBy)}`
         .toLocaleLowerCase("tr-TR")
         .includes(q);
     });
-  }, [all, filter, personId, query, tab]);
+  }, [all, filter, personId, assignerId, teamMembers, query, tab]);
 
   const closed = all.filter((task) => !isOpenTask(task.status));
 
@@ -138,7 +192,17 @@ export function WorkTasksScreen() {
 
   const tabs: { value: Tab; label: string }[] = [
     { value: "assigned", label: `Bana atananlar (${data?.assigned.filter((t) => isOpenTask(t.status)).length ?? 0})` },
-    { value: "created", label: `Atadıklarım (${data?.created.filter((t) => isOpenTask(t.status)).length ?? 0})` },
+    ...(showCreated
+      ? [{ value: "created" as const, label: `Atadıklarım (${data?.created.filter((t) => isOpenTask(t.status)).length ?? 0})` }]
+      : []),
+    ...(canSeeAll
+      ? [
+          {
+            value: "all" as const,
+            label: allData ? `Tüm görevler (${allData.tasks.filter((t) => isOpenTask(t.status)).length})` : "Tüm görevler",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -161,7 +225,7 @@ export function WorkTasksScreen() {
         />
       )}
 
-      {/* 1. satır: başlık ve düğmeler (Görev Raporları ölçülerinde) */}
+      {/* 1. satır: başlık ve düğmeler (Görev Dashboard ölçülerinde) */}
       <header className="flex items-center justify-between gap-x-3">
         <div className="flex min-w-0 flex-col gap-x-3 sm:flex-row sm:items-baseline">
           <h1 className="text-base font-semibold tracking-tight sm:text-lg">Görevlerim</h1>
@@ -171,7 +235,7 @@ export function WorkTasksScreen() {
               className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
             >
               <ChartColumnBig className="size-3.5" aria-hidden />
-              Görev Raporları
+              Görev Dashboard
             </Link>
           )}
         </div>
@@ -191,7 +255,7 @@ export function WorkTasksScreen() {
       )}
 
       {/* 2. satır: sekmeler */}
-      {showCreated && (
+      {showTabs && (
         <div className="flex flex-wrap items-center gap-2">
           <Segmented
             label="Görevler"
@@ -200,8 +264,16 @@ export function WorkTasksScreen() {
             onChange={(value) => {
               setTab(value);
               setPersonId("all");
+              setAssignerId("all");
+              setTeamId("all");
             }}
           />
+          {tab === "all" && allData?.scope === "all" && !canManageAll && (
+            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+              <Lock className="size-3" aria-hidden />
+              Bu sekmede başkalarının görevlerini yalnızca görüntüleyebilirsiniz
+            </span>
+          )}
         </div>
       )}
 
@@ -223,7 +295,7 @@ export function WorkTasksScreen() {
             </span>
             <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2">
               <span className="truncate text-xs text-muted-foreground">{card.label}</span>
-              <span className="text-lg font-semibold tabular-nums">{data ? card.value : "…"}</span>
+              <span className="text-lg font-semibold tabular-nums">{loaded ? card.value : "…"}</span>
             </span>
           </button>
         ))}
@@ -231,17 +303,47 @@ export function WorkTasksScreen() {
 
       {/* Kişi ve arama */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        {tab === "created" && people.length > 1 && (
+        {tab !== "assigned" && people.length > 1 && (
           <select
             aria-label="Kişi"
             value={personId}
             onChange={(event) => setPersonId(event.target.value)}
             className="h-8 rounded-lg border border-input bg-background px-2 text-xs font-medium"
           >
-            <option value="all">Herkes</option>
+            <option value="all">{tab === "all" ? "Kişi: Herkes" : "Herkes"}</option>
             {people.map(([id, name]) => (
               <option key={id} value={String(id)}>
                 {name}
+              </option>
+            ))}
+          </select>
+        )}
+        {tab === "all" && assigners.length > 1 && (
+          <select
+            aria-label="Atayan"
+            value={assignerId}
+            onChange={(event) => setAssignerId(event.target.value)}
+            className="h-8 rounded-lg border border-input bg-background px-2 text-xs font-medium"
+          >
+            <option value="all">Atayan: Herkes</option>
+            {assigners.map(([id, name]) => (
+              <option key={id} value={String(id)}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
+        {tab === "all" && (allData?.teams.length ?? 0) > 0 && (
+          <select
+            aria-label="Ekip"
+            value={teamId}
+            onChange={(event) => setTeamId(event.target.value)}
+            className="h-8 rounded-lg border border-input bg-background px-2 text-xs font-medium"
+          >
+            <option value="all">Ekip: Tümü</option>
+            {allData?.teams.map((team) => (
+              <option key={team.id} value={String(team.id)}>
+                {team.name}
               </option>
             ))}
           </select>
@@ -259,18 +361,22 @@ export function WorkTasksScreen() {
         </label>
       </div>
 
-      {!data ? (
+      {!loaded ? (
         <p className="py-10 text-sm text-muted-foreground">Yükleniyor…</p>
       ) : (
         <WorkTaskTable
           key={tab}
           tasks={visible}
-          personColumn={tab === "assigned" ? "createdBy" : "assignee"}
+          personColumn={tab === "assigned" ? "createdBy" : tab === "all" ? "both" : "assignee"}
           emptyText={
             all.length === 0
               ? tab === "assigned"
                 ? "Size atanmış görev yok."
-                : "Henüz kimseye görev atamadınız."
+                : tab === "all"
+                  ? allData?.scope === "team"
+                    ? "Yönettiğiniz ekiplerde görev yok."
+                    : "Henüz hiç görev yok."
+                  : "Henüz kimseye görev atamadınız."
               : "Bu süzgece uygun görev yok."
           }
         />

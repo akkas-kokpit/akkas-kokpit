@@ -202,6 +202,15 @@ export class WorkTaskRepository {
     });
   }
 
+  /** Görevlerim → Tüm görevler: herkesin görevleri ya da (assigneeIds) bu kişilere atananlar */
+  findAll(viewerId: number, assigneeIds?: number[]) {
+    return prisma.workTask.findMany({
+      ...(assigneeIds ? { where: { assigneeId: { in: assigneeIds } } } : {}),
+      include: listInclude(viewerId),
+      orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
+    });
+  }
+
   /** Menü rozeti: kişinin atanan ya da atayan olduğu açık görevler */
   findWatchedOpen(viewerId: number) {
     return prisma.workTask.findMany({
