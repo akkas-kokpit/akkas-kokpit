@@ -82,7 +82,10 @@ export type PayrollYearParams = {
     mealGvDaily: string;
     mealDvDaily: string;
     childSgkMonthly: string;
+    childGvUnderSix: string;
+    childGvMonthly: string;
     familySgkMonthly: string;
+    kresGvMonthly: string;
     employerHealthInsuranceGvPercent: string;
     employerPaidSickDays: number;
   };
@@ -204,7 +207,12 @@ export type SocialValues = {
   lifeInsuranceGvPercent: string;
   healthInsuranceGvPercent: string;
   employerHealthInsuranceGvPercent: string;
+  /** Kreş / gündüz bakımevi yardımı GV istisnası, çocuk başı aylık (GVK 23/1-16; 2026: brüt asgari ücretin %50'si) */
+  kresGvMonthly: string;
 };
+
+/** Eski tanımlarda olmayan sosyal yardım alanları için 2026 değerleri */
+export const SOCIAL_DEFAULTS = { kresGvMonthly: "16515" } as const;
 
 export type ParameterSet = {
   id: number;
@@ -323,7 +331,10 @@ export function toYearParams(set: ParameterSet, month: number): PayrollYearParam
       mealGvDaily: fromUnits(toUnits(set.social.mealGvDaily), 2),
       mealDvDaily: fromUnits(toUnits(set.social.mealDvDaily), 2),
       childSgkMonthly: fromUnits(toUnits(set.social.childSgkMonthly), 2),
+      childGvUnderSix: fromUnits(toUnits(set.social.childGvUnderSix), 2),
+      childGvMonthly: fromUnits(toUnits(set.social.childGvMonthly), 2),
       familySgkMonthly: fromUnits(toUnits(set.social.familySgkMonthly), 2),
+      kresGvMonthly: fromUnits(toUnits(set.social.kresGvMonthly ?? SOCIAL_DEFAULTS.kresGvMonthly), 2),
       employerHealthInsuranceGvPercent: fromUnits(toUnits(set.social.employerHealthInsuranceGvPercent)),
       employerPaidSickDays: Math.max(0, Math.floor(Number(v.employerPaidSickDays) || 0)),
     },
