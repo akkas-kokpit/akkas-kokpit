@@ -12,6 +12,7 @@ import {
   addIsgCheckNoteSchema,
   updateIsgCheckNoteSchema,
   assignIsgFirmsSchema,
+  setIsgNicknameSchema,
   setIsgPhysicianSchema,
   answerIsgFirmMatchSchema,
   linkIsgFirmSchema,
@@ -54,6 +55,7 @@ isgRouter.get("/firms/search", firms, isgController.searchFirms);
 isgRouter.post("/firms/:id/list", firms, validate(isgIdSchema), isgController.addToList);
 isgRouter.delete("/firms/:id/list", firms, validate(isgIdSchema), isgController.removeFromList);
 // Atamayı kaldır
+isgRouter.put("/firms/:id/nickname", firms, validate(setIsgNicknameSchema), isgController.setNickname);
 isgRouter.post("/firms/:id/release", requirePermission("isg-firms:assign"), validate(isgIdSchema), isgController.releaseFirm);
 // Uzmanın eklediği firma = Kokpit'ten gelen firma: öneriler, cevap ve elle eşleştirme
 isgRouter.get("/firm-matches", firms, isgController.listMatches);

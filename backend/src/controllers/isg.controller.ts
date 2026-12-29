@@ -74,6 +74,10 @@ export class IsgController {
     res.status(HTTP_STATUS.NO_CONTENT).end();
   });
 
+  setNickname = handle(async (req, res) => {
+    res.status(HTTP_STATUS.OK).json(await this.service.setNickname(actorOf(req), idOf(req), req.body));
+  });
+
   /** ?uzman=<no>; yoksa kendisi */
   listMatches = handle(async (req, res) => {
     const matches = await this.service.listMatches(actorOf(req), positiveInt(req.query.uzman));
