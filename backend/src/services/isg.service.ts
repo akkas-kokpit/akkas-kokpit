@@ -1575,7 +1575,9 @@ export class IsgService {
       entryIds?: number[];
     },
   ) {
-    if (!this.canViewAll(actor)) {
+    // Uzman kendi takviminde gün değiştirir; başka uzmana yalnız yönetici verir
+    const own = input.fromExpertId === actor.id && input.toExpertId === actor.id;
+    if (!own && !this.canViewAll(actor)) {
       throw forbidden("Günü başka uzmana yalnız İSG yöneticisi taşıyabilir.");
     }
     if (!isValidDateString(input.fromDate) || !isValidDateString(input.toDate)) {
@@ -1663,6 +1665,15 @@ export class IsgService {
         console.error("[isg] taşıma bildirimi gönderilemedi:", error);
       }
     };
+    if (fromUser.id === toUser.id) {
+      await notify(
+        toUser.id,
+        "Ziyaret programınız değişti",
+        `${dayLabel(fromDate)} günündeki ${count} kayıt ${dayLabel(toDate)} gününe alındı.`,
+        input.toDate,
+      );
+      return { moved: toMove.length, merged: toDrop.length };
+    }
     await Promise.all([
       notify(
         fromUser.id,

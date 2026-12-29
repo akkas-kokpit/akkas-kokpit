@@ -33,6 +33,7 @@ import {
   LoaderCircle,
   Plus,
   Redo2,
+  Scissors,
   Search,
   Stethoscope,
   Undo2,
@@ -419,7 +420,10 @@ function computeFlags(
   return flags;
 }
 
-/** Yöneticinin kopyaladığı gün: başka uzmanın gününe yapıştırılınca oraya taşınır */
+/**
+ * Taşınacak gün (ya da günden seçilen firmalar): yapıştırılan güne geçer, eski
+ * günden kalkar. Yönetici başka uzmanın gününe de yapıştırabilir.
+ */
 type DayClip = {
   fromExpertId: number;
   fromExpertName: string;
@@ -508,7 +512,7 @@ export function IsgCalendarScreen() {
   const [view, setView] = useState<"month" | "week">("month");
   const [weekIndex, setWeekIndex] = useState(0);
   // Sağdaki firma listesi gizlenebilir; tercih tarayıcıda hatırlanır
-  // Yönetici: kopyalanan gün (başka uzmanın takvimine geçince de durur)
+  // Taşınacak gün (başka aya ya da uzmanın takvimine geçince de durur)
   const [clip, setClip] = useState<DayClip | null>(() => {
     try {
       const raw = window.sessionStorage.getItem(CLIP_KEY);
@@ -1121,9 +1125,14 @@ export function IsgCalendarScreen() {
     const name =
       expert.experts.find((item) => item.id === to.expertId)?.name ?? "uzman";
     const count = result.moved + result.merged;
+    // Aynı takvimde gün değişiyorsa uzman adı yazılmaz
+    const place =
+      from.expertId === to.expertId
+        ? dayShort(to.date)
+        : `${name} · ${dayShort(to.date)}`;
     rememberWithToast(
       {
-        label: `${count} kayıt taşındı, ${name} · ${dayShort(to.date)}`,
+        label: `${count} kayıt taşındı, ${place}`,
         months: monthsOf(
           from.expertId === expert.expertId ? from.date : to.date,
           to.expertId === expert.expertId ? to.date : from.date,
@@ -1148,7 +1157,7 @@ export function IsgCalendarScreen() {
         },
         redo: () => move(from, to, chosen),
       },
-      `${count} kayıt ${name} · ${dayShort(to.date)} gününe taşındı.`,
+      `${count} kayıt ${place} gününe taşındı.`,
       result.merged
         ? `${result.merged} firma hedef günde zaten vardı; kaynaktan silindi.`
         : undefined,
@@ -1931,12 +1940,13 @@ export function IsgCalendarScreen() {
 
         {clip && (
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-500/40 bg-teal-50 px-3 py-2 text-sm dark:bg-teal-950">
-            <Copy className="size-4 shrink-0 text-teal-700" aria-hidden />
+            <Scissors className="size-4 shrink-0 text-teal-700" aria-hidden />
             <span className="min-w-0 flex-1">
-              <b>Kopyalandı:</b> {clip.fromExpertName} ·{" "}
-              {fullDayTitle(clip.fromDate)} ({clip.labels.join(", ")}).
-              Yukarıdan uzmanı seçin, hedef günün tarihindeki <b>yapıştır</b>{" "}
-              simgesine basın.
+              <b>Taşınacak:</b>{" "}
+              {expert.canViewAll && `${clip.fromExpertName} · `}
+              {fullDayTitle(clip.fromDate)} ({clip.labels.join(", ")}). Hedef
+              günün <b>yapıştır</b> simgesine basın; kayıtlar oraya geçer, eski
+              günden kalkar.
             </span>
             {/* Bırakma düğmesi: Esc ya da kopyalanan günün ✕ simgesi de bırakır */}
             <Button
@@ -1944,10 +1954,10 @@ export function IsgCalendarScreen() {
               size="sm"
               className="shrink-0 border-teal-600 bg-white text-teal-800 hover:bg-teal-100"
               onClick={() => saveClip(null)}
-              title="Kopyalamayı bırak (Esc)"
+              title="Vazgeç (Esc)"
             >
               <X aria-hidden />
-              Kopyalamayı bırak
+              Vazgeç
             </Button>
           </div>
         )}
@@ -2083,7 +2093,6 @@ export function IsgCalendarScreen() {
                                 ),
                               )}
                               onCopy={
-                                expert.canViewAll &&
                                 !clip &&
                                 expert.expertId &&
                                 (entriesByDay.get(date)?.length ?? 0) > 0
@@ -2120,7 +2129,23 @@ export function IsgCalendarScreen() {
                                   clip.fromExpertId === expert.expertId &&
                                   clip.fromDate === date
                                 )
-                                  ? () => setPasteTo(date)
+                                  ? () => {
+                                      if (
+                                        clip.fromExpertId !== expert.expertId
+                                      ) {
+                                        setPasteTo(date);
+                                        return;
+                                      }
+                                      saveClip(null);
+                                      void moveOrWarn(
+                                        {
+                                          expertId: clip.fromExpertId,
+                                          date: clip.fromDate,
+                                        },
+                                        { expertId: clip.fromExpertId, date },
+                                        clip.entryIds,
+                                      );
+                                    }
                                   : undefined
                               }
                               onSaveCompanion={(text) =>
@@ -3188,8 +3213,8 @@ function isSolo(value: string) {
 }
 
 /**
- * Yönetici: tarih bandının sağında görünen kopyala / yapıştır simgesi.
- * Kopyalanan gün beklerken diğer günlerde yapıştır simgesi çıkar.
+ * Tarih bandının sağında görünen taşı / yapıştır simgesi.
+ * Taşınacak gün beklerken diğer günlerde yapıştır simgesi çıkar.
  */
 function DayMenu({
   copied,
@@ -3214,11 +3239,11 @@ function DayMenu({
   );
   const [chosen, setChosen] = useState<Set<number>>(new Set());
   const label = onPaste
-    ? "Kopyalananları buraya yapıştır"
+    ? "Taşınacakları buraya yapıştır"
     : copied
-      ? "Kopyalandı. Bırakmak için basın"
-      : "Kopyala: firmaları seçin";
-  const Icon = onPaste ? ClipboardPaste : copied ? X : Copy;
+      ? "Taşınacak gün. Vazgeçmek için basın"
+      : "Günü taşı: firmaları seçin";
+  const Icon = onPaste ? ClipboardPaste : copied ? X : Scissors;
   const close = () => setPicker(null);
   return (
     <>
@@ -3265,15 +3290,13 @@ function DayMenu({
             <div className="fixed inset-0 z-40" onClick={close} aria-hidden />
             <div
               role="dialog"
-              aria-label="Kopyalanacak firmalar"
+              aria-label="Taşınacak firmalar"
               style={{ top: picker.top, left: picker.left }}
               className="fixed z-50 flex w-52 flex-col gap-0.5 rounded-md border border-border bg-card p-1.5 text-[12px] text-foreground shadow-lg"
               onKeyDown={(event) => event.key === "Escape" && close()}
             >
               <div className="flex items-center justify-between gap-2 px-1">
-                <span className="text-[12px] font-semibold">
-                  Kopyalanacaklar
-                </span>
+                <span className="text-[12px] font-semibold">Taşınacaklar</span>
                 <button
                   type="button"
                   className="text-[12px] text-muted-foreground hover:text-foreground hover:underline"
@@ -3323,7 +3346,7 @@ function DayMenu({
                     close();
                   }}
                 >
-                  Kopyala ({chosen.size})
+                  Taşı ({chosen.size})
                 </Button>
                 <Button
                   type="button"
