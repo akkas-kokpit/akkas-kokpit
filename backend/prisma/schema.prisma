@@ -6519,6 +6519,9 @@ model PayrollSeverancePayment {
   extraDays         Int       @default(0)
   includeNotice     Boolean
   includeSeverance  Boolean
+  /// Hesaba esas ücretin kaynağı: CARD (ücret kartı) | DEMO (Ücret Kartı'ndaki demo maaş = gerçek ücret).
+  /// DEMO'da da tutarın tamamı bu fişte resmi olarak hesaplanır ve vergilendirilir.
+  wageSource        String    @default("CARD")
   /// Cari fiş tarihi
   ledgerDate        DateTime? @db.Date
   /// Muhasebeleştirme tarihi

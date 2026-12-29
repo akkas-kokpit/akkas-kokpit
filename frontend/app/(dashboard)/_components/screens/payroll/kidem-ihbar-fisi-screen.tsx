@@ -26,7 +26,9 @@ import {
   type Severance,
   type SeveranceCalcInput,
   type SeveranceCurrency,
+  type SeveranceDefaults,
   type SeverancePreview,
+  type SeveranceWageSource,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +52,8 @@ type Form = {
   extraDays: string;
   includeNotice: boolean;
   includeSeverance: boolean;
+  /** Hesaba esas ücret: ücret kartı ya da demo maaş (gerçek ücret) */
+  wageSource: SeveranceWageSource;
   ledgerDate: string;
   accountingDate: string;
   muhsgkPeriod: MuhsgkPeriod;
@@ -82,6 +86,7 @@ function empty(): Form {
     extraDays: "0",
     includeNotice: false,
     includeSeverance: false,
+    wageSource: "CARD",
     ledgerDate: "",
     accountingDate: "",
     muhsgkPeriod: "EXIT",
@@ -105,6 +110,7 @@ function fromRow(row: Severance): Form {
     extraDays: String(row.extraDays),
     includeNotice: row.includeNotice,
     includeSeverance: row.includeSeverance,
+    wageSource: row.wageSource ?? "CARD",
     ledgerDate: row.ledgerDate ?? "",
     accountingDate: row.accountingDate ?? "",
     muhsgkPeriod: row.muhsgkPeriod,
@@ -136,6 +142,7 @@ function calcInput(form: Form): SeveranceCalcInput | null {
     extraDays: extra,
     includeNotice: form.includeNotice,
     includeSeverance: form.includeSeverance,
+    wageSource: form.wageSource,
   };
 }
 
@@ -164,7 +171,11 @@ export function KidemIhbarFisiScreen() {
   const [companyId, setCompanyId] = useState("all");
   const [preview, setPreview] = useState<SeverancePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  /** Diğer ücret kaynağıyla hesap (ücret kartı ↔ demo maaş karşılaştırması) */
+  const [altPreview, setAltPreview] = useState<SeverancePreview | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  /** Ücret kaynağı seçimi için brütler (Bilgileri Al getirir); demo yoksa seçim gösterilmez */
+  const [wages, setWages] = useState<{ card: string | null; demo: SeveranceDefaults["demo"] } | null>(null);
   /** Kümülatif matrah çıkış ayının bordrosundan gelmediyse uyarı */
   const [taxWarn, setTaxWarn] = useState<string | null>(null);
   /** Kişiye daha önce açılmış fişler (bu fiş hariç) */
@@ -212,6 +223,22 @@ export function KidemIhbarFisiScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inputKey]);
 
+  // Demo maaş varsa diğer ücret kaynağının hesabı da yapılır (karşılaştırma); ikisi de resmi, vergili hesap
+  const otherGross = wages?.demo?.gross ? (form?.wageSource === "DEMO" ? wages.card : wages.demo.gross) : null;
+  const altInput = input && otherGross ? { ...input, monthlyGross: otherGross, currency: "TL" as const, exchangeRate: "1" } : null;
+  const altKey = JSON.stringify(altInput);
+  useEffect(() => {
+    if (!altInput) return;
+    const timer = setTimeout(() => {
+      previewSeverance(altInput)
+        .then(setAltPreview)
+        .catch(() => setAltPreview(null));
+    }, 250);
+    return () => clearTimeout(timer);
+    // altKey değişince yeniden hesaplanır
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [altKey]);
+
   const companies = useMemo(() => {
     const map = new Map<number, string>();
     for (const p of people) if (p.companyId) map.set(p.companyId, p.company ?? "");
@@ -237,6 +264,9 @@ export function KidemIhbarFisiScreen() {
       setDepartment(d.department);
       setTaxWarn(taxBaseWarning(d));
       setOthers(d.existing.filter((e) => e.id !== id));
+      setWages({ card: d.monthlyGross, demo: d.demo });
+      // Demo seçiliyken bilgiler yeniden alınırsa demo brütüyle devam edilir; demo kalktıysa karta dönülür
+      const useDemo = form?.wageSource === "DEMO" && !!d.demo?.gross;
       set({
         userId,
         ...(onlyDateFields
@@ -244,7 +274,8 @@ export function KidemIhbarFisiScreen() {
           : {
               startDate: d.startDate ?? form?.startDate ?? today(),
               endDate: d.endDate,
-              monthlyGross: formatAmount(d.monthlyGross ?? "0"),
+              monthlyGross: formatAmount((useDemo ? d.demo!.gross : d.monthlyGross) ?? "0"),
+              wageSource: useDemo ? ("DEMO" as const) : ("CARD" as const),
               currency: "TL" as const,
               exchangeRate: "1,00",
             }),
@@ -265,6 +296,9 @@ export function KidemIhbarFisiScreen() {
             : `${d.exitCode ? `SGK çıkış kodu ${d.exitCode} için kural yok` : "Personel Kartı'nda çıkış kodu yok"}; ödenecek tazminat hizmet süresine göre belirlendi; doğru değilse Personel Kartı'nda çıkış kodunu girin.`,
           !d.person.leaveDate ? "İşten ayrılış tarihi girilmemiş." : null,
           !d.monthlyGross ? "Ücret kartı yok; aylık brüt ücreti girin." : Number(d.monthlyGross) === 0 ? "Ücret kartında brüt 0; aylık brüt ücreti girin." : null,
+          d.demo
+            ? `Ücret Kartı'nda demo maaş var (${d.demo.method === "NET" ? "net" : "brüt"} ${formatAmount(d.demo.salary)}); Ücret Kaynağı'ndan seçilebilir.`
+            : null,
           d.netWage ? `Ücret kartı net ücretli (net ${formatAmount(d.netWage)}); brüt karşılığı çıkış ayının vergi dilimine göre hesaplandı.` : null,
           d.otherPaymentTitles.length ? `Diğer ödemeler: ${d.otherPaymentTitles.join(", ")}.` : null,
           d.taxBaseMonth === d.exitMonth ? `Kümülatif matrah ${MONTH_NAMES[d.exitMonth - 1]} bordrosundan.` : null,
@@ -466,6 +500,41 @@ export function KidemIhbarFisiScreen() {
               {previewError ?? preview?.summary ?? ""}
             </div>
           </div>
+          {(wages?.demo || form.wageSource === "DEMO") && (
+            <div className={row2}>
+              <span className="text-sm md:text-right">Ücret Kaynağı</span>
+              <div className="flex flex-col gap-1">
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Ücret Kaynağı">
+                  {(
+                    [
+                      ["CARD", "Ücret kartı", wages?.card ?? null],
+                      ["DEMO", "Demo maaş (gerçek ücret)", wages?.demo?.gross ?? null],
+                    ] as const
+                  ).map(([key, label, gross]) => (
+                    <Button
+                      key={key}
+                      type="button"
+                      size="sm"
+                      role="radio"
+                      aria-checked={form.wageSource === key}
+                      variant={form.wageSource === key ? "default" : "outline"}
+                      disabled={readOnly || (!gross && form.wageSource !== key)}
+                      onClick={() => set({ wageSource: key, ...(gross ? { monthlyGross: formatAmount(gross) } : {}) })}
+                    >
+                      {label}
+                      {gross ? ` · brüt ${formatAmount(gross)}` : ""}
+                    </Button>
+                  ))}
+                </div>
+                {form.wageSource === "DEMO" && (
+                  <span className="text-xs text-muted-foreground">
+                    Kıdem ve ihbar gerçek ücret üzerinden hesaplanır; tutarın tamamı bu fişte resmi olarak gösterilir, gelir ve damga vergisi kesilir.
+                    {wages?.demo?.method === "NET" ? ` Demo maaş net (${formatAmount(wages.demo.salary)}); brüt karşılığı çıkış ayının vergi dilimine göre bulundu.` : ""}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-1 md:grid-cols-[10rem_1fr_auto_1fr_auto_1fr_auto_1fr]">
             <span className="text-sm md:text-right">Aylık Brüt Ücret</span>
             {amountField("monthlyGross", "Aylık Brüt Ücret")}
@@ -588,6 +657,54 @@ export function KidemIhbarFisiScreen() {
             </div>
           </fieldset>
         </div>
+
+        {preview && altPreview && altInput && wages?.demo && (
+          <section className="flex flex-col gap-2 rounded-md border border-border p-3 text-sm">
+            <div className="font-semibold">Ücret kartı / demo maaş karşılaştırması</div>
+            <p className="text-xs text-muted-foreground">
+              İki hesap da resmidir: vergi ve damga kesilmiş tutarlar. Demo maaşa göre hesap, maaş farkının her ay bordroya ek ödeme olarak
+              girdiği durumu gösterir. Fişe yalnız seçili sütun yazılır; fark ayrıca bir yere yazılmaz.
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[32rem] text-right tabular-nums">
+                <thead>
+                  <tr className="border-b border-border text-xs text-muted-foreground">
+                    <th className="py-1 text-left font-medium" />
+                    {(["CARD", "DEMO"] as const).map((key) => (
+                      <th key={key} className={cn("px-2 py-1 font-medium", form.wageSource === key && "text-foreground")}>
+                        {key === "CARD" ? "Ücret kartına göre" : "Demo maaşa göre (net + ek ödeme)"}
+                        {form.wageSource === key && <span className="ml-1 rounded bg-primary/10 px-1 text-[10px] text-primary">Fişe yazılan</span>}
+                      </th>
+                    ))}
+                    <th className="px-2 py-1 font-medium">Fark</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(() => {
+                    const card = form.wageSource === "CARD" ? preview : altPreview;
+                    const demo = form.wageSource === "DEMO" ? preview : altPreview;
+                    const taxes = (p: SeverancePreview) => Number(p.noticeIncomeTax) + Number(p.noticeStampTax) + Number(p.severanceStampTax);
+                    const rows: [string, (p: SeverancePreview) => number, boolean?][] = [
+                      ["Aylık brüt", (p) => Number(p.localGross)],
+                      ["İhbar net", (p) => Number(p.noticeNet)],
+                      ["Kıdem net", (p) => Number(p.severanceNet)],
+                      ["Kesilen vergi (GV + DV)", taxes],
+                      ["Toplam net", (p) => Number(p.totalNet), true],
+                    ];
+                    return rows.map(([label, value, bold]) => (
+                      <tr key={label} className={cn("border-b border-border/60 last:border-0", bold && "font-semibold")}>
+                        <td className="py-1 text-left">{label}</td>
+                        <td className="px-2 py-1">{formatAmount(value(card).toFixed(2))}</td>
+                        <td className="px-2 py-1">{formatAmount(value(demo).toFixed(2))}</td>
+                        <td className="px-2 py-1">{formatAmount((value(demo) - value(card)).toFixed(2))}</td>
+                      </tr>
+                    ));
+                  })()}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
 
         {others.length > 0 && !readOnly && (
           <Notice tone="info">

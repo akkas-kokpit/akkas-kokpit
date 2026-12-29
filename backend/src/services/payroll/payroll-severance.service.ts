@@ -104,7 +104,11 @@ export type SeveranceCalcInput = {
   extraDays: number;
   includeNotice: boolean;
   includeSeverance: boolean;
+  /** Hesaba esas ücret: CARD (ücret kartı) | DEMO (demo maaş = gerçek ücret); yalnız kayıt, hesap girilen brütle */
+  wageSource?: WageSource;
 };
+
+export type WageSource = "CARD" | "DEMO";
 
 /** DİA'daki gibi "4 Yıl / 6 Ay / 30 Gün": çıkış günü de sayılır */
 function lengthOf(start: string, end: string) {
@@ -253,7 +257,7 @@ export async function severanceDefaults(userId: number, endDateInput?: string) {
     select: {
       ...personSelect,
       payrollWageCard: {
-        select: { monthlyGross: true, paymentMethod: true, monthlyNet: true, besEnrolled: true, disabilityDegree: true, openingTaxBase: true, openingYear: true },
+        select: { monthlyGross: true, paymentMethod: true, monthlyNet: true, besEnrolled: true, disabilityDegree: true, openingTaxBase: true, openingYear: true, demoSalary: true },
       },
       payrollPersonnelCard: { select: { seniorityDate: true, exitReasonSgk: true, departmentCode: true } },
       payrollRecurring: { select: { kind: true, title: true, amount: true, fromMonth: true, toMonth: true } },
@@ -306,24 +310,39 @@ export async function severanceDefaults(userId: number, endDateInput?: string) {
   // Net'ten brüte ücret kartı: kartın brütü yalnız bilgi (hesaplanmamışsa 0). Kıdem-ihbar brüt ücretle
   // hesaplandığı için anlaşılan net, çıkış ayının vergi dilimine göre 30 günlük brüte çevrilir.
   const wageCard = user.payrollWageCard;
-  let monthlyGross = wageCard ? m(wageCard.monthlyGross) : null;
-  let netWage: string | null = null;
-  if (wageCard?.paymentMethod === "NET" && wageCard.monthlyNet) {
-    netWage = toFixed2(m(wageCard.monthlyNet));
-    const before = slip ? (slip.period.month === exitMonth ? m(slip.cumulativeTaxBaseBefore) : m(slip.cumulativeTaxBaseAfter)) : opening;
+  const before = slip ? (slip.period.month === exitMonth ? m(slip.cumulativeTaxBaseBefore) : m(slip.cumulativeTaxBaseAfter)) : opening;
+  const params = await paramsFor(userId, endDate).catch(() => null);
+  /** Anlaşılan aylık net → çıkış ayının vergi dilimine göre 30 günlük brüt; parametre yoksa null */
+  const grossForNet = (net: Money) => {
+    if (!wageCard || !params) return null;
     try {
-      monthlyGross = solveGrossForNet(m(wageCard.monthlyNet), {
+      return solveGrossForNet(net, {
         year: endYear,
         month: exitMonth,
         premiumDays: 30,
         cumulativeTaxBaseBefore: before,
         besEnrolled: wageCard.besEnrolled,
         disabilityDegree: Math.min(3, Math.max(0, wageCard.disabilityDegree)) as 0 | 1 | 2 | 3,
-        params: (await paramsFor(userId, endDate))!,
+        params,
       }).grossEarnings;
     } catch {
-      // Parametre yoksa kartın brütü kalır; hesapta anlaşılır hata verilir
+      return null;
     }
+  };
+  let monthlyGross = wageCard ? m(wageCard.monthlyGross) : null;
+  let netWage: string | null = null;
+  if (wageCard?.paymentMethod === "NET" && wageCard.monthlyNet) {
+    netWage = toFixed2(m(wageCard.monthlyNet));
+    monthlyGross = grossForNet(m(wageCard.monthlyNet)) ?? monthlyGross;
+  }
+  // Demo maaş (Ücret Kartı, Nazar): kartın yöntemiyle aynı birimde (NET kartta net, BRÜT kartta brüt).
+  // Kıdem-ihbar gerçek ücretten hesaplanabilsin diye brüt karşılığı verilir; seçilirse tamamı fişte resmi hesaplanır.
+  let demo: { salary: string; method: "GROSS" | "NET"; gross: string | null } | null = null;
+  if (wageCard?.demoSalary != null && m(wageCard.demoSalary) > ZERO) {
+    const salary = m(wageCard.demoSalary);
+    const isNet = wageCard.paymentMethod === "NET";
+    const gross = isNet ? grossForNet(salary) : salary;
+    demo = { salary: toFixed2(salary), method: isNet ? "NET" : "GROSS", gross: gross !== null ? toFixed2(gross) : null };
   }
   const exitCode = card?.exitReasonSgk ?? null;
   return {
@@ -345,6 +364,8 @@ export async function severanceDefaults(userId: number, endDateInput?: string) {
     monthlyGross: monthlyGross !== null ? toFixed2(monthlyGross) : null,
     /** Net'ten brüte kartta anlaşılan net (brüt buradan hesaplandı); brüt kartta null */
     netWage,
+    /** Ücret Kartı'ndaki demo maaş (gerçek ücret) ve brüt karşılığı; yoksa null */
+    demo,
     otherPayments: toFixed2(recurring.reduce((sum, r) => sum + m(r.amount), ZERO)),
     otherPaymentTitles: recurring.map((r) => r.title),
     cumulativeTaxBase: toFixed2(slip ? m(slip.cumulativeTaxBaseAfter) : opening),
@@ -406,6 +427,7 @@ function serialize(row: Row) {
     extraDays: row.extraDays,
     includeNotice: row.includeNotice,
     includeSeverance: row.includeSeverance,
+    wageSource: (row.wageSource === "DEMO" ? "DEMO" : "CARD") as WageSource,
     ledgerDate: isoOrNull(row.ledgerDate),
     accountingDate: isoOrNull(row.accountingDate),
     muhsgkPeriod: row.muhsgkPeriod as MuhsgkPeriod,
@@ -485,6 +507,7 @@ async function dataOf(input: SeveranceInput) {
     extraDays: input.extraDays,
     includeNotice: input.includeNotice,
     includeSeverance: input.includeSeverance,
+    wageSource: input.wageSource ?? "CARD",
     ledgerDate: input.ledgerDate ? dateOf(input.ledgerDate) : null,
     accountingDate: input.accountingDate ? dateOf(input.accountingDate) : null,
     muhsgkPeriod: input.muhsgkPeriod,
@@ -534,6 +557,7 @@ async function rejectDuplicate(userId: number, endDate: string, exceptId?: numbe
 const AUDIT_FIELDS: [keyof ReturnType<typeof serialize>, string][] = [
   ["startDate", "İşe başlama"],
   ["endDate", "İşten ayrılış"],
+  ["wageSource", "Ücret kaynağı"],
   ["localGross", "Aylık brüt"],
   ["otherPayments", "Diğer ödemeler"],
   ["cumulativeTaxBase", "Kümülatif matrah"],

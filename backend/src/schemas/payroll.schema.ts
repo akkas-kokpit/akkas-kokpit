@@ -627,6 +627,8 @@ const severanceCalc = z.object({
   extraDays: z.coerce.number().int().min(0).max(20000).default(0),
   includeNotice: z.boolean(),
   includeSeverance: z.boolean(),
+  /** Hesaba esas ücret: ücret kartı ya da demo maaş (gerçek ücret); ikisinde de tamamı resmi fişte */
+  wageSource: z.enum(["CARD", "DEMO"]).default("CARD"),
 });
 export const severancePreviewSchema = z.object({ body: severanceCalc.extend({ userId: z.coerce.number().int().positive().nullish() }) });
 const severanceBody = severanceCalc.extend({
