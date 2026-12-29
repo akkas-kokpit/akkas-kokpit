@@ -116,6 +116,94 @@ async function downloadResult(result: BankExportResult) {
   download(result.fileName, new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
 }
 
+/** IBAN'daki 5 haneli banka kodu, baştaki sıfırlar atılmış (Garanti: 00062 → 62) */
+const bankCodeOf = (iban: string) => String(Number(iban.slice(4, 9)));
+
+/**
+ * Garanti BBVA maaş ödeme dosyası (Excel): firmanın verdiği örnek düzen. Başlıkta
+ * kurum / şube / hesap (İşyeri bilgileri), toplam adet ve tutar, döviz, GGAAYYYY
+ * ödeme tarihi, ödeme tipi M; satırlarda isim, banka kodu, IBAN, tutar, izahatlar.
+ * Kişinin şube / hesap alanı boş: ödeme IBAN'a yapılır. TCKN yazılmaz (opsiyonel).
+ */
+async function downloadGaranti(result: BankExportResult) {
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Akkaş Kokpit";
+  const sheet = workbook.addWorksheet("Maaş Ödeme");
+  sheet.columns = [{ width: 28 }, { width: 18 }, { width: 13 }, { width: 14 }, { width: 15 }, { width: 35 }, { width: 16 }, { width: 23 }, { width: 23 }];
+  const debit = "MAAŞ ÖDEMESİ";
+  const [y, mo, d] = result.paymentDate.split("-");
+  const first = 16;
+  const last = first + result.rows.length - 1;
+
+  sheet.getCell("A2").value = "Garanti BBVA Maaş Ödeme Dosyası";
+  sheet.getCell("A2").font = { bold: true };
+  sheet.getCell("A3").value = result.payer.companyName ?? "";
+  const header: Array<[string, string | number | { formula: string; result: number }, string, string?]> = [
+    ["Kurum Kodu", result.payer.bankCorporateCode ?? "", "Bankanın firmaya verdiği kurum kodu", "@"],
+    ["Şube Kodu", result.payer.bankBranchCode ?? "", "Firmanın ödeme yapacağı şube", "@"],
+    ["Hesap", result.payer.bankAccountNo ?? "", "Firmanın ödeme hesabı", "@"],
+    ["Toplam Adet", { formula: `COUNT(G${first}:G${last})`, result: result.count }, "Ödeme sayısı", "0"],
+    ["Toplam Tutar", { formula: `SUM(G${first}:G${last})`, result: Number(result.total) }, "Ödenecek tutarların toplamı (TL)", "#,##0.00"],
+    ["Döviz Kodu", "TL", "Türk lirası"],
+    ["Ödeme Tarihi", `${d}${mo}${y}`, "GGAAYYYY", "@"],
+    ["Ödeme Tipi", "M", "Maaş"],
+    ["Borç İzahat", debit, "Gönderen hesap açıklaması"],
+  ];
+  header.forEach(([label, value, note, format], i) => {
+    const row = sheet.getRow(5 + i);
+    row.getCell(1).value = label;
+    row.getCell(1).font = { bold: true };
+    const cell = row.getCell(2);
+    if (format) cell.numFmt = format;
+    cell.value = value;
+    row.getCell(4).value = note;
+  });
+
+  const head = sheet.getRow(15);
+  ["İsim", "TCKN (Opsiyonel)", "Banka Kodu", "Şube Kodu", "Hesap", "IBAN (Boşluksuz 26 Karakter)", "Tutar", "Borç İzahat", "Alacak İzahat"].forEach((label, i) => {
+    const cell = head.getCell(i + 1);
+    cell.value = label;
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF233B50" } };
+  });
+  for (const c of [2, 3, 4, 5, 6]) sheet.getColumn(c).numFmt = "@";
+  result.rows.forEach((row, index) => {
+    const line = sheet.getRow(first + index);
+    line.values = [
+      row.name.toLocaleUpperCase("tr-TR"),
+      null,
+      bankCodeOf(row.iban),
+      null,
+      null,
+      row.iban,
+      Number(row.amount),
+      debit,
+      result.description.toLocaleUpperCase("tr-TR"),
+    ];
+    line.getCell(7).numFmt = "#,##0.00";
+  });
+  // Başlıktaki biçimler sütun biçiminden sonra yeniden (Toplam Adet / Tutar)
+  sheet.getCell("B8").numFmt = "0";
+  sheet.getCell("B9").numFmt = "#,##0.00";
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  download(
+    result.fileName.replace(/\.xlsx$/i, "") + "-garanti.xlsx",
+    new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+  );
+}
+
+/** Banka dosyası: şimdilik Garanti BBVA; diğer bankalar eklendikçe bu listeye girer */
+type BankFileFormat = "GARANTI" | "GENERAL";
+const BANK_FORMATS: { value: BankFileFormat; label: string }[] = [
+  { value: "GARANTI", label: "Garanti BBVA" },
+  { value: "GENERAL", label: "Diğer banka (genel ödeme listesi)" },
+];
+const FORMAT_KEY = "kokpit.payroll.bankFormat";
+const downloadAs = (format: BankFileFormat, result: BankExportResult) =>
+  format === "GARANTI" ? downloadGaranti(result) : downloadResult(result);
+
 /** Demo maaş farkı (bilgi): ödeme kararı alınırsa fark sonraki ayın bordrosuna ek ödeme olarak girilir */
 async function downloadDemoDiff(data: DemoSalaryDifferences) {
   const { default: ExcelJS } = await import("exceljs");
@@ -198,6 +286,22 @@ export function BankaMaasScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [workplaceOpen, setWorkplaceOpen] = useState(false);
+  // Banka dosyası biçimi: bu tarayıcıda hatırlanır
+  const [format, setFormat] = useState<BankFileFormat>(() => {
+    try {
+      return typeof window !== "undefined" && window.localStorage.getItem(FORMAT_KEY) === "GENERAL" ? "GENERAL" : "GARANTI";
+    } catch {
+      return "GARANTI";
+    }
+  });
+  const chooseFormat = (value: BankFileFormat) => {
+    setFormat(value);
+    try {
+      window.localStorage.setItem(FORMAT_KEY, value);
+    } catch {
+      // tarayıcı saklamaya izin vermiyorsa yalnız bu oturumda
+    }
+  };
   const [onlyReturned, setOnlyReturned] = useState(false);
   const [payments, setPayments] = useState<BankPaymentRow[]>([]);
   const [picked, setPicked] = useState<Set<number>>(new Set());
@@ -290,7 +394,7 @@ export function BankaMaasScreen() {
       const created = await createBankExport({ year, month, company: key, paymentDate, description: description.trim(), onlyReturned });
       setOnlyReturned(false);
       setResult(created);
-      await downloadResult(created);
+      await downloadAs(format, created);
       await load();
     } catch (err) {
       setError(errorText(err));
@@ -401,9 +505,9 @@ export function BankaMaasScreen() {
             <h2 className="text-sm font-semibold">
               {result.fileName} · {result.count} kişi · {formatAmount(result.total)} TL
             </h2>
-            <Button variant="outline" onClick={() => void downloadResult(result)}>
+            <Button variant="outline" onClick={() => void downloadAs(format, result)}>
               <Download aria-hidden />
-              Tekrar indir
+              Tekrar indir ({BANK_FORMATS.find((item) => item.value === format)?.label})
             </Button>
           </div>
           {result.excluded.length > 0 && (
@@ -568,7 +672,28 @@ export function BankaMaasScreen() {
         </section>
       )}
 
+      {format === "GARANTI" && company && (!company.payer.bankCorporateCode || !company.payer.bankBranchCode || !company.payer.bankAccountNo) && (
+        <Notice tone="info">
+          Garanti BBVA dosyası için firmanın kurum kodu, şube kodu ve hesap numarası eksik. &quot;İşyeri bilgileri&quot; → Maaş ödeme hesabı
+          bölümünden girin; boş kalırsa dosyada bu alanlar boş çıkar.
+        </Notice>
+      )}
+
       <PayrollActionBar>
+        <label className="flex items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Banka</span>
+          <select
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            value={format}
+            onChange={(e) => chooseFormat(e.target.value as BankFileFormat)}
+          >
+            {BANK_FORMATS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <Button onClick={() => void create()} disabled={busy || !company || listedCount === 0}>
           <FileSpreadsheet aria-hidden />
           {busy ? "Oluşturuluyor…" : onlyReturned ? "Dönenler için liste oluştur (Excel)" : "Ödeme listesini oluştur (Excel)"}

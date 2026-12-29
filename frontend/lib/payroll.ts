@@ -322,6 +322,10 @@ export type WorkplaceInfo = {
   /** Maaşların ödendiği banka ve firma hesabı IBAN'ı */
   bankName?: string | null;
   bankIban?: string | null;
+  /** Banka maaş dosyası (Garanti BBVA): kurum kodu, ödeme şubesi, hesap no */
+  bankCorporateCode?: string | null;
+  bankBranchCode?: string | null;
+  bankAccountNo?: string | null;
 };
 
 export type Workplace = WorkplaceInfo & {
@@ -748,7 +752,14 @@ export const deleteRecurring = (userId: number, id: number) =>
 // ---------------------------------------------------------------------------
 
 /** Banka listesinde ödeyen firma hesabı (İşyeri bilgileri'nden) */
-export type BankPayer = { companyName: string | null; bankName: string | null; bankIban: string | null };
+export type BankPayer = {
+  companyName: string | null;
+  bankName: string | null;
+  bankIban: string | null;
+  bankCorporateCode?: string | null;
+  bankBranchCode?: string | null;
+  bankAccountNo?: string | null;
+};
 
 export type BankScreen = {
   period: { year: number; month: number; status: PeriodStatus };

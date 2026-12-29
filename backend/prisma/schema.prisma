@@ -5600,6 +5600,10 @@ model PayrollWorkplace {
   /// Maaşların ödendiği banka ve firma hesabı (banka ödeme listesinin başlığında)
   bankName       String?
   bankIban       String?
+  /// Banka maaş dosyası (Garanti BBVA): bankanın firmaya verdiği kurum kodu, ödeme şubesi ve hesap no
+  bankCorporateCode String?
+  bankBranchCode    String?
+  bankAccountNo     String?
   updatedById    Int?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
