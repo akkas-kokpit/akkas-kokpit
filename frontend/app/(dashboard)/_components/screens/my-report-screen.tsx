@@ -348,14 +348,14 @@ export function MyReportScreen() {
       setDay((existing) =>
         existing
           ? {
-              ...existing,
-              salesVisits: fresh.salesVisits,
-              offers: fresh.offers,
-              entries: fresh.entries,
-              sent: fresh.sent,
-              tesvikNotes: fresh.tesvikNotes,
-              autoHtml: fresh.autoHtml,
-            }
+            ...existing,
+            salesVisits: fresh.salesVisits,
+            offers: fresh.offers,
+            entries: fresh.entries,
+            sent: fresh.sent,
+            tesvikNotes: fresh.tesvikNotes,
+            autoHtml: fresh.autoHtml,
+          }
           : existing,
       );
     } catch {
@@ -375,6 +375,28 @@ export function MyReportScreen() {
     void loadRecent();
     void loadOptions();
   }, [load, loadRecent, loadOptions, refreshVisits]);
+
+  // Bildirimden ya da e-postadan gelindiyse (?tarih=2026-12-28&rapor=12)
+  // o rapor, altındaki yazışmayla birlikte açılır
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const id = Number(params.get("rapor"));
+    const date = params.get("tarih") ?? "";
+    if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+
+    // Adres temizlenir: sayfa yenilenince ya da dönülünce panel yeniden açılmasın
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+
+    fetchMyReport(date)
+      .then((result) => {
+        const found = result.sent.find((report) => report.id === id);
+        if (found) setOpenReport(found);
+        else setError("Rapor bulunamadı.");
+      })
+      .catch(() => {
+        setError("Rapor açılamadı. Sayfayı yenileyip tekrar dene.");
+      });
+  }, []);
 
   // Başka sekmede ziyaret girip bu sekmeye dönülünce de güncellensin
   useEffect(() => {
@@ -698,11 +720,11 @@ export function MyReportScreen() {
       setDay((current) =>
         current
           ? {
-              ...current,
-              draft: null,
-              suggestedRecipients: [],
-              isFirstOfDay: false,
-            }
+            ...current,
+            draft: null,
+            suggestedRecipients: [],
+            isFirstOfDay: false,
+          }
           : current,
       );
       setTitle("");
@@ -972,7 +994,7 @@ export function MyReportScreen() {
                       className={cn(
                         fieldClass,
                         titleError &&
-                          "border-warning focus-visible:border-warning",
+                        "border-warning focus-visible:border-warning",
                       )}
                     />
                     {titleError && (
@@ -1086,7 +1108,7 @@ export function MyReportScreen() {
                       "text-xs text-subtle",
                       ((showErrors && (titleError || bodyError)) ||
                         goesToNobody) &&
-                        "font-medium text-warning",
+                      "font-medium text-warning",
                     )}
                     aria-live="polite"
                   >
