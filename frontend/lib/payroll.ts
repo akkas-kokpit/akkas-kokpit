@@ -1219,6 +1219,8 @@ export type SocialValues = {
   lifeInsuranceGvPercent: string;
   healthInsuranceGvPercent: string;
   employerHealthInsuranceGvPercent: string;
+  /** Kreş / gündüz bakımevi yardımı GV istisnası (çocuk başı aylık) */
+  kresGvMonthly?: string;
 };
 export type ParameterSetInput = {
   year: number;

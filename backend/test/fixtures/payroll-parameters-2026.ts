@@ -92,5 +92,6 @@ export const GENEL_2026: ParameterSet = {
     lifeInsuranceGvPercent: "15",
     healthInsuranceGvPercent: "15",
     employerHealthInsuranceGvPercent: "15",
+    kresGvMonthly: "16515",
   },
 };
