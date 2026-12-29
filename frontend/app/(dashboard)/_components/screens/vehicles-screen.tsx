@@ -321,10 +321,10 @@ export function VehiclesScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="vehicle-compact-scale flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
         <div className="flex flex-col gap-1">
-          <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">Araçlar</h1>
+          <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px] md:text-xl">Araçlar</h1>
           <p className="text-sm text-muted-foreground">
             {poolCount} değişken · {fixedCount} sabit
             {unsetCount > 0 && (
@@ -526,7 +526,7 @@ export function VehiclesScreen() {
 
             {/* ============ Geniş alan: tablo ============ */}
             {/* Kaydırma bu kutunun içinde: başlık satırı üstte sabit kalır */}
-            <div className="hidden max-h-[calc(100dvh-250px)] min-h-[280px] overflow-auto @2xl:block">
+            <div className="hidden max-h-[calc(100dvh-250px)] md:max-h-[calc(100dvh-272px)] min-h-[280px] overflow-auto @2xl:block">
               <table className="w-full table-fixed border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
@@ -1021,7 +1021,7 @@ function LocationPicker({
         disabled={disabled}
         onClick={() => (open ? closePicker() : openPicker())}
         className={cn(
-          "inline-flex h-6 w-[164px] max-w-full items-center gap-1.5 rounded-md border pl-0.5 pr-1.5 text-left text-xs transition-colors",
+          "inline-flex h-6 w-41 max-w-full md:w-50 items-center gap-1.5 rounded-md border pl-0.5 pr-1.5 text-left text-xs transition-colors",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
           "disabled:cursor-not-allowed disabled:opacity-60",
           isUnset || !tone
@@ -1070,7 +1070,7 @@ function LocationPicker({
                 }
                 : { top: 0, left: 0, width: POPOVER_WIDTH, visibility: "hidden" }
             }
-            className="fixed z-50 overflow-y-auto outline-none overscroll-contain rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
+            className="vehicle-compact-scale fixed z-50 overflow-y-auto outline-none overscroll-contain rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
           >
             {/* İstanbul */}
             <div className="p-3">
@@ -1235,7 +1235,7 @@ function UsageSelect({
       disabled={disabled}
       onChange={(event) => onChange(event.target.value as VehicleUsage)}
       className={cn(
-        "h-6 w-[112px] max-w-full cursor-pointer rounded-md border px-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:opacity-60",
+        "h-6 w-28 max-w-full cursor-pointer rounded-md border px-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:opacity-60",
         isUnset
           ? "border-dashed border-amber-400 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300" // Seçilmedi: sarı
           : vehicle.usageType === "POOL"
@@ -1295,7 +1295,7 @@ function ActiveSwitch({
         <span
           className={cn(
             "inline-block size-3.5 rounded-full bg-white dark:bg-card shadow-sm transition-transform",
-            checked ? "translate-x-[18px]" : "translate-x-[2px]",
+            checked ? "translate-x-4.5" : "translate-x-0.5",
           )}
         />
       </span>

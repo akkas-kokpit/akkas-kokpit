@@ -95,7 +95,7 @@ export function MyVehicleRequestsScreen() {
     const visible = list.filter((request) => matchesFilter(request, filter));
 
     return (
-        <div className="flex flex-col gap-6">
+        <div className="vehicle-compact-scale flex flex-col gap-6">
             <ConfirmDialog
                 open={cancelTarget !== null}
                 title="Araç talebini iptal et"
@@ -424,7 +424,7 @@ function RequestFormDialog({
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="vehicle-request-title"
-                className="relative flex w-full max-w-[460px] flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-2xl animate-in fade-in zoom-in-95"
+                className="vehicle-compact-scale relative flex w-full max-w-[460px] flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-2xl animate-in fade-in zoom-in-95 md:max-w-[380px]"
             >
                 <button
                     type="button"
