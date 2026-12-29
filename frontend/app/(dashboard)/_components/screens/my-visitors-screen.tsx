@@ -153,7 +153,7 @@ export function MyVisitorsScreen() {
     ];
 
     return (
-        <div className="flex flex-col gap-2">
+        <div className="compact-scale flex flex-col gap-2">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <ConfirmDialog
@@ -245,7 +245,7 @@ export function MyVisitorsScreen() {
             </section>
 
             {isFormOpen && options && (
-                <SidePanel label="Ziyaretçi bekliyorum" onClose={() => setIsFormOpen(false)}>
+                <SidePanel compact label="Ziyaretçi bekliyorum" onClose={() => setIsFormOpen(false)}>
                     <VisitForm
                         mode="employee"
                         options={options}
@@ -309,7 +309,7 @@ function MyVisitTable({
     onCancel: (visit: Visit) => void;
 }) {
     return (
-        <div className="max-h-[calc(100dvh-16rem)] overflow-auto">
+        <div className="relative max-h-[calc(100dvh-16rem)] overflow-auto">
             <table className="w-full min-w-[640px] border-collapse text-sm">
                 <thead>
                     <tr className="text-left text-xs text-muted-foreground">
