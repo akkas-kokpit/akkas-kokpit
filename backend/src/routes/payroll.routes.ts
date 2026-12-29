@@ -225,6 +225,7 @@ import {
   type BulkDefaults,
   type TimesheetInput,
   type WageCardInput,
+  getDemoSalaryDifferences,
 } from "../services/payroll/payroll.service.js";
 
 /**
@@ -404,6 +405,12 @@ payrollRouter.delete("/personnel/:userId/recurring/:id", manage, validate(recurr
 payrollRouter.get("/bank", manage, validate(periodQuerySchema), handle((req) => {
   const { year, month } = period(req);
   return getBankScreen(year, month);
+}));
+
+// Demo maaş farkı (bilgi): demo maaşla net ile bordro neti arasındaki fark; hiçbir şey yazmaz
+payrollRouter.get("/demo-diff", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return getDemoSalaryDifferences(year, month);
 }));
 
 // Muhasebe fişi

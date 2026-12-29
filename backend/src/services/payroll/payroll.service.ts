@@ -285,6 +285,7 @@ type CardRow = {
   openingTaxBase: Decimalish;
   openingYear: number | null;
   openingMonth: number | null;
+  demoSalary: Decimalish | null;
   note: string | null;
   isActive: boolean;
   updatedAt: Date;
@@ -301,6 +302,8 @@ function serializeCard(card: CardRow) {
     openingTaxBase: toFixed2(m(card.openingTaxBase)),
     openingYear: card.openingYear,
     openingMonth: card.openingMonth,
+    /** Demo maaş: yalnız bilgi, hiçbir hesaba girmez */
+    demoSalary: card.demoSalary != null ? toFixed2(m(card.demoSalary)) : null,
     note: card.note,
     isActive: card.isActive,
     updatedAt: card.updatedAt,
@@ -345,6 +348,8 @@ export type WageCardInput = {
   openingTaxBase: string;
   openingYear: number | null;
   openingMonth: number | null;
+  /** Demo maaş: yalnız bilgi, hesaba girmez */
+  demoSalary?: string | null;
   note: string | null;
   isActive: boolean;
   /**
@@ -2131,4 +2136,80 @@ export async function getSlipDetails(ids: number[], actorId?: number) {
           .map((item) => ({ type: item.garnishment.type, fileNo: item.garnishment.fileNo, amount: toFixed2(m(item.amount)) })),
       };
     });
+}
+
+// ---------------------------------------------------------------------------
+// Demo maaş farkı (bilgi): demo maaşla hesaplanacak net ile bordrodaki net
+// arasındaki fark. Ödeme kararı alınırsa fark bir sonraki ayın bordrosuna ek
+// ödeme olarak girer (vergisi orada kesilir); bu liste hiçbir şey yazmaz.
+// ---------------------------------------------------------------------------
+
+/** Ayın bordrosu olan ve Ücret Kartı'nda demo maaşı girilmiş kişiler için fark listesi */
+export async function getDemoSalaryDifferences(year: number, month: number) {
+  const period = await prisma.payrollPeriod.findUnique({ where: { year_month: { year, month } } });
+  if (!period) return { year, month, rows: [], totals: { bordroNet: "0.00", demoNet: "0.00", difference: "0.00" } };
+  const slips = await prisma.payrollSlip.findMany({
+    where: { periodId: period.id, user: { payrollWageCard: { demoSalary: { not: null } } } },
+    select: {
+      userId: true,
+      premiumDays: true,
+      cumulativeTaxBaseBefore: true,
+      user: { select: { firstName: true, lastName: true, profile: { select: { company: { select: { name: true } } } } } },
+    },
+  });
+  const userIds = slips.map((slip) => slip.userId);
+  const cards = await prisma.payrollWageCard.findMany({ where: { userId: { in: userIds } } });
+  const [flagsOf, scopes] = await Promise.all([insuranceFlags(userIds), parameterScopes(userIds)]);
+  const cardOf = new Map(cards.map((card) => [card.userId, { ...card, ...flagsOf(card.userId), paramsScope: scopes.get(card.userId) }]));
+
+  const rows = slips
+    .map((slip) => {
+      const card = cardOf.get(slip.userId)!;
+      const params = getPayrollParams(year, month, card.paramsScope);
+      const base = {
+        year,
+        month,
+        premiumDays: slip.premiumDays,
+        cumulativeTaxBaseBefore: m(slip.cumulativeTaxBaseBefore),
+        ...engineOptions(card, year, month),
+        params,
+      };
+      // Yalnız esas ücret karşılaştırılır (fazla mesai, ek ödeme ve kesintiler iki tarafta da aynı)
+      // Netten brüte: aylık net ve demo maaş ikisi de net yazılır; fark doğrudan çıkarma (demo − aylık net)
+      const netOf = (wage: Money) => {
+        if (card.paymentMethod === "NET") return wage;
+        if (slip.premiumDays <= 0) return ZERO;
+        return calculateMonthlyPayroll({ ...base, grossEarnings: proratedSalary(wage, slip.premiumDays) }).netPay;
+      };
+      const bordroNet = netOf(cardWage(card));
+      const demoNet = netOf(m(card.demoSalary));
+      return {
+        sicilNo: sicilNo(slip.userId),
+        name: `${slip.user.firstName} ${slip.user.lastName}`,
+        company: slip.user.profile?.company?.name ?? null,
+        method: card.paymentMethod,
+        premiumDays: slip.premiumDays,
+        wage: toFixed2(cardWage(card)),
+        demoSalary: toFixed2(m(card.demoSalary)),
+        bordroNet,
+        demoNet,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+  const total = (key: "bordroNet" | "demoNet") => rows.reduce((sum, row) => sum + row[key], ZERO);
+  return {
+    year,
+    month,
+    rows: rows.map((row) => ({
+      ...row,
+      bordroNet: toFixed2(row.bordroNet),
+      demoNet: toFixed2(row.demoNet),
+      difference: toFixed2(row.demoNet - row.bordroNet),
+    })),
+    totals: {
+      bordroNet: toFixed2(total("bordroNet")),
+      demoNet: toFixed2(total("demoNet")),
+      difference: toFixed2(total("demoNet") - total("bordroNet")),
+    },
+  };
 }
