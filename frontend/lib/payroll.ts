@@ -1257,6 +1257,9 @@ export type SeveranceCalcInput = {
   exchangeRate: string;
   otherPayments: string;
   cumulativeTaxBase: string;
+  /** Çıkış ayı bordrosunda kullanılmayıp kalan asgari ücret GV / DV istisnası */
+  minWageIncomeTaxLeft: string;
+  minWageStampLeft: string;
   unpaidLeaveDays: number;
   extraDays: number;
   includeNotice: boolean;
@@ -1292,18 +1295,34 @@ export type SeverancePreview = {
   noticeStampTax: string;
   noticeNet: string;
   totalNet: string;
+  /** Uygulanan asgari ücret istisnaları (vergiler istisna düşülmüş, ödenecek tutar) */
+  noticeIncomeTaxExemption: string;
+  noticeStampExemption: string;
+  severanceStampExemption: string;
+  /** Ödenmeyen tazminatın bilgi amaçlı hesabı (ekranda kilitli gösterilir) */
+  noticeInfo: { gross: string; incomeTax: string; stampTax: string; net: string };
+  severanceInfo: { base: string; gross: string; stampTax: string; net: string };
 };
 export type SeveranceDefaults = {
   person: PayrollPerson;
   department: string | null;
   exitCode: string | null;
   rights: { severance: boolean; notice: boolean } | null;
+  /** Çıkış kodu yoksa hizmet süresine göre öneri */
+  entitled: { severance: boolean; notice: boolean };
   startDate: string | null;
   endDate: string;
   monthlyGross: string | null;
+  /** Net'ten brüte ücret kartında anlaşılan net; brüt bundan hesaplandı */
+  netWage: string | null;
   otherPayments: string;
   otherPaymentTitles: string[];
   cumulativeTaxBase: string;
+  /** Matrahın geldiği bordro ayı (çıkış yılında); null: bordro yok, ücret kartı devri */
+  taxBaseMonth: number | null;
+  exitMonth: number;
+  minWageIncomeTaxLeft: string;
+  minWageStampLeft: string;
   unpaidLeaveDays: number;
   /** Kişinin daha önce açılmış kıdem-ihbar fişleri */
   existing: { id: number; endDate: string; totalNet: string }[];
@@ -1328,6 +1347,9 @@ export type Severance = Omit<SeveranceInput, "userId"> & {
   noticeStampTax: string;
   noticeNet: string;
   totalNet: string;
+  noticeIncomeTaxExemption: string;
+  noticeStampExemption: string;
+  severanceStampExemption: string;
   createdBy: string | null;
   updatedBy: string | null;
   createdAt: string;
