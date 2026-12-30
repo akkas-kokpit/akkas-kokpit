@@ -91,13 +91,13 @@ import { useIsgHistory, type IsgHistoryInput } from "./isg-history";
 import { IsgImportBulk } from "./isg-import-bulk";
 import { IsgImportPanel } from "./isg-import-panel";
 import {
-  ISG_ZOOM_CLASS,
+  ISG_CALENDAR_ZOOM_CLASS,
   SUGGEST_FIELD_CLASS,
   ExpertPicker,
   formatIsgDate,
   ISG_INPUT_CLASS,
   ISG_SELECT_CLASS,
-  ISG_PAGE_ZOOM,
+  isgCalendarZoom,
   useIsgExpert,
 } from "./isg-shared";
 import { SuggestInput, type SuggestOption } from "./isg-suggest-input";
@@ -174,8 +174,6 @@ type Payload =
   | { type: "day"; date: string; expertId: number; entryIds: number[] };
 
 const DRAG_TYPE = "application/x-isg";
-
-const PAGE_ZOOM = ISG_PAGE_ZOOM;
 
 function setPayload(event: DragEvent, payload: Payload) {
   event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(payload));
@@ -1610,7 +1608,7 @@ export function IsgCalendarScreen() {
     <ChoicesContext.Provider value={choices}>
       <div
         ref={scrollRef}
-        className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2")}
+        className={cn(ISG_CALENDAR_ZOOM_CLASS, "flex flex-col gap-2")}
       >
         <Toaster toasts={toasts} onDismiss={dismissToast} />
 
@@ -3234,9 +3232,11 @@ function DayMenu({
   items: { id: number; label: string }[];
 }) {
   // Kopyalanacak kayıtları seçme listesi (gün bandının altında açılır)
-  const [picker, setPicker] = useState<{ top: number; left: number } | null>(
-    null,
-  );
+  const [picker, setPicker] = useState<{
+    top?: number;
+    bottom?: number;
+    right: number;
+  } | null>(null);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
   const label = onPaste
     ? "Taşınacakları buraya yapıştır"
@@ -3258,17 +3258,15 @@ function DayMenu({
           else if (onCopy && items.length === 1) onCopy([items[0].id]);
           else if (onCopy) {
             const rect = event.currentTarget.getBoundingClientRect();
+            const zoom = isgCalendarZoom();
             setChosen(new Set(items.map((item) => item.id)));
             setPicker({
-              // Liste ölçekli çizildiği için konum da ölçeğe bölünür
-              top: (rect.bottom + 2) / PAGE_ZOOM,
-              left: Math.max(
-                8,
-                Math.min(
-                  rect.right / PAGE_ZOOM - 208,
-                  window.innerWidth / PAGE_ZOOM - 216,
-                ),
-              ),
+              // Liste ölçekli çizildiği için konum da ölçeğe bölünür. Gün ekranın
+              // altındaysa yukarı doğru açılır, ekranın dışında kalmaz.
+              ...(rect.bottom > window.innerHeight * 0.55
+                ? { bottom: (window.innerHeight - rect.top + 2) / zoom }
+                : { top: (rect.bottom + 2) / zoom }),
+              right: Math.max(8, (window.innerWidth - rect.right) / zoom),
             });
           }
         }}
@@ -3286,20 +3284,24 @@ function DayMenu({
       </button>
       {picker &&
         createPortal(
-          <div style={{ zoom: PAGE_ZOOM }}>
+          // Liste günün içinden açılır; dokunuş güne de gidip gün penceresini açmasın
+          <div
+            style={{ zoom: isgCalendarZoom() }}
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className="fixed inset-0 z-40" onClick={close} aria-hidden />
             <div
               role="dialog"
               aria-label="Taşınacak firmalar"
-              style={{ top: picker.top, left: picker.left }}
-              className="fixed z-50 flex w-52 flex-col gap-0.5 rounded-md border border-border bg-card p-1.5 text-[12px] text-foreground shadow-lg"
+              style={picker}
+              className="fixed z-50 flex w-52 flex-col gap-0.5 rounded-md border border-border bg-card p-1.5 text-[12px] text-foreground shadow-lg max-md:w-64 max-md:p-2.5"
               onKeyDown={(event) => event.key === "Escape" && close()}
             >
               <div className="flex items-center justify-between gap-2 px-1">
                 <span className="text-[12px] font-semibold">Taşınacaklar</span>
                 <button
                   type="button"
-                  className="text-[12px] text-muted-foreground hover:text-foreground hover:underline"
+                  className="text-[12px] text-muted-foreground hover:text-foreground hover:underline pointer-coarse:py-2 max-md:text-sm"
                   onClick={() =>
                     setChosen(
                       chosen.size === items.length
@@ -3311,10 +3313,10 @@ function DayMenu({
                   {chosen.size === items.length ? "Hiçbiri" : "Tümü"}
                 </button>
               </div>
-              <ul className="flex max-h-52 flex-col overflow-y-auto">
+              <ul className="flex max-h-[min(13rem,30dvh)] flex-col overflow-y-auto">
                 {items.map((item) => (
                   <li key={item.id}>
-                    <label className="flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[12px] leading-4 hover:bg-muted">
+                    <label className="flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[12px] leading-4 hover:bg-muted pointer-coarse:py-2.5 max-md:text-sm">
                       <input
                         type="checkbox"
                         className="size-3.5 shrink-0 accent-teal-700"
@@ -3335,7 +3337,7 @@ function DayMenu({
                 <Button
                   type="button"
                   size="sm"
-                  className="h-6 flex-1 px-2 text-[12px]"
+                  className="h-6 flex-1 px-2 text-[12px] pointer-coarse:h-10 max-md:text-sm"
                   disabled={chosen.size === 0}
                   onClick={() => {
                     onCopy?.(
@@ -3352,7 +3354,7 @@ function DayMenu({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-6 px-2 text-[12px]"
+                  className="h-6 px-2 text-[12px] pointer-coarse:h-10 max-md:text-sm"
                   onClick={close}
                 >
                   Vazgeç
