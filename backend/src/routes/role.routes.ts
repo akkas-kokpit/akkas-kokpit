@@ -16,23 +16,27 @@ import {
 
 export const roleRouter = Router();
 
-// Yetkilendirme ekranının bütün işlemleri "permissions:manage" ister
+// Yetkilendirme ekranını görmek "permissions:view" ister ("permissions:manage"
+// onu da açar); rol, izin değiştiren bütün işlemler "permissions:manage" ister.
 roleRouter.use(
   authenticate,
   requirePasswordChanged,
-  requirePermission("permissions:manage"),
+  requirePermission("permissions:view", "permissions:manage"),
 );
+
+const manage = requirePermission("permissions:manage");
 
 // Kişilerin rolleri ve kişiye özel izinleri
 roleRouter.get("/users", roleController.listUsers);
 roleRouter.put(
   "/users/:id",
+  manage,
   validate(updateUserAccessSchema),
   roleController.updateUserAccess,
 );
 
 // Roller
 roleRouter.get("/", roleController.list);
-roleRouter.post("/", validate(createRoleSchema), roleController.create);
-roleRouter.patch("/:id", validate(updateRoleSchema), roleController.update);
-roleRouter.delete("/:id", validate(roleIdSchema), roleController.remove);
+roleRouter.post("/", manage, validate(createRoleSchema), roleController.create);
+roleRouter.patch("/:id", manage, validate(updateRoleSchema), roleController.update);
+roleRouter.delete("/:id", manage, validate(roleIdSchema), roleController.remove);

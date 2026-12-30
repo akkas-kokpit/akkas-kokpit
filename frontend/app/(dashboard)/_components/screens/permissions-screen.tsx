@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleAlert, Loader2 } from "lucide-react";
+import { CircleAlert, Eye, Loader2 } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { Toaster, useToasts } from "@/components/toaster";
@@ -15,6 +15,7 @@ import {
 import { fetchTeams, type Team } from "@/lib/teams";
 import { cn } from "@/lib/utils";
 
+import { hasPermission } from "../../_lib/permissions";
 import { useTrainingTab } from "../training/training-context";
 import { PermissionMatrix } from "./permissions/permission-matrix";
 import { RoleEditor } from "./permissions/role-editor";
@@ -33,6 +34,8 @@ const TABS: { value: Tab; label: string }[] = [
 export function PermissionsScreen() {
   const user = useSessionUser();
   const { toasts, showToast, dismissToast } = useToasts();
+  /** false: "Yetkilendirme sayfasını görüntüle" izniyle gelmiş, hiçbir şeyi değiştiremez */
+  const canManage = hasPermission(user, "permissions:manage");
 
   const [tab, setTab] = useState<Tab>("matrix");
   // "Nasıl kullanılır?" açık sekmenin videosunu açsın
@@ -187,6 +190,16 @@ export function PermissionsScreen() {
 
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
+      {!canManage && (
+        <p className="flex shrink-0 items-center gap-2 rounded-lg border border-border bg-secondary/60 px-3 py-1.5 text-xs text-muted-foreground">
+          <Eye className="size-3.5 shrink-0" aria-hidden />
+          <span>
+            <b className="font-semibold text-foreground">Yalnız görüntüleme.</b> Rolleri, izinleri ve
+            ekipleri görebilirsin; değiştirmek için &quot;Yetki ver&quot; izni gerekir.
+          </span>
+        </p>
+      )}
+
       {loadError && (
         <div
           role="alert"
@@ -207,6 +220,7 @@ export function PermissionsScreen() {
           roles={roles}
           people={activePeople}
           myRoleIds={myRoleIds}
+          canManage={canManage}
           onRolesChange={setRoles}
           onEditPerson={(personId) => changeTab("users", personId)}
           showToast={showToast}
@@ -221,12 +235,14 @@ export function PermissionsScreen() {
           roles={roles}
           onRolesChange={setRoles}
           myRoleIds={myRoleIds}
+          canManage={canManage}
           showToast={showToast}
           onDirtyChange={setIsDirty}
         />
       ) : tab === "teams" ? (
         <TeamEditor
           teams={teams}
+          canManage={canManage}
           people={people}
           roles={roles}
           onTeamsChange={setTeams}
@@ -244,6 +260,7 @@ export function PermissionsScreen() {
           roles={roles}
           currentUserId={user.id}
           iAmAdmin={iAmAdmin}
+          canManage={canManage}
           onPersonUpdated={(updated) => {
             setPeople((list) =>
               list.map((p) => (p.id === updated.id ? updated : p)),

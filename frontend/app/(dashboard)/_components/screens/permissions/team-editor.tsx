@@ -52,6 +52,7 @@ function byName(a: TeamPerson, b: TeamPerson) {
 
 export function TeamEditor({
   teams,
+  canManage,
   people,
   roles,
   onTeamsChange,
@@ -60,6 +61,8 @@ export function TeamEditor({
   onDirtyChange,
 }: {
   teams: Team[];
+  /** false: yalnız görüntüleme */
+  canManage: boolean;
   /** Ekipte seçilebilecek kişiler (Yetkilendirme'deki kişi listesi) */
   people: UserAccess[];
   /** Ekibe verilebilecek roller (Admin hariç gösterilir) */
@@ -175,10 +178,12 @@ export function TeamEditor({
           <h2 className="text-[13px] font-semibold text-muted-foreground">
             Ekipler · {teams.length}
           </h2>
-          <Button size="sm" className="h-8 gap-1.5 md:text-xs" onClick={() => pick("new")}>
-            <Plus className="size-3.5" aria-hidden />
-            Yeni ekip
-          </Button>
+          {canManage && (
+            <Button size="sm" className="h-8 gap-1.5 md:text-xs" onClick={() => pick("new")}>
+              <Plus className="size-3.5" aria-hidden />
+              Yeni ekip
+            </Button>
+          )}
         </div>
 
         <div className="flex h-9 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 focus-within:border-ring">
@@ -265,7 +270,7 @@ export function TeamEditor({
       {selected === null ? (
         <section className="flex min-h-[240px] min-w-0 flex-[3_1_320px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
           <Users className="size-6 text-subtle" aria-hidden />
-          Ekip kurmak için &quot;Yeni ekip&quot;e bas.
+          {canManage ? "Ekip kurmak için “Yeni ekip”e bas." : "Henüz ekip yok."}
         </section>
       ) : (
         <TeamForm
@@ -275,6 +280,7 @@ export function TeamEditor({
           people={people}
           roles={roles}
           teamsOf={teamsOf}
+          canManage={canManage}
           onDirtyChange={setIsDirty}
           onSaved={handleSaved}
           onDeleted={handleDeleted}
@@ -290,6 +296,7 @@ function TeamForm({
   people,
   roles,
   teamsOf,
+  canManage,
   onDirtyChange,
   onSaved,
   onDeleted,
@@ -300,6 +307,7 @@ function TeamForm({
   people: UserAccess[];
   roles: Role[];
   teamsOf: Map<number, string[]>;
+  canManage: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onSaved: (team: Team, created: boolean) => void;
   onDeleted: (id: number) => void;
@@ -533,6 +541,8 @@ function TeamForm({
       aria-label={isNew ? "Yeni ekip" : `${team.name} ekibi`}
       className="min-w-0 flex-[3_1_320px] overflow-hidden rounded-xl border border-border bg-card lg:relative lg:min-h-0 lg:overflow-y-auto"
     >
+      {/* Yalnız görüntülemede bütün kutular ve düğmeler tek yerden kapanır */}
+      <fieldset disabled={!canManage} className="contents">
       {/* Üst: ad */}
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-4 sm:px-5 py-4 lg:sticky lg:top-0 lg:z-10 lg:bg-card lg:px-4 lg:py-2">
         <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-1.5">
@@ -553,16 +563,18 @@ function TeamForm({
             <span className="text-sm text-muted-foreground tabular-nums">
               {initialMemberIds.length} üye
             </span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1.5 text-destructive md:text-xs"
-              disabled={isSaving}
-              onClick={handleDelete}
-            >
-              <Trash2 className="size-3.5" aria-hidden />
-              Ekibi sil
-            </Button>
+            {canManage && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 text-destructive md:text-xs"
+                disabled={isSaving}
+                onClick={handleDelete}
+              >
+                <Trash2 className="size-3.5" aria-hidden />
+                Ekibi sil
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -656,7 +668,8 @@ function TeamForm({
             {membersWithBlocks > 0
               ? ` ${membersWithBlocks} üyede bazı roller kapalı (üye satırında üstü çizili).`
               : ""}{" "}
-            Bir rolün bir üyeye geçmemesi için üye satırındaki rol adına bas. Admin rolü ekibe verilemez.
+            {canManage &&
+              "Bir rolün bir üyeye geçmemesi için üye satırındaki rol adına bas. Admin rolü ekibe verilemez."}
           </p>
         )}
       </div>
@@ -759,6 +772,7 @@ function TeamForm({
                   })}
                 </span>
               )}
+              {canManage && (
               <Button
                 variant="outline"
                 size="icon"
@@ -771,11 +785,13 @@ function TeamForm({
               >
                 <X className="size-4" aria-hidden />
               </Button>
+              )}
             </li>
           );
         })}
       </ul>
 
+      {canManage && (
       <div className="flex flex-wrap items-end gap-2.5 px-4 sm:px-5 pt-3 pb-5">
         <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-1.5">
           <label htmlFor="team-add-member" className="text-xs font-medium text-muted-foreground">
@@ -806,8 +822,11 @@ function TeamForm({
           Ekle
         </Button>
       </div>
+      )}
+      </fieldset>
 
       {/* Alt: kaydet */}
+      {canManage && (
       <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-4 sm:px-5 py-3 lg:z-10 lg:px-4 lg:py-1.5">
         <p
           aria-live="polite"
@@ -848,6 +867,7 @@ function TeamForm({
           </Button>
         </div>
       </div>
+      )}
     </section>
   );
 }

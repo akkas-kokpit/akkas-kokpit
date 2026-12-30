@@ -2,7 +2,7 @@
 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Info, Check, FileSpreadsheet, Loader2, Lock, Pencil, Plus, Search } from "lucide-react";
+  Info, Check, Eye, FileSpreadsheet, Loader2, Lock, Pencil, Plus, Search } from "lucide-react";
 
 import type { ToastInput } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 
 import {
   groupedPermissions,
+  IMPLIED_BY,
   impliedFrom,
   NEW_PERMISSIONS,
   pagesForPermission,
@@ -57,6 +58,7 @@ type Mode = "roles" | "people" | "assign";
 type PersonCell =
   | "role" // rolünden geliyor
   | "extra" // kişiye özel verilmiş
+  | "implied" // verilmiş başka bir izin bunu da açıyor
   | "inbox" // izin yok ama ekip yöneticisi / rapor aldığı için sayfa açık
   | "blocked" // işaretli ama çalışma şekli yüzünden kapalı (izin modülü)
   | "denied" // kişiye özel kapalı (rolünden / ekibinden gelse de)
@@ -66,6 +68,7 @@ export function PermissionMatrix({
   roles,
   people,
   myRoleIds,
+  canManage,
   onRolesChange,
   onEditPerson,
   showToast,
@@ -77,6 +80,8 @@ export function PermissionMatrix({
   people: UserAccess[];
   /** Ekranı kullanan kişinin rolleri: bunların izinlerini değiştiremez */
   myRoleIds: number[];
+  /** false: yalnız görüntüleme */
+  canManage: boolean;
   onRolesChange: (roles: Role[]) => void;
   /** Kişi sütun başlığına tıklanınca: Kullanıcı rolleri sekmesine gider */
   onEditPerson: (personId: number) => void;
@@ -149,6 +154,7 @@ export function PermissionMatrix({
   /** Kullanıcı rolleri sekmesindeki kuralın aynısı */
   function isPersonReadOnly(person: UserAccess): boolean {
     return (
+      !canManage ||
       person.id === currentUserId ||
       (!iAmAdmin && person.roleIds.some((id) => adminRoleIds.includes(id)))
     );
@@ -209,7 +215,7 @@ export function PermissionMatrix({
 
   /** Bu rolün bu iznini değiştirebilir mi? Kurallar Roller sekmesiyle aynı. */
   function canEdit(role: Role, permission: Permission): boolean {
-    if (isSaving) return false;
+    if (isSaving || !canManage) return false;
     if (role.isSystem) return iAmAdmin && permission !== "permissions:manage";
     if (myRoleIds.includes(role.id)) return false;
     return !BASE_PERMISSIONS.includes(permission);
@@ -554,7 +560,11 @@ export function PermissionMatrix({
               : "Gruba tıkla: izinleri açılır. Kutuya tıkla: izni aç / kapat. İzin adına tıkla: o izni bütün rollerde aç / kapat.\n" +
             "Değiştiremediğin hücreler soluk görünür (Admin, kendi rolün, herkese açık izinler)."
           }
-          className="ml-auto hidden cursor-help items-center gap-1 text-xs text-muted-foreground sm:inline-flex"
+          className={cn(
+            "ml-auto hidden cursor-help items-center gap-1 text-xs text-muted-foreground",
+            // Tıklamayı anlatır; yalnız görüntüleyende tıklanacak bir şey yok
+            canManage && "sm:inline-flex",
+          )}
         >
           <Info className="size-3.5" aria-hidden />
           Nasıl kullanılır?
@@ -590,7 +600,9 @@ export function PermissionMatrix({
             <Legend cell="inbox" text="Ekip yöneticisi / rapor aldığı için açık" />
             <Legend cell="blocked" text="Verilmiş ama çalışma şekli yüzünden kapalı" />
             <Legend cell="denied" text="Kişiye özel kapalı" />
-            <span className="font-medium text-foreground">Kutuya tıkla: yetkiyi o kişiye ver ya da kapat.</span>
+            {canManage && (
+              <span className="font-medium text-foreground">Kutuya tıkla: yetkiyi o kişiye ver ya da kapat.</span>
+            )}
           </>
         )}
       </div>
@@ -603,7 +615,7 @@ export function PermissionMatrix({
             roles={roles}
             roleIdsOf={roleIdsOf}
             readOnlyReason={(person) =>
-              !isPersonReadOnly(person)
+              !isPersonReadOnly(person) || !canManage
                 ? null
                 : person.id === currentUserId
                   ? "Kendi rolünü değiştiremezsin; bunu başka bir yetkili yapmalı"
@@ -611,6 +623,7 @@ export function PermissionMatrix({
             }
             canGiveAdmin={iAmAdmin}
             isSaving={isSaving}
+            canManage={canManage}
             onToggle={toggleRole}
           />
         </div>
@@ -651,7 +664,7 @@ export function PermissionMatrix({
                       <span className={cn("text-[11px] tabular-nums", selected ? "text-white/80" : "text-subtle")}>
                         {role.userCount}
                       </span>
-                      {(role.isSystem || myRoleIds.includes(role.id)) && (
+                      {canManage && (role.isSystem || myRoleIds.includes(role.id)) && (
                         <Lock className="size-3 shrink-0" aria-label="Değiştirilemez" />
                       )}
                       {changed && <span className="size-1.5 rounded-full bg-warning" title="Kaydedilmedi" />}
@@ -759,7 +772,8 @@ export function PermissionMatrix({
                   {!mobilePerson.isActive
                     ? "Pasif"
                     : `Rolleri: ${roleNames(mobilePerson, roles) || "yok"}`}
-                  {mobileReadOnly &&
+                  {canManage &&
+                    mobileReadOnly &&
                     (mobilePerson.id === currentUserId
                       ? " · Kendi yetkini değiştiremezsin"
                       : " · Admin'in yetkisini yalnızca Admin değiştirir")}
@@ -816,6 +830,8 @@ export function PermissionMatrix({
                                       ? "Kişiye özel"
                                       : cell === "inbox"
                                         ? "Ekip yöneticisi / rapor aldığı için açık"
+                                        : cell === "implied"
+                                          ? "Başka bir izinle açık"
                                         : cell === "blocked"
                                           ? "Çalışma şekli yüzünden kapalı"
                                           : cell === "denied"
@@ -903,7 +919,7 @@ export function PermissionMatrix({
                       <span className="flex flex-col items-center gap-0.5 text-center">
                         <span className="flex items-center justify-center gap-1 text-[11px] leading-tight font-semibold">
                           {role.name}
-                          {(role.isSystem || myRoleIds.includes(role.id)) && (
+                          {canManage && (role.isSystem || myRoleIds.includes(role.id)) && (
                             <Lock
                               className="size-3 shrink-0 text-subtle"
                               aria-label={role.isSystem ? "Sabit rol" : "Senin rolün"}
@@ -1190,6 +1206,7 @@ export function PermissionMatrix({
                   pinned={pinnedId === person.id}
                   readOnly={isPersonReadOnly(person)}
                   isSelf={person.id === currentUserId}
+                  canManage={canManage}
                   isSaving={isSaving}
                   onPin={setPinnedId}
                   onEditPerson={editPerson}
@@ -1222,12 +1239,14 @@ export function PermissionMatrix({
           {mode !== "roles"
             ? peopleDirty
               ? `${dirtyPeople.length} kişide kaydedilmemiş değişiklik var: ${dirtyPeople.map(fullName).join(", ")}`
-              : `${visiblePeople.length} kişi. Değişiklik yok.`
+              : `${visiblePeople.length} kişi${canManage ? ". Değişiklik yok." : ""}`
             : rolesDirty
               ? `${changedRoles.length} rolde kaydedilmemiş değişiklik var: ${changedRoles.map((r) => r.name).join(", ")}`
-              : "Değişiklik yok."}
+              : canManage
+                ? "Değişiklik yok."
+                : `${roles.length} rol`}
         </p>
-        {(mode === "roles" || peopleDirty) && (
+        {canManage && (mode === "roles" || peopleDirty) && (
           <div className="flex gap-2">
             <Button
               variant="outline"
@@ -1302,6 +1321,8 @@ function cellAction(
   cell: PersonCell,
 ): { kind: "extra" | "denied"; text: string } | null {
   switch (cell) {
+    case "implied":
+      return null;
     case "blocked":
       return person.extraPermissions.includes(permission)
         ? { kind: "extra", text: "Kişiye özel izni kaldır" }
@@ -1332,6 +1353,7 @@ const PersonRow = memo(function PersonRow({
   pinned,
   readOnly,
   isSelf,
+  canManage,
   isSaving,
   onPin,
   onEditPerson,
@@ -1350,6 +1372,8 @@ const PersonRow = memo(function PersonRow({
   /** Kendisi ya da Admin olmayanın dokunamayacağı bir Admin */
   readOnly: boolean;
   isSelf: boolean;
+  /** false: yalnız görüntüleme; her satıra kilit simgesi konmaz */
+  canManage: boolean;
   isSaving: boolean;
   onPin: (personId: number | null) => void;
   onEditPerson: (personId: number) => void;
@@ -1390,7 +1414,7 @@ const PersonRow = memo(function PersonRow({
             {person.isActive ? roleNames(drafted, roles) : "Pasif"}
           </span>
         </button>
-        {readOnly && (
+        {readOnly && canManage && (
           <span
             title={
               isSelf
@@ -1405,11 +1429,15 @@ const PersonRow = memo(function PersonRow({
         <button
           type="button"
           onClick={() => onEditPerson(person.id)}
-          aria-label={`${fullName(person)}: rollerini değiştir`}
-          title="Rollerini ve kişiye özel izinlerini değiştir"
+          aria-label={`${fullName(person)}: rollerini ${canManage ? "değiştir" : "gör"}`}
+          title={`Rollerini ve kişiye özel izinlerini ${canManage ? "değiştir" : "gör"}`}
           className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-subtle transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-card hover:text-foreground focus-visible:opacity-100"
         >
-          <Pencil className="size-3.5" aria-hidden />
+          {canManage ? (
+            <Pencil className="size-3.5" aria-hidden />
+          ) : (
+            <Eye className="size-3.5" aria-hidden />
+          )}
         </button>
         </span>
       </th>
@@ -1492,6 +1520,18 @@ function CellMark({
         aria-label={`${label}: var (rolünden)`}
         title="Rolünden geliyor"
         className="flex size-[18px] items-center justify-center rounded bg-chart-4 text-white"
+      >
+        <Check className="size-3" strokeWidth={3} aria-hidden />
+      </span>
+    );
+  }
+  if (cell === "implied") {
+    return (
+      <span
+        role="img"
+        aria-label={`${label}: açık (başka bir izinle)`}
+        title="Verilmiş başka bir izin bunu kendiliğinden açıyor"
+        className="flex size-[18px] items-center justify-center rounded border border-chart-4/40 bg-chart-4/20 text-chart-4"
       >
         <Check className="size-3" strokeWidth={3} aria-hidden />
       </span>
@@ -1602,6 +1642,13 @@ function cellResolver(
     }
     if (fromRoles.has(permission)) return "role";
     if (extra.has(permission)) return "extra";
+    const isOpened = IMPLIED_BY[permission]?.some(
+      (source) =>
+        (fromRoles.has(source) || extra.has(source)) &&
+        // Yetki verme kişide kapalıysa sayfayı da açmaz (backend de böyle)
+        !(source === "permissions:manage" && denied.has(source)),
+    );
+    if (isOpened) return "implied";
     if (permission === INBOX_PERMISSION && person.inboxAccess) return "inbox";
     return null;
   };
@@ -1765,7 +1812,7 @@ async function downloadMatrixExcel(
         roleNames(person, roles),
         ...permissions.map((permission) => {
           const cell = resolve?.(permission) ?? null;
-          return cell === "role"
+          return cell === "role" || cell === "implied"
             ? "✓"
             : cell === "extra"
               ? "K"

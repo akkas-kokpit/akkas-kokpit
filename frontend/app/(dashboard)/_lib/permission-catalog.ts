@@ -244,6 +244,12 @@ const ACTION_PERMISSIONS = {
     note: "Ekip yöneticilerinin ve hiçbir ekipte olmayan kişilerin izin taleplerini onaylar ya da reddeder, PDKS uyuşmazlıklarını çözer. İzin Talepleri sayfası kendiliğinden açılır. Ekipte olanların taleplerini yöneticisi onaylar; kimse kendi talebini onaylayamaz",
   },
 
+  "permissions:manage": {
+    label: "Yetki ver: rol, izin ve ekipleri değiştir",
+    group: "Yönetim",
+    note: "Yetkilendirme'de rol oluşturur, rollerin ve kişilerin izinlerini, ekipleri değiştirir. Sayfayı kendiliğinden açar. Kendi yetkilerine ve Admin rolüne dokunamaz",
+  },
+
   "requests:manage": {
     label: "Talepleri yönet",
     group: "Yazılım Talepleri",
@@ -364,6 +370,8 @@ export const ALL_PERMISSIONS: Permission[] = EVERY_PERMISSION.filter((permission
  * Kural sayfadan anlaşılmıyorsa buraya bir cümle yaz; Yetkilendirme ekranında görünür.
  */
 const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
+  "permissions:view":
+    "Yetkilendirme sayfasını yalnız görür: kimde hangi rol ve izin var, ekipler. Hiçbir şeyi değiştiremez. Değiştirebilmesi için \"Yetki ver\" izni gerekir",
   "companies:import":
     "Muhasebeden gelen cari listesini (Excel) yükler. Önce ne olacağı gösterilir: yeni firmalar, mevcut firmaya eklenecek birimler (OSGB, PATENT…), kontrol edilmesi gerekenler. Onaylanınca yazılır. Hiçbir firma silinmez ya da pasife alınmaz",
   "work-reports:view":
@@ -442,6 +450,7 @@ export type CatalogGroup = {
  * sonra butonlar). Listede olmayan izin grubun sonuna eklenir.
  */
 const GROUP_ORDER: Partial<Record<PermissionGroup, readonly Permission[]>> = {
+  Yönetim: ["permissions:view", "permissions:manage"],
   "Görev Yönetimi": [
     "tasks:view",
     "tasks:view-team",
@@ -479,6 +488,7 @@ export const IMPLIED_BY: Partial<Record<Permission, readonly Permission[]>> = {
   "tasks:view-all": ["tasks:manage-all"],
   "task-reports:view": ["task-reports:team", "task-reports:all", "tasks:manage-all"],
   "task-reports:all": ["tasks:manage-all"],
+  "permissions:view": ["permissions:manage"],
 };
 
 /** Bu izin, verilmiş başka bir izinden kendiliğinden açılıyor mu (hangisinden) */
@@ -487,4 +497,4 @@ export function impliedFrom(granted: readonly string[], permission: Permission):
 }
 
 /** Yeni eklenen izinler: Yetkilendirme'de "YENİ" işaretiyle görünür */
-export const NEW_PERMISSIONS: readonly Permission[] = ["tasks:view-team", "tasks:view-all", "task-reports:all"];
+export const NEW_PERMISSIONS: readonly Permission[] = ["permissions:view", "tasks:view-team", "tasks:view-all", "task-reports:all"];

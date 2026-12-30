@@ -15,14 +15,17 @@ import {
 
 export const teamRouter = Router();
 
-// Ekipler Yetkilendirme ekranından yönetilir
+// Ekipler Yetkilendirme ekranından yönetilir: görmek "permissions:view",
+// değiştirmek "permissions:manage" ister
 teamRouter.use(
   authenticate,
   requirePasswordChanged,
-  requirePermission("permissions:manage"),
+  requirePermission("permissions:view", "permissions:manage"),
 );
 
+const manage = requirePermission("permissions:manage");
+
 teamRouter.get("/", teamController.list);
-teamRouter.post("/", validate(createTeamSchema), teamController.create);
-teamRouter.patch("/:id", validate(updateTeamSchema), teamController.update);
-teamRouter.delete("/:id", validate(teamIdSchema), teamController.remove);
+teamRouter.post("/", manage, validate(createTeamSchema), teamController.create);
+teamRouter.patch("/:id", manage, validate(updateTeamSchema), teamController.update);
+teamRouter.delete("/:id", manage, validate(teamIdSchema), teamController.remove);

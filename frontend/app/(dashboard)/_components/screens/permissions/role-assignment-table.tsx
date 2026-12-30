@@ -18,6 +18,7 @@ export function RoleAssignmentTable({
   roleIdsOf,
   readOnlyReason,
   canGiveAdmin,
+  canManage,
   isSaving,
   onToggle,
 }: {
@@ -29,6 +30,8 @@ export function RoleAssignmentTable({
   readOnlyReason: (person: UserAccess) => string | null;
   /** Admin rolünü yalnızca Admin verebilir */
   canGiveAdmin: boolean;
+  /** false: yalnız görüntüleme */
+  canManage: boolean;
   isSaving: boolean;
   onToggle: (person: UserAccess, roleId: number) => void;
 }) {
@@ -97,7 +100,7 @@ export function RoleAssignmentTable({
                   (role.isSystem && !canGiveAdmin
                     ? "Admin rolünü yalnızca Admin verebilir"
                     : null);
-                const disabled = reason !== null || isSaving;
+                const disabled = !canManage || reason !== null || isSaving;
                 return (
                   <td
                     key={role.id}
@@ -109,7 +112,11 @@ export function RoleAssignmentTable({
                     )}
                   >
                     <label
-                      title={reason ?? `${name}: ${role.name} rolünü ${on ? "al" : "ver"}`}
+                      title={
+                        canManage
+                          ? (reason ?? `${name}: ${role.name} rolünü ${on ? "al" : "ver"}`)
+                          : `${name}: ${role.name}`
+                      }
                       className={cn(
                         "relative flex h-10 items-center justify-center gap-1.5 sm:h-7",
                         disabled ? "cursor-default" : "cursor-pointer",

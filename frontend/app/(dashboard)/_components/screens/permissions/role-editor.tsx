@@ -43,6 +43,7 @@ export function RoleEditor({
   roles,
   onRolesChange,
   myRoleIds,
+  canManage,
   showToast,
   onDirtyChange,
 }: {
@@ -50,6 +51,8 @@ export function RoleEditor({
   onRolesChange: (roles: Role[]) => void;
   /** Ekranı kullanan kişinin rolleri: bunların izinlerini değiştiremez */
   myRoleIds: number[];
+  /** false: yalnız görüntüleme */
+  canManage: boolean;
   showToast: (toast: ToastInput) => void;
   /** Kaydedilmemiş değişiklik: sekme değiştirirken uyarı için */
   onDirtyChange?: (dirty: boolean) => void;
@@ -118,15 +121,17 @@ export function RoleEditor({
           <h2 className="text-xs font-semibold text-muted-foreground">
             Roller · {roles.length}
           </h2>
-          <Button
-            size="sm"
-            className="h-8 gap-1.5 md:text-xs"
-            onClick={() => pick(NEW)}
-            aria-pressed={selected === NEW}
-          >
-            <Plus className="size-3.5" aria-hidden />
-            Yeni rol
-          </Button>
+          {canManage && (
+            <Button
+              size="sm"
+              className="h-8 gap-1.5 md:text-xs"
+              onClick={() => pick(NEW)}
+              aria-pressed={selected === NEW}
+            >
+              <Plus className="size-3.5" aria-hidden />
+              Yeni rol
+            </Button>
+          )}
         </div>
 
         <ul className="flex flex-col gap-0.5 lg:relative lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
@@ -186,6 +191,7 @@ export function RoleEditor({
         sections={sections}
         isMine={role ? myRoleIds.includes(role.id) : false}
         canEditAdmin={iAmAdmin}
+        canManage={canManage}
         onDirtyChange={setIsDirty}
         onSaved={handleSaved}
         onDeleted={handleDeleted}
@@ -200,6 +206,7 @@ function RoleForm({
   sections,
   isMine,
   canEditAdmin,
+  canManage,
   onDirtyChange,
   onSaved,
   onDeleted,
@@ -211,6 +218,7 @@ function RoleForm({
   isMine: boolean;
   /** Admin rolündeki çalışan sayfalarını sadece Admin açıp kapatabilir */
   canEditAdmin: boolean;
+  canManage: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onSaved: (role: Role, created: boolean) => void;
   onDeleted: (id: number) => void;
@@ -228,7 +236,7 @@ function RoleForm({
   // Admin rolünü yalnızca Admin düzenler; "Yetkilendirme" her zaman kilitli.
   // Diğer roller: kendi rolünün izinlerini değiştiremezsin (adını değiştirebilirsin).
   const locked = role?.isSystem ?? false;
-  const canEditPermissions = locked ? canEditAdmin : !isMine;
+  const canEditPermissions = canManage && (locked ? canEditAdmin : !isMine);
   const isLockedPermission = (permission: Permission) => {
     if (!canEditPermissions) return true;
     return locked && permission === "permissions:manage";
@@ -352,7 +360,7 @@ function RoleForm({
           <input
             id="role-name"
             value={name}
-            disabled={locked || isSaving}
+            disabled={locked || isSaving || !canManage}
             placeholder="Örn. Muhasebe yöneticisi"
             aria-invalid={nameError ? true : undefined}
             onChange={(event) => {
@@ -375,7 +383,7 @@ function RoleForm({
               {ALL_PERMISSIONS.length} izin
             </span>
           )}
-          {!isNew && !locked && (
+          {canManage && !isNew && !locked && (
             <Button
               variant="outline"
               size="sm"
@@ -403,7 +411,7 @@ function RoleForm({
         </div>
       )}
 
-      {(locked || isMine || permissions.includes("permissions:manage")) && (
+      {canManage && (locked || isMine || permissions.includes("permissions:manage")) && (
         <div className="flex flex-col gap-0.5 border-b border-border bg-secondary/40 px-4 sm:px-5 py-1.5 text-xs text-muted-foreground">
           {locked && (
             <span>
@@ -488,7 +496,7 @@ function RoleForm({
       </div>
 
       {/* Alt: kaydet */}
-      {(!locked || canEditAdmin) && (
+      {canManage && (!locked || canEditAdmin) && (
         <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-4 sm:px-5 py-3 lg:z-10 lg:px-4 lg:py-1.5">
           <p
             aria-live="polite"

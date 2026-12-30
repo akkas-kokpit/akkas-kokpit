@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { groupNavigation, navigationItems } from "../../../_lib/navigation";
 import {
   ALL_PERMISSIONS,
+  impliedFrom,
   PAGE_OPENED_BY,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
@@ -50,6 +51,7 @@ export function UserRoles({
   roles,
   currentUserId,
   iAmAdmin,
+  canManage,
   onPersonUpdated,
   onEditRoles,
   showToast,
@@ -61,6 +63,8 @@ export function UserRoles({
   currentUserId: number;
   /** Ekranı kullanan kişi Admin mi (Admin rolünü sadece Admin verebilir) */
   iAmAdmin: boolean;
+  /** false: yalnız görüntüleme */
+  canManage: boolean;
   onPersonUpdated: (person: UserAccess) => void;
   onEditRoles: () => void;
   showToast: (toast: ToastInput) => void;
@@ -259,6 +263,7 @@ export function UserRoles({
           roles={roles}
           isSelf={selected.id === currentUserId}
           iAmAdmin={iAmAdmin}
+          canManage={canManage}
           onSaved={onPersonUpdated}
           onEditRoles={onEditRoles}
           showToast={showToast}
@@ -280,6 +285,7 @@ function PersonAccess({
   roles,
   isSelf,
   iAmAdmin,
+  canManage,
   onSaved,
   onEditRoles,
   showToast,
@@ -290,6 +296,8 @@ function PersonAccess({
   roles: Role[];
   isSelf: boolean;
   iAmAdmin: boolean;
+  /** false: yalnız görüntüleme */
+  canManage: boolean;
   onSaved: (person: UserAccess) => void;
   onEditRoles: () => void;
   showToast: (toast: ToastInput) => void;
@@ -308,7 +316,7 @@ function PersonAccess({
   const adminRoleIds = roles.filter((r) => r.isSystem).map((r) => r.id);
   const targetIsAdmin = person.roleIds.some((id) => adminRoleIds.includes(id));
   // Kendi yetkisini değiştiremez; Admin olmayan biri Admin'e dokunamaz
-  const readOnly = isSelf || (!iAmAdmin && targetIsAdmin);
+  const readOnly = !canManage || isSelf || (!iAmAdmin && targetIsAdmin);
 
   // Ekiplerinden gelen roller: buradan değişmez, Ekipler sekmesinden
   const teamRoleIds = useMemo(
@@ -356,6 +364,7 @@ function PersonAccess({
             !(LEAVE_MODULE_PERMISSIONS.includes(item.permission) && leaveBlock !== null) &&
             (granted.has(item.permission) ||
               PAGE_OPENED_BY[item.permission]?.some((p) => granted.has(p)) ||
+              impliedFrom([...granted], item.permission) !== null ||
               (item.permission === INBOX_PERMISSION && inboxAccess !== null)),
         ),
       ),
@@ -459,14 +468,14 @@ function PersonAccess({
         <div className="flex flex-col gap-2.5 border-b border-border px-5 py-4 lg:gap-2 lg:px-4 lg:py-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-xs font-semibold text-muted-foreground">
-              Rolleri · birden fazla seçilebilir
+              Rolleri{canManage && " · birden fazla seçilebilir"}
             </h3>
             <button
               type="button"
               onClick={onEditRoles}
               className="text-xs font-medium text-chart-4 hover:underline"
             >
-              Rolleri düzenle
+              {canManage ? "Rolleri düzenle" : "Rolleri gör"}
             </button>
           </div>
           <div role="group" aria-label="Roller" className="flex flex-wrap gap-2">
@@ -536,12 +545,12 @@ function PersonAccess({
               </span>
             </div>
           )}
-          {isSelf && (
+          {canManage && isSelf && (
             <p className="text-xs text-subtle">
               Kendi rollerini ve izinlerini değiştiremezsin; bunu başka bir yetkili yapmalı.
             </p>
           )}
-          {!isSelf && readOnly && (
+          {canManage && !isSelf && readOnly && (
             <p className="text-xs text-subtle">
               Admin olan bir kişinin yetkisini sadece bir Admin değiştirebilir.
             </p>
