@@ -156,9 +156,9 @@ export function AllSignaturesScreen() {
     }, []);
 
     return (
-        <div className="person-card-scale flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-3 sm:items-end">
-                <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="person-card-scale signature-fit flex flex-col gap-4 lg:gap-2">
+            <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-baseline lg:gap-2">
                     <h1 className="truncate text-lg font-semibold tracking-tight md:text-[18px]">Mail İmzaları</h1>
                     <p className="hidden text-[13px] text-muted-foreground sm:block">
                         Çalışanların imzaları kişi kartlarından otomatik oluşur.
@@ -197,12 +197,12 @@ export function AllSignaturesScreen() {
                     Liste yükleniyor...
                 </div>
             ) : (
-                <div className="grid items-start gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
+                <div className="grid items-start gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[280px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-2.5">
                     {/* ---------------- Kişi listesi ---------------- */}
                     <section
                         aria-label="Kişiler"
                         className={cn(
-                            "flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-sm lg:sticky lg:top-4 lg:flex",
+                            "flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-sm lg:flex lg:min-h-0 lg:gap-2",
                             showDetail ? "hidden" : "flex",
                         )}
                     >
@@ -285,7 +285,7 @@ export function AllSignaturesScreen() {
                             </button>
                         )}
 
-                        <ul className="relative -mx-1 flex max-h-[calc(100dvh-300px)] min-h-40 flex-col gap-0.5 overflow-y-auto px-1 py-0.5">
+                        <ul className="relative -mx-1 flex max-h-[calc(100dvh-300px)] min-h-40 flex-col gap-0.5 overflow-y-auto px-1 py-0.5 lg:max-h-none lg:min-h-0 lg:flex-1">
                             {visible.length === 0 ? (
                                 <li className="px-2 py-10 text-center text-sm text-muted-foreground">
                                     Aramaya uyan kişi yok.
@@ -311,7 +311,7 @@ export function AllSignaturesScreen() {
                     </section>
 
                     {/* ---------------- Seçilen kişi ---------------- */}
-                    <div className={cn("min-w-0 flex-col gap-4 lg:flex", showDetail ? "flex" : "hidden")}>
+                    <div className={cn("min-w-0 flex-col gap-4 lg:flex lg:min-h-0 lg:gap-2.5 lg:overflow-y-auto", showDetail ? "flex" : "hidden")}>
                         {/* Dar ekranda listeye dönüş */}
                         <button
                             type="button"
@@ -443,7 +443,7 @@ function PersonPanel({
     return (
         <>
             {/* Başlık: kişi kartı başlığıyla aynı düzen */}
-            <header className="flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg border border-border bg-card px-4 py-3 shadow-sm">
+            <header className="flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg border border-border bg-card px-4 py-3 shadow-sm lg:shrink-0 lg:py-2">
                 <PersonAvatar
                     person={{ id: person.userId, fullName: person.fullName }}
                     className="size-10 text-sm ring-1 ring-inset ring-border"
@@ -498,7 +498,7 @@ function PersonPanel({
             {sameNumberAs && (
                 <div
                     role="status"
-                    className="flex items-start gap-2.5 rounded-lg border border-border bg-secondary/50 px-4 py-3 text-[13px] text-muted-foreground"
+                    className="flex items-start gap-2.5 rounded-lg border border-border bg-secondary/50 px-4 py-3 text-[13px] lg:shrink-0 lg:py-1.5 text-muted-foreground"
                 >
                     <Phone className="mt-0.5 size-4 shrink-0" aria-hidden />
                     <p>
@@ -656,6 +656,7 @@ function PreviewCard({
         <Card
             icon={Signature}
             title="İmza önizlemesi"
+            fill
             actions={
                 <>
                     <Button
@@ -709,14 +710,15 @@ function PreviewCard({
                     </Button>
                 </div>
             ) : image ? (
-                <div className="flex flex-col gap-3">
-                    <div className="flex justify-center rounded-md bg-secondary/40 p-3 sm:p-5">
+                <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1 lg:gap-2">
+                    {/* Bilgisayarda resim, kalan alana sığacak kadar büyür/küçülür: sayfa kaymaz */}
+                    <div className="flex justify-center rounded-md bg-secondary/40 p-3 sm:p-5 lg:min-h-0 lg:flex-1 lg:items-center lg:p-2 lg:[container-type:size]">
                         {/* eslint-disable-next-line @next/next/no-img-element -- data: adresli, üretilmiş resim */}
                         <img
                             src={image.imageUrl}
                             alt={`${person.fullName} e-posta imzası`}
                             width={700}
-                            className="block h-auto w-full max-w-[700px] rounded bg-white shadow-md ring-1 ring-border"
+                            className="block h-auto w-full max-w-[700px] lg:w-[min(100cqw,900px,186cqh)] lg:max-w-none rounded bg-white shadow-md ring-1 ring-border"
                         />
                     </div>
                     <p className="text-[12px] text-muted-foreground">

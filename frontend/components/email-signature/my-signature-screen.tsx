@@ -113,7 +113,7 @@ export function MySignatureScreen() {
     }, [load]);
 
     return (
-        <div className="person-card-scale flex flex-col gap-3">
+        <div className="person-card-scale signature-fit flex flex-col gap-3 lg:gap-2 lg:overflow-y-auto">
             <h1 className="text-xl font-semibold tracking-tight md:text-[18px]">Mail imzam</h1>
 
             {error ? (
@@ -199,11 +199,11 @@ export function SignatureCard({
             className={
                 stacked
                     ? "flex flex-col gap-4"
-                    : "grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]"
+                    : "grid items-start gap-4 lg:gap-2.5 xl:grid-cols-[minmax(0,1fr)_360px]"
             }
         >
             {/* İmza */}
-            <section className="flex justify-center rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
+            <section className="flex justify-center rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6 lg:p-3">
                 {/* eslint-disable-next-line @next/next/no-img-element -- data: adresli, üretilmiş resim */}
                 <img
                     src={imageUrl}

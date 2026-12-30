@@ -535,6 +535,7 @@ export function Card({
     aside,
     actions,
     collapsible = false,
+    fill = false,
     defaultOpen = true,
     openLabel = "Aç",
     summary,
@@ -545,6 +546,8 @@ export function Card({
     aside?: string;
     actions?: ReactNode;
     collapsible?: boolean;
+    /** Bilgisayarda kalan yüksekliği doldurur (imza önizlemesi) */
+    fill?: boolean;
     defaultOpen?: boolean;
     /** Kapalıyken başlığın sağında yazan söz */
     openLabel?: string;
@@ -575,7 +578,12 @@ export function Card({
     );
 
     return (
-        <section className="rounded-lg border border-border bg-card shadow-sm">
+        <section
+            className={cn(
+                "rounded-lg border border-border bg-card shadow-sm",
+                fill ? "lg:flex lg:min-h-[260px] lg:flex-1 lg:flex-col" : "lg:shrink-0",
+            )}
+        >
             {collapsible ? (
                 <button
                     type="button"
@@ -583,7 +591,7 @@ export function Card({
                     aria-controls={bodyId}
                     onClick={() => setOpen((o) => !o)}
                     className={cn(
-                        "flex w-full items-center gap-x-2.5 rounded-lg px-4 py-2.5 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                        "flex w-full items-center gap-x-2.5 rounded-lg px-4 py-2.5 text-left lg:py-1.5 transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                         isOpen && "rounded-b-none border-b border-border",
                     )}
                 >
@@ -597,13 +605,13 @@ export function Card({
                     </span>
                 </button>
             ) : (
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-border px-4 py-2.5">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-border px-4 py-2.5 lg:py-1.5">
                     {heading}
                     {actions && <div className="ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>}
                 </div>
             )}
             {isOpen && (
-                <div id={bodyId} className="p-4">
+                <div id={bodyId} className={cn("p-4 lg:p-3", fill && "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col")}>
                     {children}
                 </div>
             )}
