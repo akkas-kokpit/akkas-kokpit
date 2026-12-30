@@ -73,8 +73,12 @@ import {
 import { reportPlainText, sanitizeReportHtml } from "../utils/report-html.js";
 import { buildAutoReportHtml } from "../utils/report-auto-html.js";
 import { buildTesvikReportHtml } from "../utils/tesvik-report-html.js";
+import { legalReportHtml } from "./legal-report.service.js";
 import { buildOsgbReportHtml } from "../utils/osgb-report-html.js";
-import { OsgbReportActivityRepository } from "../repositories/osgb-report-activity.repository.js";
+import {
+  LEGAL_REPORT_SOURCE,
+  OsgbReportActivityRepository,
+} from "../repositories/osgb-report-activity.repository.js";
 import { osgbReportSyncService } from "./osgb-report-sync.service.js";
 import {
   ATTACHMENT_MAX_COUNT,
@@ -626,6 +630,8 @@ export type LeaveInfoItem = {
 };
 
 export class DailyReportService {
+  private readonly legalActivityRepository = new OsgbReportActivityRepository(LEGAL_REPORT_SOURCE);
+
   constructor(
     private readonly dailyReportRepository: DailyReportRepository,
     private readonly osgbActivityRepository = new OsgbReportActivityRepository(),
@@ -687,6 +693,7 @@ export class DailyReportService {
       offers,
       tesvikNotes,
       osgbActivities,
+      legalActivities,
     ] = await Promise.all([
       this.dailyReportRepository.findSentOfDay(userId, dayDate),
 
@@ -721,6 +728,11 @@ export class DailyReportService {
       // OSGB olayları da Teşvik notları gibi yalnızca yazılabilen rapora eklenir.
       writable
         ? this.osgbActivityRepository.findPending(userId, autoDate)
+        : Promise.resolve([]),
+
+      // Avukatın Hukuk Takip'teki dosya işlemleri
+      writable
+        ? this.legalActivityRepository.findPending(userId, autoDate)
         : Promise.resolve([]),
     ]);
 
@@ -765,7 +777,8 @@ export class DailyReportService {
           lastSubmittedAt(autoDaySent ?? sent),
         ) +
         buildTesvikReportHtml(tesvikNotes, autoDate) +
-        buildOsgbReportHtml(osgbActivities, autoDate)
+        buildOsgbReportHtml(osgbActivities, autoDate) +
+        (await legalReportHtml(legalActivities, autoDate))
         : "";
 
     return {

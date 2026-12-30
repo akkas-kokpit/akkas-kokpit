@@ -1,5 +1,6 @@
 import { API_URL, ApiError, apiFetch } from "@/lib/api";
 import { clearSession, getAccessToken } from "@/lib/auth-storage";
+import { normalizeCompanyName } from "@/lib/checkups";
 import { daysUntil, todayString, type DueStatus } from "@/lib/isg-tracking";
 import type { LegalDebtDetail } from "@/lib/legal-debt";
 
@@ -110,7 +111,9 @@ export type LegalCase = {
   /** Grup firması; müşteri adına takip edilen dosyada boş, clientName dolu */
   company: { id: number; name: string } | null;
   clientName: string | null;
-  /** Özel Dosyalar'dan; muhatabı person'da */
+  /** Müşteri listesindeki kaydı; adı elle yazıldıysa boş */
+  customerId: number | null;
+  /** Özel Dosyalar'dan; muhatabı çalışansa person, müşteriyse clientName */
   isPrivate: boolean;
   person: { id: number; name: string } | null;
   lawyer: { id: number; name: string } | null;
@@ -185,9 +188,11 @@ export type LegalCaseDetail = LegalCase & {
 
 export type LegalCaseInput = {
   companyId: number | null;
+  /** Listeden seçilen müşteri; bu doluysa clientName gönderilmez */
+  customerId: number | null;
   clientName: string | null;
   /** Yalnızca özel dosyada */
-  personId?: number;
+  personId?: number | null;
   lawyerId: number | null;
   type: LegalCaseType;
   status: LegalCaseStatus;
@@ -238,6 +243,7 @@ export type LegalCasePreview = {
 };
 export type LegalCaseImportRow = Omit<LegalCasePreviewRow, "source" | "sheet" | "warnings" | "exists"> & {
   companyId: number | null;
+  customerId: number | null;
   clientName: string | null;
   lawyerId: number | null;
 };
@@ -313,6 +319,60 @@ export function clientOf(key: string): string | null {
 /** Dosyaları takip edilen müşterilerin adları */
 export function clientNames(cases: Pick<LegalCase, "clientName">[]): string[] {
   return [...new Set(cases.flatMap((item) => item.clientName ?? []))].sort((a, b) => a.localeCompare(b, "tr"));
+}
+
+/** Formda seçilen firma ya da müşteri (eski özel dosyada çalışan). Hiçbir kimliği yoksa adı elle yazılmış müşteridir. */
+export type LegalOwner = {
+  name: string;
+  companyId?: number | null;
+  customerId?: number | null;
+  personId?: number | null;
+};
+export function ownerOf(item: Pick<LegalCase, "company" | "clientName" | "customerId" | "person">): LegalOwner {
+  return {
+    name: ownerName(item),
+    companyId: item.company?.id,
+    customerId: item.customerId,
+    personId: item.person?.id,
+  };
+}
+/** lawyerCovers ve süzgeçlerdeki anahtar */
+export function ownerChoiceKey(owner: LegalOwner): string {
+  return owner.companyId ? String(owner.companyId) : clientKey(owner.name.trim());
+}
+/** Kaydederken gönderilen alanlar */
+export function ownerInput(owner: LegalOwner) {
+  const listed = owner.companyId || owner.customerId || owner.personId;
+  return {
+    companyId: owner.companyId ?? null,
+    customerId: owner.customerId ?? null,
+    clientName: listed ? null : owner.name.trim(),
+  };
+}
+
+/** Dosyası olan müşteriler; listede süzülen müşteri yeni dosyaya da gelir */
+export function caseClients(cases: Pick<LegalCase, "clientName" | "customerId">[]): LegalOwner[] {
+  const byName = new Map<string, LegalOwner>();
+  for (const { clientName, customerId } of cases) {
+    if (clientName && !byName.get(clientName)?.customerId) byName.set(clientName, { name: clientName, customerId });
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, "tr"));
+}
+
+/**
+ * Dosyalara daha önce elle yazılmış adlar: müşteri listesine bağlı olmayan sahipler ve
+ * karşı taraflar. Kişinin görebildiği dosyalardan çıkar; özel
+ * dosyaların adları hukuki dosya formuna gelmez, iki liste ayrı istenir.
+ */
+export function typedNames(cases: Pick<LegalCase, "clientName" | "customerId" | "counterparty">[]): string[] {
+  const names = new Map<string, string>();
+  for (const { clientName, customerId, counterparty } of cases) {
+    for (const name of [customerId ? null : clientName, counterparty]) {
+      const key = name && normalizeCompanyName(name);
+      if (key && !names.has(key)) names.set(key, name!.trim());
+    }
+  }
+  return [...names.values()].sort((a, b) => a.localeCompare(b, "tr"));
 }
 
 /** Dosya karşı tarafın adıyla anılır; yazılmamışsa konu ya da dosya no */
@@ -392,10 +452,10 @@ export async function fetchLegalCase(id: number, isPrivate = false): Promise<Leg
   return (await apiFetch<{ case: LegalCaseDetail }>(`${BASE}${areaPath(isPrivate)}/cases/${id}`)).case;
 }
 
-/** Özel dosya formu: avukatlar ve muhatap olabilecek çalışanlar */
+/** Özel dosya formu: seçilebilecek avukatlar ve grup firmaları */
 export type LegalPrivateOptions = {
+  companies: { id: number; name: string }[];
   lawyers: { id: number; name: string; selectable: boolean }[];
-  people: { id: number; name: string }[];
   /** Formu açan avukatsa kendi kaydı */
   ownLawyerId: number | null;
   /** Değilse avukat kutusu kilitlidir: dosyayı avukatı ekler */

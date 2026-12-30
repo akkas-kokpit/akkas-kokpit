@@ -19,11 +19,31 @@ import { cn } from "@/lib/utils";
  * İSG sayfaları (Firmalar, Ziyaret Takvimi, Plan Takibi) aynı küçük ölçekte:
  * ilk bakışta daha çok bilgi sığsın. Sayfanın içinde açılan paneller ve onay
  * pencereleri tam boyutta kalır (ölçek geri alınır).
- * Sayfanın dışında (document.body'de) açılan listenin konumu ISG_PAGE_ZOOM'a
- * göre hesaplanır; ikisi aynı olmalı.
+ * Dar ekranda yazılar ve düğmeler küçülmez: tablolu sayfalar lg'den, takvim
+ * md'den itibaren küçülür.
  */
-export const ISG_PAGE_ZOOM = 0.68;
-export const ISG_ZOOM_CLASS = "[zoom:0.68] [&_dialog]:[zoom:1.4706]";
+export const ISG_ZOOM_CLASS = "lg:[zoom:0.68] lg:[&_dialog]:[zoom:1.4706]";
+export const ISG_CALENDAR_ZOOM_CLASS =
+  "md:[zoom:0.68] md:[&_dialog]:[zoom:1.4706]";
+/** Sayfanın dışında (document.body'de) açılan listenin ölçeği, yukarıdakiyle aynı */
+export function isgCalendarZoom() {
+  return window.matchMedia("(min-width: 48rem)").matches ? 0.68 : 1;
+}
+
+/**
+ * Tablolar dar ekranda (lg altı) alt alta kart olur: her satır bir kart, her
+ * hücre "başlık … değer". Başlık hücrenin data-label'ından yazılır.
+ */
+export const ISG_CARD_TABLE = {
+  table: "max-lg:block",
+  head: "max-lg:hidden",
+  body: "max-lg:block",
+  row: "max-lg:relative max-lg:flex max-lg:flex-col max-lg:gap-2 max-lg:p-4",
+  title: "max-lg:block max-lg:w-full max-lg:p-0",
+  cell: "max-lg:flex max-lg:w-full max-lg:items-start max-lg:justify-between max-lg:gap-4 max-lg:p-0 max-lg:text-right max-lg:before:shrink-0 max-lg:before:text-left max-lg:before:text-muted-foreground max-lg:before:content-[attr(data-label)]",
+  /** Hücredeki seçim kutusu: parmakla rahat basılır, iPhone yakınlaştırmaz */
+  select: "max-lg:h-10 max-lg:w-52 max-lg:max-w-[46vw] max-lg:text-base",
+};
 
 export const ISG_INPUT_CLASS = "h-9 bg-background";
 /** Önerili yazı kutusu (SuggestInput) formdaki öteki kutularla aynı görünür */

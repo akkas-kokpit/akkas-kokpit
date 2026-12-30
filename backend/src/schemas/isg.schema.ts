@@ -202,6 +202,24 @@ export const assignIsgFirmsSchema = z.object({
   }),
 });
 
+/** Atama, giden uzman ya da hekim değişikliğini geri alma (cevaptaki "changes" geri gönderilir) */
+export const restoreIsgFirmsSchema = z.object({
+  body: z.object({
+    changes: z
+      .array(
+        z.object({
+          firmId: id("Firma seçimi geçersiz."),
+          field: z.enum(["expert", "visitor", "physician"]),
+          from: z.union([z.number().int().positive(), z.string().max(200), z.null()]),
+          to: z.union([z.number().int().positive(), z.string().max(200), z.null()]),
+          lists: z.array(z.object({ expertId: id("Uzman seçimi geçersiz."), listed: z.boolean() })).max(2).optional(),
+        }),
+      )
+      .min(1, "Geri alınacak değişiklik yok.")
+      .max(4000),
+  }),
+});
+
 export const addIsgCheckNoteSchema = z.object({
   body: z.object({
     expertId: id("Uzman seçimi geçersiz.").optional(),

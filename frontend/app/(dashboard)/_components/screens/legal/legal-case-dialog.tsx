@@ -11,10 +11,12 @@ import {
   PARTY_ROLE_LABELS,
   RISK_LABELS,
   allowsOutcome,
-  clientOf,
   lawyerCovers,
   moneyInput,
+  ownerChoiceKey,
+  ownerInput,
   ownerKey,
+  ownerOf,
   parseMoney,
   saveLegalCase,
   type LegalCase,
@@ -25,6 +27,7 @@ import {
   type LegalFollowState,
   type LegalLawyer,
   type LegalOutcome,
+  type LegalOwner,
   type LegalPartyRole,
   type LegalPrivateOptions,
   type LegalRisk,
@@ -32,19 +35,17 @@ import {
 
 import { FormError, Modal, inputClass, textAreaClass } from "@/app/(dashboard)/_components/assets/asset-ui";
 
-import { Field, LabelOptions, OwnerOptions, SubmitButtons, nullable, readableError } from "./legal-ui";
-
-/** Seçim kutusunda "başka bir müşteri": adı elle yazılır */
-const NEW_CLIENT = "new";
+import { LegalOwnerField } from "./legal-owner-field";
+import { Field, LabelOptions, SubmitButtons, nullable, readableError } from "./legal-ui";
 
 /** Dosya ekleme / düzenleme. Zorunlular: firma ya da müşteri, tür, durum. */
 export function LegalCaseDialog({
   item,
   companies = [],
-  clients = [],
   lawyers: companyLawyers = [],
   privateOptions,
   lockedLawyerId,
+  typed,
   defaults,
   onClose,
   onSaved,
@@ -52,27 +53,24 @@ export function LegalCaseDialog({
   /** Doluysa düzenleme */
   item: LegalCase | null;
   companies?: LegalCompany[];
-  /** Dosyası takip edilen müşterilerin adları */
-  clients?: string[];
   lawyers?: Pick<LegalLawyer, "id" | "name" | "selectable" | "companyIds">[];
   /** Doluysa özel dosya: firma yerine dosya muhatabı seçilir, avukat dosyayı ekleyendir */
   privateOptions?: LegalPrivateOptions;
   /** Verilirse avukat değiştirilemez: kendi dosyasını yöneten, dosyanın avukatıdır */
   lockedLawyerId?: number | null;
+  /** Daha önce elle yazılmış firma adları (typedNames) */
+  typed?: string[];
   /** Listede seçili firma ve avukat yeni dosyaya gelir */
-  defaults?: { owner: string; lawyerId: number | null };
+  defaults?: { owner: LegalOwner | null; lawyerId: number | null };
   onClose: () => void;
   onSaved: (saved: LegalCaseDetail) => void;
 }) {
   const isPrivate = privateOptions !== undefined;
-  const people = privateOptions?.people ?? [];
   const lawyers = privateOptions?.lawyers.map((l) => ({ ...l, companyIds: [] })) ?? companyLawyers;
   const lawyerLocked = lockedLawyerId !== undefined || (isPrivate && !privateOptions.canChooseLawyer);
-  /** Kendi dosyasını yöneten muhatap, dosyayı başkasına geçiremez */
+  /** Muhatabı çalışan olan eski dosyada, kendi dosyasını yöneten muhatap dosyayı başkasına geçiremez */
   const personLocked = isPrivate && lawyerLocked && item !== null && item.lawyer?.id !== privateOptions.ownLawyerId;
-  const [owner, setOwner] = useState(item && !isPrivate ? ownerKey(item) : (defaults?.owner ?? ""));
-  const [personId, setPersonId] = useState(String(item?.person?.id ?? ""));
-  const [newClient, setNewClient] = useState("");
+  const [owner, setOwner] = useState<LegalOwner>(item ? ownerOf(item) : (defaults?.owner ?? { name: "" }));
   const [lawyerId, setLawyerId] = useState(
     String(item?.lawyer?.id ?? lockedLawyerId ?? defaults?.lawyerId ?? privateOptions?.ownLawyerId ?? ""),
   );
@@ -83,7 +81,7 @@ export function LegalCaseDialog({
   const [fileNo, setFileNo] = useState(item?.fileNo ?? "");
   const [decisionNo, setDecisionNo] = useState(item?.decisionNo ?? "");
   const [partyRole, setPartyRole] = useState<LegalPartyRole | "">(item?.partyRole ?? "");
-  const [counterparty, setCounterparty] = useState(item?.counterparty ?? "");
+  const [counterparty, setCounterparty] = useState<LegalOwner>({ name: item?.counterparty ?? "" });
   const [counterpartyLawyer, setCounterpartyLawyer] = useState(item?.counterpartyLawyer ?? "");
   const [openedAt, setOpenedAt] = useState(item?.openedAt ?? "");
   const [followState, setFollowState] = useState<LegalFollowState | "">(item?.followState ?? "");
@@ -101,27 +99,21 @@ export function LegalCaseDialog({
   function lawyersFor(next: string) {
     return lawyers.filter(
       (l) =>
-        (l.selectable && (!next || next === NEW_CLIENT || lawyerCovers(l, next))) ||
+        (l.selectable && (isPrivate || !next || lawyerCovers(l, next))) ||
         (l.id === item?.lawyer?.id && (isPrivate || next === ownerKey(item))),
     );
   }
-  const lawyerOptions = lawyersFor(owner);
+  const lawyerOptions = lawyersFor(owner.name.trim() ? ownerChoiceKey(owner) : "");
   // Firma değişince o firmaya bakmayan avukat seçili kalmaz
   const selectedLawyer = lawyerOptions.some((l) => String(l.id) === lawyerId) ? lawyerId : "";
 
   async function submit() {
-    const clientName = owner === NEW_CLIENT ? nullable(newClient) : clientOf(owner);
-    const companyId = owner === NEW_CLIENT || clientName ? null : Number(owner);
-    if (isPrivate && !personId) {
-      setError("Dosya muhatabını seçin.");
+    if (!owner.name.trim()) {
+      setError(isPrivate ? "Dosya muhatabını seçin." : "Firma ya da müşteri seçin.");
       return;
     }
     if (isPrivate && !selectedLawyer) {
       setError("Dosyanın avukatını seçin.");
-      return;
-    }
-    if (!isPrivate && !companyId && !clientName) {
-      setError(owner === NEW_CLIENT ? "Müşterinin adını yazın." : "Firma ya da müşteri seçin.");
       return;
     }
     const parsedAmount = parseMoney(amount);
@@ -140,9 +132,8 @@ export function LegalCaseDialog({
         await saveLegalCase(
           item?.id ?? null,
           {
-            companyId: isPrivate ? null : companyId,
-            clientName: isPrivate ? null : clientName,
-            ...(isPrivate && { personId: Number(personId) }),
+            ...ownerInput(owner),
+            ...(isPrivate && { personId: owner.personId ?? null }),
             lawyerId: lockedLawyerId ?? (selectedLawyer ? Number(selectedLawyer) : null),
             type,
             status,
@@ -151,7 +142,7 @@ export function LegalCaseDialog({
             fileNo: nullable(fileNo),
             decisionNo: nullable(decisionNo),
             partyRole: partyRole || null,
-            counterparty: nullable(counterparty),
+            counterparty: nullable(counterparty.name),
             counterpartyLawyer: nullable(counterpartyLawyer),
             openedAt: openedAt || null,
             amount: parsedAmount,
@@ -183,35 +174,21 @@ export function LegalCaseDialog({
     >
       <FormError message={error} />
       <div className="grid gap-4 sm:grid-cols-2">
-        {isPrivate ? (
-          <Field
-            label="Dosya muhatabı"
-            required
-            error={fieldErrors.personId}
-            hint="Dosya kimin? Görebilmesi için Özel Dosyalar izni de olmalı."
-          >
-            <select className={inputClass} value={personId} disabled={busy || personLocked} onChange={(e) => setPersonId(e.target.value)}>
-              <option value="">Seçin</option>
-              {/* Ayrılmış çalışanın dosyası düzenlenirken adı kaybolmasın */}
-              {item?.person && !people.some((p) => p.id === item.person?.id) && (
-                <option value={item.person.id}>{item.person.name}</option>
-              )}
-              {people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : (
-          <Field label="Firma / müşteri" required error={fieldErrors.companyId}>
-            <select className={inputClass} value={owner} disabled={busy} onChange={(e) => setOwner(e.target.value)}>
-              <option value="">Seçin</option>
-              <OwnerOptions companies={companies} clients={clients} />
-              <option value={NEW_CLIENT}>Başka bir müşterimiz…</option>
-            </select>
-          </Field>
-        )}
+        <LegalOwnerField
+          label={isPrivate ? "Dosya muhatabı" : "Firma / müşteri"}
+          hint={owner.personId ? "Çalışan. İsterseniz firma ya da müşteri seçin." : undefined}
+          value={owner}
+          groups={[
+            {
+              label: "Firmalarımız",
+              items: (privateOptions?.companies ?? companies).map((c) => ({ name: c.name, companyId: c.id })),
+            },
+          ]}
+          typed={typed}
+          disabled={busy || personLocked}
+          error={fieldErrors.personId ?? fieldErrors.companyId ?? fieldErrors.customerId ?? fieldErrors.clientName}
+          onChange={setOwner}
+        />
         <Field
           label="Avukat / hukuk bürosu"
           required={isPrivate}
@@ -223,7 +200,7 @@ export function LegalCaseDialog({
                 : "Avukatın da Özel Dosyalar izni olmalı."
               : lawyerLocked
                 ? "Dosyanın avukatı sizsiniz."
-              : Number(owner)
+              : owner.companyId
                 ? "Seçilen firmaya bakan avukatlar listelenir."
                 : undefined
           }
@@ -238,18 +215,6 @@ export function LegalCaseDialog({
             ))}
           </select>
         </Field>
-        {owner === NEW_CLIENT && (
-          <Field label="Müşterinin adı" required className="sm:col-span-2" error={fieldErrors.clientName}>
-            <input
-              className={inputClass}
-              value={newClient}
-              maxLength={200}
-              disabled={busy}
-              placeholder="Örn. Kurukahveci"
-              onChange={(e) => setNewClient(e.target.value)}
-            />
-          </Field>
-        )}
         <Field label="Tür" required>
           <select className={inputClass} value={type} disabled={busy} onChange={(e) => setType(e.target.value as LegalCaseType)}>
             <LabelOptions labels={CASE_TYPE_LABELS} />
@@ -324,15 +289,18 @@ export function LegalCaseDialog({
         <Field label="Açılış tarihi" error={fieldErrors.openedAt}>
           <input type="date" className={inputClass} value={openedAt} disabled={busy} onChange={(e) => setOpenedAt(e.target.value)} />
         </Field>
-        <Field label={isPrivate ? "Karşı taraf" : "Borçlu / karşı taraf"} error={fieldErrors.counterparty}>
-          <input
-            className={inputClass}
-            value={counterparty}
-            maxLength={300}
-            disabled={busy}
-            onChange={(e) => setCounterparty(e.target.value)}
-          />
-        </Field>
+        <LegalOwnerField
+          label={isPrivate ? "Karşı taraf" : "Borçlu / karşı taraf"}
+          hint="Müşteri listesinden seçildi."
+          typedHint="Müşterimiz değilse yazdığınız gibi kaydedilir."
+          required={false}
+          maxLength={300}
+          value={counterparty}
+          typed={typed}
+          disabled={busy}
+          error={fieldErrors.counterparty}
+          onChange={setCounterparty}
+        />
         <Field label="Karşı taraf vekili" error={fieldErrors.counterpartyLawyer}>
           <input
             className={inputClass}

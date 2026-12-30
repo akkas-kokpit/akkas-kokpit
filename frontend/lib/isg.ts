@@ -303,7 +303,7 @@ export async function searchIsgFirms(
 
 /** Giden uzmanı seçer (null = seçimi kaldır); firma onun listesine eklenir */
 export function setIsgVisitor(firmIds: number[], expertId: number | null) {
-  return apiFetch<{ updated: number }>("/isg/firms/visitor", {
+  return apiFetch<IsgFirmsChanged>("/isg/firms/visitor", {
     method: "POST",
     body: JSON.stringify({ firmIds, expertId }),
   });
@@ -314,7 +314,7 @@ export function setIsgPhysician(
   firmIds: number[],
   physicianName: string | null,
 ) {
-  return apiFetch<{ updated: number }>("/isg/firms/physician", {
+  return apiFetch<IsgFirmsChanged>("/isg/firms/physician", {
     method: "POST",
     body: JSON.stringify({ firmIds, physicianName }),
   });
@@ -327,11 +327,29 @@ export function assignIsgFirms(
   /** Giden uzman da bu kişi olsun */
   alsoVisitor = false,
 ) {
-  return apiFetch<{ updated: number }>("/isg/firms/assign", {
+  return apiFetch<IsgFirmsChanged>("/isg/firms/assign", {
     method: "POST",
     body: JSON.stringify({ firmIds, expertId, alsoVisitor }),
   });
 }
+
+/** Son değişikliği geri alır; o arada başkasının değiştirdiği firma atlanır */
+export function restoreIsgFirms(changes: IsgFirmChange[]) {
+  return apiFetch<{ updated: number; skipped: number }>("/isg/firms/restore", {
+    method: "POST",
+    body: JSON.stringify({ changes }),
+  });
+}
+
+/** Firmada ne, neyden neye değişti; "Geri al" bunu geri gönderir */
+export type IsgFirmChange = {
+  firmId: number;
+  field: "expert" | "visitor" | "physician";
+  from: number | string | null;
+  to: number | string | null;
+  lists?: { expertId: number; listed: boolean }[];
+};
+type IsgFirmsChanged = { updated: number; changes: IsgFirmChange[] };
 
 export type IsgOsgbImportPreview = {
   /** Listeye yeni eklenecek firma sayısı */

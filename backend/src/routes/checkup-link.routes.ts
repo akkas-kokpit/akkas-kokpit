@@ -1,6 +1,7 @@
 import { Router, type Request } from "express";
 import { z } from "zod";
 
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import {
   authenticate,
   requirePasswordChanged,
@@ -9,7 +10,11 @@ import {
 import { validate } from "../middlewares/validate.js";
 import { checkupLinkService } from "../modules/checkup/checkup.module.js";
 import { createCheckupSchema } from "../schemas/checkup.schema.js";
+import { auditFor } from "../utils/audit-request.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+
+/** Linkin kodu işlem kaydına yazılmaz: kodu bilen formu açabilir */
+const log = auditFor(AuditModule.CHECKUP);
 
 // ---------------------------------------------------------------
 // Personel: link oluşturma / listeleme / iptal (giriş gerekir)
@@ -49,11 +54,13 @@ checkupLinkRouter.post("/", validate(createLinkSchema), async (req, res) => {
     req.user!.id,
     req.body.companyName,
   );
+  await log(req, AuditAction.CREATE, null, `Check-Up form linki oluşturuldu: ${req.body.companyName ?? "firma adı girilmedi"}`);
   res.status(HTTP_STATUS.CREATED).json({ link });
 });
 
 checkupLinkRouter.delete("/:id", validate(linkIdSchema), async (req, res) => {
   await checkupLinkService.revoke(Number(req.params.id), req.user!.id);
+  await log(req, AuditAction.CANCEL, null, `Check-Up form linki iptal edildi: #${req.params.id}`);
   res.json({ success: true });
 });
 
@@ -81,7 +88,9 @@ publicCheckupFormRouter.post(
   },
   validate(createCheckupSchema),
   async (req, res) => {
-    await checkupLinkService.submit(tokenOf(req), req.body);
+    const checkupId = await checkupLinkService.submit(tokenOf(req), req.body);
+    // Giriş yok: kişi boş kalır, kaydın müşteriden geldiği yazılır
+    await log(req, AuditAction.CREATE, checkupId, `Check-Up formunu müşteri linkten doldurdu: ${String(req.body.companyName).trim()}`);
     res.status(HTTP_STATUS.CREATED).json({ success: true });
   },
 );

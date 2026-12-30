@@ -1,6 +1,7 @@
 import { buildTesvikReportHtml } from "../utils/tesvik-report-html.js";
+import { legalReportHtml } from "../services/legal-report.service.js";
 import { buildOsgbReportHtml } from "../utils/osgb-report-html.js";
-import { OsgbReportActivityRepository } from "./osgb-report-activity.repository.js";
+import { LEGAL_REPORT_SOURCE, OsgbReportActivityRepository } from "./osgb-report-activity.repository.js";
 import {
   sanitizeReportHtml,
   reportPlainText,
@@ -102,6 +103,7 @@ const MANAGERS_GROUP = { id: -1, name: "Yöneticiler" };
 
 export class DailyReportRepository {
   private readonly osgbActivities = new OsgbReportActivityRepository();
+  private readonly legalActivities = new OsgbReportActivityRepository(LEGAL_REPORT_SOURCE);
 
 
   /** Kullanıcının belirli bir taslağı (gönderilmemiş, silinmemiş) */
@@ -212,6 +214,7 @@ export class DailyReportRepository {
       let finalBody = fields.body;
       let tesvikNoteIds: number[] = [];
       let osgbActivityIds: number[] = [];
+      let legalActivityIds: number[] = [];
 
       if (fields.status === "SUBMITTED") {
         // Kullanıcı satırı yukarıda kilitli: aynı anda iki gönderim olmaz,
@@ -274,11 +277,20 @@ export class DailyReportRepository {
             fields.reportDate,
           );
 
+        // Avukatın Hukuk Takip'teki dosya işlemleri
+        const legalActivities =
+          await this.legalActivities.lockPendingForReport(
+            tx,
+            fields.userId,
+            fields.reportDate,
+          );
+
         finalBody = sanitizeReportHtml(
           fields.body +
           autoHtml +
           buildTesvikReportHtml(tesvikNotes, fields.reportDate) +
-          buildOsgbReportHtml(osgbActivities, fields.reportDate),
+          buildOsgbReportHtml(osgbActivities, fields.reportDate) +
+          (await legalReportHtml(legalActivities, fields.reportDate)),
         );
 
         if (!fields.title.trim() || !reportPlainText(finalBody)) {
@@ -293,6 +305,7 @@ export class DailyReportRepository {
 
         tesvikNoteIds = tesvikNotes.map((note) => note.id);
         osgbActivityIds = osgbActivities.map((activity) => activity.id);
+        legalActivityIds = legalActivities.map((activity) => activity.id);
       }
 
       const reportFields = {
@@ -355,6 +368,12 @@ export class DailyReportRepository {
         await this.osgbActivities.linkToReport(
           tx,
           osgbActivityIds,
+          fields.userId,
+          report.id,
+        );
+        await this.legalActivities.linkToReport(
+          tx,
+          legalActivityIds,
           fields.userId,
           report.id,
         );

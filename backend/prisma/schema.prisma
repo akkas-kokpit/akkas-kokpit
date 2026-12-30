@@ -1844,6 +1844,7 @@ model Customer {
   isgFirms         IsgFirm[]
   kvkFirm          KvkFirm?
   legalDebts       LegalDebt[]
+  legalCases       LegalCase[]
   codes            CustomerCode[]
   createdBy        User?               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   mergedInto       Customer?           @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
@@ -2405,6 +2406,10 @@ enum AuditModule {
   ISG_TRACKING // İSG Takip: eğitim, makine, bakım ve kalibrasyon kayıtları
   LEGAL // Hukuk Takip: dava, avukat ve firma kayıtları
   PAYROLL // Bordro: Personel Parametreleri
+  ISG // Akkaş İSG: Firmalar, Ziyaret Takvimi, Plan Takibi
+  CHECKUP // Check-Up kayıtları, form linkleri ve raporları
+  REQUEST // Talepler
+  CHAT // KİS grupları (mesaj içeriği yazılmaz)
 }
 
 model AuditLog {
@@ -6169,9 +6174,11 @@ model LegalCase {
   /// Grup firmasının dosyası; müşteri adına takip ediliyorsa boş, clientName dolu
   companyId Int?
   clientName String?
+  /// clientName müşteri listesinden seçildiyse kaydı; elle yazıldıysa boş
+  customerId Int?
   /// Özel dosya: yalnızca muhatabı, avukatı ve "tümü" izni olan görür
   isPrivate  Boolean         @default(false)
-  /// Özel dosyanın muhatabı
+  /// Özel dosyanın muhatabı çalışansa; müşteriyse boş, clientName dolu
   personId   Int?
   /// Alacak Takibi'nden aktarıldıysa kaynağı
   debtId     Int?
@@ -6211,6 +6218,7 @@ model LegalCase {
 
   company   GroupCompany?    @relation(fields: [companyId], references: [id], onDelete: Restrict)
   lawyer    LegalLawyer?     @relation(fields: [lawyerId], references: [id], onDelete: Restrict)
+  customer  Customer?        @relation(fields: [customerId], references: [id], onDelete: Restrict)
   person    User?            @relation(fields: [personId], references: [id], onDelete: Restrict)
   debt      LegalDebt?       @relation(fields: [debtId], references: [id], onDelete: Restrict)
   notes     LegalCaseNote[]
@@ -6221,6 +6229,7 @@ model LegalCase {
 
   @@index([companyId, deletedAt])
   @@index([lawyerId, deletedAt])
+  @@index([customerId])
   @@index([personId])
   @@index([debtId])
 }

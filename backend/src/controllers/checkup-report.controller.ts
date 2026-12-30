@@ -1,13 +1,27 @@
 import type { NextFunction, Request, Response } from "express";
 
+import { prisma } from "../config/env.js";
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import type {
   CheckupReportService,
   ReportDownload,
 } from "../services/checkup-report.service.js";
+import { auditFor } from "../utils/audit-request.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type CheckupParams = { id: string };
 type FileParams = { id: string; fileId: string };
+
+const log = auditFor(AuditModule.CHECKUP);
+
+/** Rapor işlemi, firmanın Check-Up kaydına yazılır */
+function logReport(req: Request<CheckupParams, unknown, unknown>, event: string): Promise<void> {
+  const id = Number(req.params.id);
+  return log(req as unknown as Request, AuditAction.UPDATE, id, async () => {
+    const checkup = await prisma.checkup.findUnique({ where: { id }, select: { companyName: true } });
+    return `${event}: ${checkup?.companyName ?? `#${id}`}`;
+  });
+}
 
 function sendDownload(
   res: Response,
@@ -84,6 +98,7 @@ export class CheckupReportController {
         req.body?.force === "true",
         req.user!.id,
       );
+      await logReport(req, "Check-Up raporu yüklendi");
       res.status(HTTP_STATUS.CREATED).json({ report });
     } catch (error) {
       next(error);
@@ -101,6 +116,7 @@ export class CheckupReportController {
         req.body.fileId,
         req.user!.id,
       );
+      await logReport(req, "Check-Up raporu onaylandı");
       res.status(HTTP_STATUS.OK).json({ report });
     } catch (error) {
       next(error);
@@ -133,6 +149,7 @@ export class CheckupReportController {
         Number(req.params.id),
         req.file as Express.Multer.File,
       );
+      await logReport(req, "Check-Up rapor logosu yüklendi");
       res.status(HTTP_STATUS.OK).json({ report });
     } catch (error) {
       next(error);
@@ -146,6 +163,7 @@ export class CheckupReportController {
   ): Promise<void> => {
     try {
       const report = await this.reportService.removeCoverLogo(Number(req.params.id));
+      await logReport(req, "Check-Up rapor logosu kaldırıldı");
       res.status(HTTP_STATUS.OK).json({ report });
     } catch (error) {
       next(error);
