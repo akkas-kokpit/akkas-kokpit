@@ -49,6 +49,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import {
+  ISG_CARD_TABLE,
   ISG_ZOOM_CLASS,
   SUGGEST_FIELD_CLASS,
   formatIsgDate,
@@ -346,7 +347,7 @@ export function IsgFirmsScreen() {
           <div
             role="tablist"
             aria-label="Uzman filtresi"
-            className="inline-flex rounded-xl border border-border bg-muted/40 p-1 text-sm"
+            className="inline-flex flex-wrap rounded-xl border border-border bg-muted/40 p-1 text-sm"
           >
             {(
               [
@@ -371,7 +372,7 @@ export function IsgFirmsScreen() {
                 onClick={() => setFilter(value)}
                 title={FILTER_TITLE[value]}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5",
+                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 whitespace-nowrap",
                   filter === value
                     ? "bg-background font-medium shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
@@ -435,7 +436,7 @@ export function IsgFirmsScreen() {
           )}
 
           {(manager || canAssign) && expert.experts.length > 0 && (
-            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <label className="flex max-w-full items-center gap-2 text-sm text-muted-foreground">
               Uzman
               <select
                 value={filter.includes(":") ? filter : ""}
@@ -443,7 +444,7 @@ export function IsgFirmsScreen() {
                   setFilter((event.target.value || "all") as ExpertFilter)
                 }
                 aria-label="Uzmana göre süz"
-                className={cn(ISG_SELECT_CLASS, "w-56 text-foreground")}
+                className={cn(ISG_SELECT_CLASS, "w-56 min-w-0 text-foreground")}
               >
                 <option value="">Herkes</option>
                 <optgroup label="Gittiği firmalar (listesi)">
@@ -532,8 +533,24 @@ export function IsgFirmsScreen() {
         </div>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-          <table className="w-full min-w-[1040px] text-sm">
-            <thead>
+          {bulk && (
+            <label className="flex items-center gap-3 border-b border-border px-4 py-3 text-sm font-medium lg:hidden">
+              <input
+                type="checkbox"
+                checked={allShownSelected}
+                onChange={toggleAll}
+                className="size-5 accent-teal-600"
+              />
+              Görünen firmaların hepsini seç
+            </label>
+          )}
+          <table
+            className={cn(
+              ISG_CARD_TABLE.table,
+              "w-full text-sm lg:min-w-[1040px]",
+            )}
+          >
+            <thead className={ISG_CARD_TABLE.head}>
               <tr className="border-b border-border text-left text-xs text-muted-foreground">
                 {bulk && (
                   <th className="w-10 py-2.5 pl-4">
@@ -564,11 +581,12 @@ export function IsgFirmsScreen() {
                 <th className="px-3 py-2.5 font-medium">Son ziyaret</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className={ISG_CARD_TABLE.body}>
               {shown.map((firm) => (
                 <tr
                   key={firm.id}
                   className={cn(
+                    ISG_CARD_TABLE.row,
                     "border-b border-border last:border-0 hover:bg-muted/50",
                     firm.status === "ENDED" && "text-muted-foreground",
                     selected.has(firm.id) &&
@@ -576,20 +594,27 @@ export function IsgFirmsScreen() {
                   )}
                 >
                   {bulk && (
-                    <td className="py-1.5 pl-4">
+                    <td className="py-1.5 pl-4 max-lg:absolute max-lg:top-4 max-lg:left-4 max-lg:p-0">
                       <input
                         type="checkbox"
                         checked={selected.has(firm.id)}
                         onChange={() => toggle(firm.id)}
                         aria-label={`${firm.name} seç`}
-                        className="size-4 accent-teal-600"
+                        className="size-4 accent-teal-600 max-lg:size-5"
                       />
                     </td>
                   )}
-                  <td className={cn("py-1.5 pr-3", !bulk && "pl-4")}>
+                  <td
+                    className={cn(
+                      "py-1.5 pr-3",
+                      !bulk && "pl-4",
+                      ISG_CARD_TABLE.title,
+                      bulk && "max-lg:pl-9",
+                    )}
+                  >
                     <button
                       type="button"
-                      className="text-left font-medium hover:underline focus-visible:underline focus-visible:outline-none"
+                      className="text-left font-medium max-lg:text-base max-lg:font-semibold hover:underline focus-visible:underline focus-visible:outline-none"
                       onClick={() => setEditing(firm)}
                     >
                       {firm.displayName}
@@ -617,15 +642,23 @@ export function IsgFirmsScreen() {
                     )}
                     {firm.name !== firm.displayName && (
                       <span
-                        className="block max-w-96 truncate text-xs text-muted-foreground"
+                        className="block max-w-96 truncate max-lg:max-w-full text-xs text-muted-foreground"
                         title={firm.name}
                       >
                         {firm.name}
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-1.5">{firm.district ?? "–"}</td>
-                  <td className="px-3 py-1.5">
+                  <td
+                    data-label="İlçe"
+                    className={cn("px-3 py-1.5", ISG_CARD_TABLE.cell)}
+                  >
+                    {firm.district ?? "–"}
+                  </td>
+                  <td
+                    data-label="Atalı uzman"
+                    className={cn("px-3 py-1.5", ISG_CARD_TABLE.cell)}
+                  >
                     {canAssign ? (
                       <select
                         value={firm.expertId ?? ""}
@@ -641,6 +674,7 @@ export function IsgFirmsScreen() {
                         className={cn(
                           ISG_SELECT_CLASS,
                           "h-7 w-40 text-sm",
+                          ISG_CARD_TABLE.select,
                           !firm.expertId &&
                             "border-amber-500/60 text-amber-800 dark:text-amber-200",
                         )}
@@ -653,7 +687,7 @@ export function IsgFirmsScreen() {
                         ))}
                       </select>
                     ) : (
-                      <span className="flex flex-wrap items-center gap-2">
+                      <span className="flex flex-wrap items-center gap-2 max-lg:flex-col max-lg:items-end">
                         <span
                           className={cn(
                             firm.expertId === expert.me
@@ -690,7 +724,10 @@ export function IsgFirmsScreen() {
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-1.5">
+                  <td
+                    data-label="Giden uzman"
+                    className={cn("px-3 py-1.5", ISG_CARD_TABLE.cell)}
+                  >
                     <VisitorCell
                       firm={firm}
                       me={expert.me}
@@ -698,7 +735,10 @@ export function IsgFirmsScreen() {
                       onChange={(expertId) => setVisitor([firm.id], expertId)}
                     />
                   </td>
-                  <td className="px-3 py-1.5">
+                  <td
+                    data-label="İşyeri hekimi"
+                    className={cn("px-3 py-1.5", ISG_CARD_TABLE.cell)}
+                  >
                     {canAssign || firm.canEdit ? (
                       <select
                         value={firm.physicianName ?? ""}
@@ -709,6 +749,7 @@ export function IsgFirmsScreen() {
                         className={cn(
                           ISG_SELECT_CLASS,
                           "h-7 w-40 text-sm",
+                          ISG_CARD_TABLE.select,
                           !firm.physicianName && "text-muted-foreground",
                         )}
                       >
@@ -731,19 +772,31 @@ export function IsgFirmsScreen() {
                       (firm.physicianName ?? "–")
                     )}
                   </td>
-                  <td className="px-3 py-1.5 text-center tabular-nums">
+                  <td
+                    data-label="Aylık ziyaret"
+                    className={cn(
+                      "px-3 py-1.5 text-center tabular-nums",
+                      ISG_CARD_TABLE.cell,
+                    )}
+                  >
                     {firm.monthlyVisits}
                   </td>
-                  <td className="px-3 py-1.5 tabular-nums">
+                  <td
+                    data-label="Son ziyaret"
+                    className={cn(
+                      "px-3 py-1.5 tabular-nums",
+                      ISG_CARD_TABLE.cell,
+                    )}
+                  >
                     {formatIsgDate(firm.lastVisitDate)}
                   </td>
                 </tr>
               ))}
               {visible.length === 0 && (
-                <tr>
+                <tr className="max-lg:block">
                   <td
                     colSpan={bulk ? 8 : 7}
-                    className="px-4 py-8 text-center text-muted-foreground"
+                    className="max-lg:block px-4 py-8 text-center text-muted-foreground"
                   >
                     Bu filtreye uyan firma yok.
                   </td>
@@ -890,7 +943,7 @@ function VisitorCell({
   );
 
   return (
-    <>
+    <div>
       {experts ? (
         <select
           value={firm.visitorId ?? ""}
@@ -901,6 +954,7 @@ function VisitorCell({
           className={cn(
             ISG_SELECT_CLASS,
             "h-7 w-40 text-sm",
+            ISG_CARD_TABLE.select,
             !firm.visitorId && "text-muted-foreground",
             isOther(firm.visitorId) && OTHER,
           )}
@@ -951,7 +1005,7 @@ function VisitorCell({
           Listesinde: {listedOnly.map((person) => person.name).join(", ")}
         </span>
       )}
-    </>
+    </div>
   );
 }
 

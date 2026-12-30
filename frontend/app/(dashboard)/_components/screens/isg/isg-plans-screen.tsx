@@ -28,7 +28,7 @@ import {
 } from "@/lib/isg";
 import { cn } from "@/lib/utils";
 
-import { ISG_ZOOM_CLASS } from "./isg-shared";
+import { ISG_CARD_TABLE, ISG_ZOOM_CLASS } from "./isg-shared";
 
 /**
  * İSG → Plan Takibi (yönetici). Tek satırlık özet, sayılı durum çipleri
@@ -466,15 +466,17 @@ function ExpertsView({
       </div>
 
       <div className="rounded-xl border border-border bg-card">
-        <table className="w-full table-fixed text-sm">
-          <colgroup>
+        <table
+          className={cn(ISG_CARD_TABLE.table, "w-full table-fixed text-sm")}
+        >
+          <colgroup className="max-lg:hidden">
             <col />
             <col className="w-48" />
             <col className="w-36" />
             <col className="w-40" />
             <col className="w-64" />
           </colgroup>
-          <thead>
+          <thead className={ISG_CARD_TABLE.head}>
             <tr className="border-b border-border text-left text-xs text-muted-foreground">
               <th className="px-4 py-2 font-medium">Uzman</th>
               <th className="px-2 py-2 font-medium">Firma planı</th>
@@ -483,7 +485,7 @@ function ExpertsView({
               <th className="px-2 py-2" />
             </tr>
           </thead>
-          <tbody>
+          <tbody className={ISG_CARD_TABLE.body}>
             {shown.map((row) => {
               // Çubuk firma bazında: her firma bu ay en az bir kez planlandı mı
               const plannedFirms = row.activeFirms - row.missingFirms;
@@ -493,9 +495,17 @@ function ExpertsView({
               return (
                 <tr
                   key={row.expert.id}
-                  className="border-b border-border last:border-0 hover:bg-muted/40"
+                  className={cn(
+                    ISG_CARD_TABLE.row,
+                    "border-b border-border last:border-0 hover:bg-muted/40",
+                  )}
                 >
-                  <td className="px-4 py-2.5 align-top">
+                  <td
+                    className={cn(
+                      "px-4 py-2.5 align-top",
+                      ISG_CARD_TABLE.title,
+                    )}
+                  >
                     <Link
                       href={calendarHref(row.expert.id)}
                       className="block truncate font-semibold uppercase hover:underline"
@@ -529,13 +539,16 @@ function ExpertsView({
                       )}
                     </div>
                   </td>
-                  <td className="px-2 py-2.5 align-top">
+                  <td
+                    data-label="Firma planı"
+                    className={cn("px-2 py-2.5 align-top", ISG_CARD_TABLE.cell)}
+                  >
                     {row.activeFirms === 0 ? (
                       <span className="text-sm font-medium text-amber-700 dark:text-amber-300">
                         Firma listesi boş
                       </span>
                     ) : (
-                      <>
+                      <div>
                         <div className="tabular-nums">
                           <span className="text-base font-semibold">
                             {plannedFirms}
@@ -546,7 +559,7 @@ function ExpertsView({
                           </span>
                         </div>
                         <div
-                          className="mt-1 h-1.5 w-32 overflow-hidden rounded-full bg-muted"
+                          className="mt-1 h-1.5 w-32 max-lg:ml-auto overflow-hidden rounded-full bg-muted"
                           aria-hidden
                         >
                           <div
@@ -557,22 +570,34 @@ function ExpertsView({
                             style={{ width: `${ratio * 100}%` }}
                           />
                         </div>
-                      </>
+                      </div>
                     )}
                   </td>
                   <td
-                    className="px-2 py-2.5 align-top tabular-nums"
+                    data-label="Ziyaret"
+                    className={cn(
+                      "px-2 py-2.5 align-top tabular-nums",
+                      ISG_CARD_TABLE.cell,
+                    )}
                     title="Planlanan ziyaret / ayda gereken ziyaret"
                   >
-                    <span className="text-base font-semibold">
-                      {row.plannedVisits}
-                    </span>
-                    <span className="text-sm text-muted-foreground">
-                      {" "}
-                      / {row.requiredVisits} ziyaret
+                    <span>
+                      <span className="text-base font-semibold">
+                        {row.plannedVisits}
+                      </span>
+                      <span className="text-sm text-muted-foreground">
+                        {" "}
+                        / {row.requiredVisits} ziyaret
+                      </span>
                     </span>
                   </td>
-                  <td className="px-2 py-2.5 align-top text-sm tabular-nums">
+                  <td
+                    data-label="Gidilen"
+                    className={cn(
+                      "px-2 py-2.5 align-top text-sm tabular-nums",
+                      ISG_CARD_TABLE.cell,
+                    )}
+                  >
                     {row.doneVisits === 0 && row.missedVisits === 0 ? (
                       <span className="text-muted-foreground">–</span>
                     ) : (
@@ -590,8 +615,8 @@ function ExpertsView({
                       </div>
                     )}
                   </td>
-                  <td className="px-2 py-2.5 align-top">
-                    <div className="flex justify-end gap-1">
+                  <td className="px-2 py-2.5 align-top max-lg:block max-lg:w-full max-lg:p-0">
+                    <div className="flex justify-end gap-1 max-lg:gap-2 max-lg:pt-1 max-lg:[&>*]:h-10 max-lg:[&>*]:flex-1">
                       <Link
                         href={calendarHref(row.expert.id)}
                         className={buttonVariants({
@@ -728,7 +753,7 @@ function FirmsView({
             onClick={() => onFilter(active === chip.key ? null : chip.key)}
           />
         ))}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>*]:w-full">
           <select
             value={expertId}
             onChange={(event) => setExpertId(event.target.value)}
@@ -752,34 +777,41 @@ function FirmsView({
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Firma ara"
-              className="h-9 w-56 rounded-lg border border-border bg-background pr-2 pl-8 text-sm"
+              className="h-9 w-56 rounded-lg border border-border bg-background pr-2 pl-8 text-sm max-sm:h-11 max-sm:w-full max-sm:text-base"
             />
           </label>
         </div>
       </div>
 
       <div className="rounded-xl border border-border bg-card">
-        <table className="w-full table-fixed text-sm">
-          <colgroup>
+        <table
+          className={cn(ISG_CARD_TABLE.table, "w-full table-fixed text-sm")}
+        >
+          <colgroup className="max-lg:hidden">
             <col />
             <col className="w-40" />
             <col className="w-96" />
           </colgroup>
-          <thead>
+          <thead className={ISG_CARD_TABLE.head}>
             <tr className="border-b border-border text-left text-xs text-muted-foreground">
               <th className="px-4 py-2 font-medium">Firma</th>
               <th className="px-2 py-2 font-medium">Uzman</th>
               <th className="px-2 py-2 font-medium">Bu ayki ziyaretler</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className={ISG_CARD_TABLE.body}>
             {shown.map((row) => {
               return (
                 <tr
                   key={row.id}
-                  className="border-b border-border last:border-0 hover:bg-muted/40"
+                  className={cn(
+                    ISG_CARD_TABLE.row,
+                    "border-b border-border last:border-0 hover:bg-muted/40",
+                  )}
                 >
-                  <td className="px-4 py-2 align-top">
+                  <td
+                    className={cn("px-4 py-2 align-top", ISG_CARD_TABLE.title)}
+                  >
                     <span
                       className="block truncate font-semibold uppercase"
                       title={row.name}
@@ -801,7 +833,10 @@ function FirmsView({
                       )}
                     </div>
                   </td>
-                  <td className="px-2 py-2 align-top">
+                  <td
+                    data-label="Uzman"
+                    className={cn("px-2 py-2 align-top", ISG_CARD_TABLE.cell)}
+                  >
                     {row.expert ? (
                       <Link
                         href={calendarHref(row.expert.id)}
@@ -813,11 +848,14 @@ function FirmsView({
                       <span className="text-muted-foreground">Atanmamış</span>
                     )}
                   </td>
-                  <td className="px-2 py-2 align-top">
+                  <td
+                    data-label="Bu ayki ziyaretler"
+                    className={cn("px-2 py-2 align-top", ISG_CARD_TABLE.cell)}
+                  >
                     {row.visits.length === 0 ? (
                       <span className="text-muted-foreground">—</span>
                     ) : (
-                      <div className="flex flex-wrap gap-1">
+                      <div className="flex flex-wrap gap-1 max-lg:justify-end">
                         {row.visits.map((visit) => (
                           <span
                             key={visit.date}
