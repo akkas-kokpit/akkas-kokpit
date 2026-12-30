@@ -98,6 +98,11 @@ export function LegalDebtDialog({
       setError("Borçlu müşteri ve alacaklı firma zorunludur.");
       return;
     }
+    // Borçlusu değişmeyen eski kayıt, listede olmasa da düzenlenebilir
+    if (customerId === null && debtorName.trim() !== item?.debtorName) {
+      setError("Borçlu müşteriyi müşteri listesinden seçin.");
+      return;
+    }
     if (!item && !date) {
       setError("Aşama tarihi zorunludur.");
       return;
@@ -334,7 +339,7 @@ export function LegalDebtDialog({
   );
 }
 
-/** Müşteri listesinde arar; listede yoksa yazıldığı gibi kaydedilir */
+/** Müşteri listesinde arar; borçlu yalnızca listeden seçilir */
 function CustomerField({
   value,
   matched,
@@ -350,7 +355,10 @@ function CustomerField({
   onType: (value: string) => void;
   onPick: (customer: LegalDebtCustomer) => void;
 }) {
-  const [results, setResults] = useState<LegalDebtCustomer[]>([]);
+  const [found, setFound] = useState<{ query: string; items: LegalDebtCustomer[]; error?: string }>({
+    query: "",
+    items: [],
+  });
   const [open, setOpen] = useState(false);
   const query = value.trim();
 
@@ -359,8 +367,8 @@ function CustomerField({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       searchLegalDebtCustomers(query)
-        .then((found) => !cancelled && setResults(found))
-        .catch(() => !cancelled && setResults([]));
+        .then((items) => !cancelled && setFound({ query, items }))
+        .catch((e) => !cancelled && setFound({ query, items: [], error: readableError(e) }));
     }, 250);
     return () => {
       cancelled = true;
@@ -368,7 +376,11 @@ function CustomerField({
     };
   }, [query, open, matched]);
 
-  const visible = open && !matched && query.length >= 2 && results.length > 0;
+  const visible = open && !matched && query.length >= 2;
+  const message =
+    found.query !== query
+      ? "Müşteri listesinde aranıyor…"
+      : (found.error ?? (found.items.length === 0 ? "Bu adla müşterimiz yok." : null));
   return (
     <div
       className="relative sm:col-span-2"
@@ -383,7 +395,7 @@ function CustomerField({
         hint={
           matched
             ? "Müşteri listesinden seçildi."
-            : "Yazınca müşteri listesinden öneriler gelir. Listede yoksa yazdığınız gibi kaydedilir."
+            : "En az 2 harf yazıp müşteri listesinden seçin."
         }
       >
         <input
@@ -401,7 +413,7 @@ function CustomerField({
       </Field>
       {visible && (
         <ul className="absolute inset-x-0 top-[4.25rem] z-10 max-h-60 overflow-y-auto rounded-lg border border-border bg-card py-1 shadow-lg">
-          {results.map((customer) => (
+          {found.items.map((customer) => (
             <li key={customer.id}>
               <button
                 type="button"
@@ -418,6 +430,7 @@ function CustomerField({
               </button>
             </li>
           ))}
+          {message && <li className="px-3 py-2 text-xs text-muted-foreground">{message}</li>}
         </ul>
       )}
     </div>

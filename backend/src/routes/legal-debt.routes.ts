@@ -33,7 +33,13 @@ const manage = requirePermission("legal-debts:manage");
 legalDebtRouter.get("/", view, c.list);
 legalDebtRouter.post("/", manage, validate(createLegalDebtSchema), c.create);
 legalDebtRouter.get("/options", manage, c.options);
-legalDebtRouter.get("/customers", manage, validate(searchLegalDebtCustomersSchema), c.searchCustomers);
+// Müşteri listesinde arama Hukuki Dosyalar ve Özel Dosyalar formlarında da kullanılır
+legalDebtRouter.get(
+    "/customers",
+    requirePermission("legal-debts:manage", "legal-cases:manage", "legal-private:manage"),
+    validate(searchLegalDebtCustomersSchema),
+    c.searchCustomers,
+);
 legalDebtRouter.post("/export", view, validate(exportLegalDebtsSchema), c.exportExcel);
 legalDebtRouter.post("/import/preview", manage, customerImportUpload, c.previewImport);
 legalDebtRouter.post("/import", manage, validate(importLegalDebtsSchema), c.importExcel);

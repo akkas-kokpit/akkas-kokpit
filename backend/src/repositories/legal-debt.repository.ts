@@ -161,6 +161,10 @@ export class LegalDebtRepository {
         return prisma.customer.count({ where: { id } });
     }
 
+    findCustomer(id: number) {
+        return prisma.customer.findFirst({ where: { id, isActive: true }, select: { name: true } });
+    }
+
     /** Müşteri listesi: ziyaret raporundaki firma önerisiyle aynı kayıtlar (customer.routes.ts → searchRegistry) */
     searchCustomers(query: string) {
         const words = normalizeSearch(query).split(" ").filter(Boolean).slice(0, 6);

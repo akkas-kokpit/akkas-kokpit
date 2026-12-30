@@ -113,10 +113,11 @@ export const updateLegalLawyerSchema = z.object({
 /* ---------------------------------- Davalar -------------------------------- */
 
 const caseFields = {
-    /** Dosya ya grup firmasının (companyId) ya da müşterinindir (clientName) */
+    /** Dosya ya grup firmasının (companyId) ya da müşterinindir: listeden (customerId) ya da elle yazılmış (clientName) */
     companyId: id.nullable().optional(),
+    customerId: id.nullable().optional(),
     clientName: optionalText(200),
-    /** Yalnızca özel dosyada: dosya muhatabı */
+    /** Yalnızca özel dosyada: dosya muhatabı çalışansa */
     personId: id.nullable().optional(),
     subject: optionalText(300),
     followState: z.enum(LEGAL_FOLLOW_STATES).nullable().optional(),
@@ -217,6 +218,7 @@ export const exportLegalCasesSchema = z.object({
 const importRow = z
     .object({
         companyId: id.nullable(),
+        customerId: id.nullable(),
         clientName: z.string().trim().min(1).max(200).nullable(),
         lawyerId: id.nullable(),
         type: caseType,
@@ -236,7 +238,7 @@ const importRow = z
         notes: z.array(z.string().trim().min(1).max(5000)).max(5),
     })
     .strict()
-    .refine((row) => (row.companyId === null) !== (row.clientName === null), {
+    .refine((row) => [row.companyId, row.customerId, row.clientName].filter((owner) => owner !== null).length === 1, {
         message: "Dosyanın firması ya da müşterisi seçilmelidir.",
         path: ["companyId"],
     });

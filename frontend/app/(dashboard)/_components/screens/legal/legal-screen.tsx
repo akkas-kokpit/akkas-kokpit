@@ -25,6 +25,7 @@ import {
   CASE_STATUS_LABELS,
   CASE_TYPE_LABELS,
   LEGAL_WARNING_DAYS,
+  caseClients,
   clientNames,
   downloadLegalExcel,
   fetchLegalCases,
@@ -33,6 +34,7 @@ import {
   isActiveCase,
   lawyerCovers,
   legalDueStatus,
+  ownerChoiceKey,
   ownerKey,
   ownerName,
   moneyLabel,
@@ -41,6 +43,7 @@ import {
   type LegalCaseType,
   type LegalCompany,
   type LegalLawyer,
+  typedNames,
 } from "@/lib/legal";
 import { cn } from "@/lib/utils";
 
@@ -173,6 +176,8 @@ export function LegalScreen() {
 
   const active = scoped.filter(isActiveCase);
   const clients = useMemo(() => clientNames(data?.cases ?? []), [data]);
+  const caseOwners = useMemo(() => caseClients(data?.cases ?? []), [data]);
+  const typed = useMemo(() => typedNames(data?.cases ?? []), [data]);
   const query = search.trim().toLocaleLowerCase("tr");
   const matching = scoped.filter((item) => {
     if (type && item.type !== type) return false;
@@ -307,6 +312,7 @@ export function LegalScreen() {
         <LegalCaseImport
           companies={data.companies}
           lawyers={data.lawyers}
+          typed={typed}
           onClose={() => setImporting(false)}
           onImported={({ count, skipped }) => {
             setImporting(false);
@@ -420,11 +426,14 @@ export function LegalScreen() {
         <LegalCaseDialog
           item={null}
           companies={data.companies}
-          clients={clients}
           lawyers={data.lawyers}
+          typed={typed}
           lockedLawyerId={canManageAll ? undefined : ownLawyerId}
           defaults={{
-            owner,
+            owner:
+              [...data.companies.map((c) => ({ name: c.name, companyId: c.id })), ...caseOwners].find(
+                (item) => ownerChoiceKey(item) === owner,
+              ) ?? null,
             lawyerId: lawyerValue && lawyerValue !== NO_LAWYER ? Number(lawyerValue) : null,
           }}
           onClose={() => setAdding(false)}
