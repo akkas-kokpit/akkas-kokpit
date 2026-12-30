@@ -54,6 +54,7 @@ export function LegalDebtDialog({
   const [fileNo, setFileNo] = useState("");
   const [customerStatus, setCustomerStatus] = useState<LegalCustomerStatus | "">(item?.customerStatus ?? "");
   const [noticeDelivery, setNoticeDelivery] = useState<LegalNoticeDelivery | "">(item?.noticeDelivery ?? "");
+  const [noticeDate, setNoticeDate] = useState(item?.noticeDate ?? "");
   const [noticeSentAt, setNoticeSentAt] = useState(item?.noticeSentAt ?? "");
   const [noticeDeliveredAt, setNoticeDeliveredAt] = useState(item?.noticeDeliveredAt ?? "");
   const [noticeAmount, setNoticeAmount] = useState(moneyInput(item?.noticeAmount ?? null));
@@ -104,7 +105,7 @@ export function LegalDebtDialog({
       return;
     }
     if (!item && !date) {
-      setError("Aşama tarihi zorunludur.");
+      setError(`${DEBT_STAGE_LABELS[stage]} tarihi zorunludur.`);
       return;
     }
     const amounts = [parseMoney(noticeAmount), parseMoney(accelerationAmount), parseSignedMoney(balance)] as const;
@@ -121,6 +122,8 @@ export function LegalDebtDialog({
       collectorId: collectorId ? Number(collectorId) : null,
       customerStatus: customerStatus || null,
       noticeDelivery: noticeDelivery || null,
+      // Yeni ihtarda ihtar tarihi, aşamanın tarihidir
+      noticeDate: (!item && stage === "NOTICE" ? date : noticeDate) || null,
       noticeSentAt: noticeSentAt || null,
       noticeDeliveredAt: (noticeDelivery === "DELIVERED" && noticeDeliveredAt) || null,
       noticeAmount: amounts[0] ?? null,
@@ -204,9 +207,11 @@ export function LegalDebtDialog({
               </select>
             </Field>
             <Field
-              label={stage === "NOTICE" ? "İhtarın gönderildiği tarih" : `${DEBT_STAGE_LABELS[stage]} tarihi`}
+              label={`${DEBT_STAGE_LABELS[stage]} tarihi`}
               required
-              error={fieldErrors.date}>
+              error={fieldErrors.date}
+              hint={stage === "NOTICE" ? "İhtarın üzerinde yazan tarih." : undefined}
+            >
               <input type="date" className={inputClass} value={date} disabled={busy} onChange={(e) => setDate(e.target.value)} />
             </Field>
             {stage !== "NOTICE" && (
@@ -255,18 +260,31 @@ export function LegalDebtDialog({
             onChange={(e) => setBalance(e.target.value)}
           />
         </Field>
-        {/* Yeni ihtarda yukarıdaki aşama tarihi zaten gönderildiği tarihtir */}
+        {/* Yeni ihtarda ihtar tarihi yukarıda, aşamayla birlikte girilir */}
         {(item || stage !== "NOTICE") && (
-          <Field label="İhtarın gönderildiği tarih" error={fieldErrors.noticeSentAt}>
+          <Field label="İhtar tarihi" error={fieldErrors.noticeDate} hint="İhtarın üzerinde yazan tarih.">
             <input
               type="date"
               className={inputClass}
-              value={noticeSentAt}
+              value={noticeDate}
               disabled={busy}
-              onChange={(e) => setNoticeSentAt(e.target.value)}
+              onChange={(e) => setNoticeDate(e.target.value)}
             />
           </Field>
         )}
+        <Field
+          label="Gönderildiği tarih"
+          error={fieldErrors.noticeSentAt}
+          hint="Noterden ya da postayla yola çıktığı gün. Sonradan girilebilir."
+        >
+          <input
+            type="date"
+            className={inputClass}
+            value={noticeSentAt}
+            disabled={busy}
+            onChange={(e) => setNoticeSentAt(e.target.value)}
+          />
+        </Field>
         <Field label="İhtar tebliği">
           <select
             className={inputClass}
@@ -279,7 +297,7 @@ export function LegalDebtDialog({
           </select>
         </Field>
         {noticeDelivery === "DELIVERED" && (
-          <Field label="Tebliğ edildiği tarih" error={fieldErrors.noticeDeliveredAt} hint="Karşı tarafın eline geçtiği gün.">
+          <Field label="Tebliğ tarihi" error={fieldErrors.noticeDeliveredAt} hint="Tebliğ belgesindeki tarih.">
             <input
               type="date"
               className={inputClass}

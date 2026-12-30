@@ -226,7 +226,8 @@ function DebtDetail({ id }: { id: number }) {
             value={moneyLabel(debt.noticeAmount)}
             sub={debt.accelerationAmount !== null ? `Muacceliyet: ${moneyLabel(debt.accelerationAmount)}` : null}
           />
-          <Info label="İhtarın gönderildiği tarih" value={dateLabel(debt.noticeSentAt)} />
+          <Info label="İhtar tarihi" value={dateLabel(debt.noticeDate)} />
+          <Info label="Gönderildiği tarih" value={dateLabel(debt.noticeSentAt)} />
           <Info label="Tebliğ tarihi" value={deliveryLabel(debt)} />
           <Info label="Tahsil edilen" value={moneyLabel(debt.collected)} />
           <Info label="Alacaklı firma" value={debt.company.name} />

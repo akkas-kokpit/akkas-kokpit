@@ -127,7 +127,7 @@ export class LegalDebtRepository {
         await prisma.legalCase.updateMany({ where: { debtId, deletedAt: null }, data: { debtId: null } });
     }
 
-    /** İhtar aşamasının tarihi, formdaki "gönderildiği tarih" ile aynı kalır */
+    /** İhtar aşamasının tarihi, formdaki "ihtar tarihi" ile aynı kalır */
     async setNoticeStepDate(debtId: number, date: Date | null, updatedById: number): Promise<void> {
         await prisma.legalDebtStep.updateMany({
             where: { debtId, stage: "NOTICE", deletedAt: null },
