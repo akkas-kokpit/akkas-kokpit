@@ -6,16 +6,20 @@ import { validate } from "../middlewares/validate.js";
 import { isgTrackingController as c } from "../modules/isg-tracking/isg-tracking.module.js";
 import {
     createIsgCalibrationSchema,
+    createIsgInsuranceSchema,
     createIsgMachineSchema,
     createIsgMaintenanceSchema,
+    createIsgPeriodicControlSchema,
     createIsgTrainingSchema,
     createIsgTrainingTypeSchema,
     exportIsgTrackingSchema,
     isgTrackingFileSchema,
     isgTrackingIdSchema,
     updateIsgCalibrationSchema,
+    updateIsgInsuranceSchema,
     updateIsgMachineSchema,
     updateIsgMaintenanceSchema,
+    updateIsgPeriodicControlSchema,
     updateIsgTrainingSchema,
     updateIsgTrainingTypeSchema,
 } from "../schemas/isg-tracking.schema.js";
@@ -74,16 +78,37 @@ isgTrackingRouter.post(
     validate(createIsgCalibrationSchema),
     c.createCalibration,
 );
+isgTrackingRouter.post(
+    "/machines/:id/periodic-controls",
+    view,
+    manage,
+    validate(createIsgPeriodicControlSchema),
+    c.createPeriodicControl,
+);
+isgTrackingRouter.post("/machines/:id/insurances", view, manage, validate(createIsgInsuranceSchema), c.createInsurance);
 
-/* ---------------------------- Bakım ve kalibrasyon --------------------------- */
+/* -------------------- Bakım, kalibrasyon, periyodik kontrol -------------------- */
 
 isgTrackingRouter.patch("/maintenances/:id", view, manage, validate(updateIsgMaintenanceSchema), c.updateMaintenance);
 isgTrackingRouter.delete("/maintenances/:id", view, manage, validate(isgTrackingIdSchema), c.deleteMaintenance);
 isgTrackingRouter.patch("/calibrations/:id", view, manage, validate(updateIsgCalibrationSchema), c.updateCalibration);
 isgTrackingRouter.delete("/calibrations/:id", view, manage, validate(isgTrackingIdSchema), c.deleteCalibration);
+isgTrackingRouter.patch(
+    "/periodic-controls/:id",
+    view,
+    manage,
+    validate(updateIsgPeriodicControlSchema),
+    c.updatePeriodicControl,
+);
+isgTrackingRouter.delete("/periodic-controls/:id", view, manage, validate(isgTrackingIdSchema), c.deletePeriodicControl);
+
+/* ---------------------------------- Sigorta --------------------------------- */
+
+isgTrackingRouter.patch("/insurances/:id", view, manage, validate(updateIsgInsuranceSchema), c.updateInsurance);
+isgTrackingRouter.delete("/insurances/:id", view, manage, validate(isgTrackingIdSchema), c.deleteInsurance);
 
 /* --------------------------------- Dosyalar --------------------------------- */
-/* kind: trainings | machines | maintenances | calibrations.
+/* kind: trainings | machines | maintenances | calibrations | periodic-controls | insurances.
    Yetki ve parametre kontrolü dosya yüklemeden önce yapılır. */
 
 isgTrackingRouter.post(
