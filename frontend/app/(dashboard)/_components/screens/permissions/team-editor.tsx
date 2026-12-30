@@ -592,6 +592,15 @@ function TeamForm({
             </option>
           ))}
         </select>
+        {manager && (
+          <PersonRoles
+            person={manager}
+            roles={roles}
+            teamId={team?.id ?? null}
+            getsTeamRole={selectedRoles.length > 0}
+            thisTeamRoles={selectedRoles}
+          />
+        )}
         {managerLeft && !managerId && (
           <p className="text-xs font-medium text-warning">
             Önceki yönetici işten ayrıldı. Ekibi kaydetmek için yeni bir yönetici seç.
@@ -705,14 +714,23 @@ function TeamForm({
               >
                 {initials(person)}
               </span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-sm font-medium">{fullName(person)}</span>
-                <span className="truncate text-xs text-subtle">
-                  {others.length > 0 ? `Ayrıca: ${others.join(", ")}` : "Sadece bu ekipte"}
+              <span className="flex min-w-0 flex-1 flex-col gap-1.5 xl:flex-row xl:items-center xl:gap-4">
+                <span className="flex min-w-0 flex-col xl:w-44 xl:shrink-0">
+                  <span className="truncate text-sm font-medium">{fullName(person)}</span>
+                  <span className="truncate text-xs text-subtle">
+                    {others.length > 0 ? `Ayrıca: ${others.join(", ")}` : "Sadece bu ekipte"}
+                  </span>
                 </span>
+                <PersonRoles
+                  person={personById.get(person.id)}
+                  roles={roles}
+                  teamId={team?.id ?? null}
+                  getsTeamRole={selectedRoles.some((role) => !isBlocked(person.id, role.id))}
+                />
               </span>
               {selectedRoles.length > 0 && (
-                <span className="flex max-w-[60%] flex-wrap justify-end gap-1.5">
+                <span className="flex max-w-[45%] flex-wrap items-center justify-end gap-1.5">
+                  <span className="hidden text-xs text-subtle md:inline">Bu ekipten:</span>
                   {selectedRoles.map((role) => {
                     const off = isBlocked(person.id, role.id);
                     return (
@@ -731,7 +749,7 @@ function TeamForm({
                           "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors",
                           off
                             ? "border-destructive/40 bg-destructive/5 text-destructive"
-                            : "border-border text-muted-foreground hover:border-destructive/40 hover:text-destructive",
+                            : "border-dashed border-chart-4 text-chart-4 hover:border-destructive/40 hover:text-destructive",
                         )}
                       >
                         {off ? <X className="size-3" aria-hidden /> : <Check className="size-3" aria-hidden />}
@@ -831,5 +849,76 @@ function TeamForm({
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * Kişinin aldığı roller: kendi rolleri (dolu) ve diğer ekiplerinden gelenler
+ * (kesik çizgili). Bu ekibin rolleri üye satırında ayrı düğmelerle görünür;
+ * yöneticide `thisTeamRoles` ile buraya eklenir.
+ */
+function PersonRoles({
+  person,
+  roles,
+  teamId,
+  getsTeamRole,
+  thisTeamRoles = [],
+}: {
+  person: UserAccess | undefined;
+  roles: Role[];
+  /** null: henüz kaydedilmemiş ekip */
+  teamId: number | null;
+  /** Bu ekipten en az bir rol alıyor: "Rolü yok" yazılmaz */
+  getsTeamRole: boolean;
+  thisTeamRoles?: Role[];
+}) {
+  if (!person) return null;
+
+  const own = roles.filter((role) => person.roleIds.includes(role.id));
+  // Bu ekibin kayıtlı rolleri sayılmaz: ekrandaki (kaydedilmemiş) seçim geçerli
+  const fromOtherTeams = (person.teamRoles ?? [])
+    .filter((item) => item.teamId !== teamId)
+    .flatMap((item) => {
+      const role = roles.find((r) => r.id === item.roleId);
+      return role ? [{ role, teamId: item.teamId, teamName: item.teamName }] : [];
+    });
+
+  if (own.length === 0 && fromOtherTeams.length === 0 && !getsTeamRole) {
+    return <span className="text-xs text-warning">Hiç rolü yok</span>;
+  }
+
+  return (
+    <ul aria-label={`${fullName(person)} rolleri`} className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <li className="text-xs text-subtle">{own.length > 0 ? "Kendi rolleri:" : "Kendi rolü yok"}</li>
+      {own.map((role) => (
+        <li
+          key={role.id}
+          title={`"${role.name}" kişinin kendi rolü. Kullanıcı rolleri ya da Yetki matrisinden değişir.`}
+          className="inline-block rounded-xl bg-accent px-2.5 py-0.5 text-xs font-medium text-accent-foreground"
+        >
+          {role.name}
+        </li>
+      ))}
+      {fromOtherTeams.map(({ role, teamId: id, teamName }) => (
+        <li
+          key={`${id}-${role.id}`}
+          title={`"${role.name}" rolü ${teamName} ekibinden geliyor.`}
+          className="inline-block rounded-xl border border-dashed border-chart-4 px-2.5 py-0.5 text-xs text-chart-4"
+        >
+          <span className="font-medium">{role.name}</span>
+          <span className="ml-1 text-muted-foreground">· {teamName}</span>
+        </li>
+      ))}
+      {thisTeamRoles.map((role) => (
+        <li
+          key={`bu-${role.id}`}
+          title={`"${role.name}" bu ekipten geliyor. Yönetici ekibin bütün rollerini alır.`}
+          className="inline-block rounded-xl border border-dashed border-chart-4 px-2.5 py-0.5 text-xs text-chart-4"
+        >
+          <span className="font-medium">{role.name}</span>
+          <span className="ml-1 text-muted-foreground">· bu ekipten</span>
+        </li>
+      ))}
+    </ul>
   );
 }
