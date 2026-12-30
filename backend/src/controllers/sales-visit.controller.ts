@@ -77,6 +77,29 @@ export class SalesVisitController {
     }
   };
 
+  /** Kendi geçmiş görüşmeleri, en yeni üstte */
+  getMyPastVisits = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { q, exclude, offset } = req.query;
+      const result = await this.salesVisitService.getMyPastVisits(
+        requireUserId(req),
+        {
+          query: typeof q === "string" ? q : undefined,
+          excludeDate: typeof exclude === "string" ? exclude : undefined,
+          offset: Number(offset ?? 0),
+        },
+      );
+
+      res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   /** Bildirim: gönderilmemiş ziyaret günleri */
   getUnsentDays = async (
     req: Request,

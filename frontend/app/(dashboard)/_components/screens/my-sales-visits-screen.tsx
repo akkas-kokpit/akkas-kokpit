@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 
 import { ContactLine } from "./sales-visits/contact-line";
 import { MeetingTypeBadge } from "./sales-visits/meeting-type-badge";
+import { PastVisits } from "./sales-visits/past-visits";
 import { ServiceChips } from "./sales-visits/service-chips";
 import { VisitAttachments } from "./sales-visits/visit-attachments";
 import { VisitFormPanel } from "./sales-visits/visit-form-panel";
@@ -212,7 +213,7 @@ export function MySalesVisitsScreen() {
   }
 
   return (
-    <div className="person-card-scale page-fit flex min-w-0 flex-col gap-5 lg:gap-2.5">
+    <div className="person-card-scale page-fit flex min-w-0 flex-col gap-5 lg:gap-2.5 lg:overflow-y-auto lg:p-px">
       {/* Başlık: dar ekranda düğmeler alta iner ve tam genişlik olur */}
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-4 sm:px-6 lg:shrink-0 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0">
         <div className="flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-baseline lg:gap-2">
@@ -358,7 +359,9 @@ export function MySalesVisitsScreen() {
             >
               {isDraft
                 ? visits.length === 0
-                  ? "Bu gün için henüz ziyaret eklemedin."
+                  ? isToday
+                    ? "Bugün için henüz ziyaret eklemedin."
+                    : "Bu gün için henüz ziyaret eklemedin."
                   : "Ziyaretlerin henüz gönderilmedi. Gün sonunda raporu gönder."
                 : null}
             </span>
@@ -385,34 +388,26 @@ export function MySalesVisitsScreen() {
         aria-label="Ziyaretler"
         aria-busy={isLoading}
         className={cn(
-          // Bilgisayarda yalnız ziyaret listesi kayar
-          "flex min-w-0 flex-col gap-2 transition-opacity lg:relative lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:p-px",
+          // Bilgisayarda çok ziyaret varsa günün listesi kendi içinde kayar
+          "flex min-w-0 flex-col gap-2 transition-opacity lg:relative lg:max-h-[40dvh] lg:shrink-0 lg:overflow-y-auto lg:p-px",
+          // Boş taslak günde üstteki satır yeterli
+          day && isDraft && visits.length === 0 && "hidden",
           isLoading && day && "pointer-events-none opacity-60",
         )}
       >
         {isLoading && !day ? (
           <div
             role="status"
-            className="rounded-xl border border-border bg-card px-5 py-10 text-center text-sm text-muted-foreground"
+            className="rounded-xl border border-border bg-card px-5 py-4 text-center text-sm text-muted-foreground"
           >
             <Loader2 className="mx-auto mb-2 size-5 animate-spin" aria-hidden />
             Ziyaretler yükleniyor…
           </div>
         ) : visits.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-input bg-card px-5 py-10 text-center">
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-input bg-card px-5 py-3 text-center">
             <p className="text-sm text-muted-foreground">
               Bu gün için kayıtlı ziyaret yok.
             </p>
-            {isDraft && !panel && (
-              <Button
-                variant="outline"
-                onClick={() => setPanel({ mode: "create" })}
-                className="h-9 gap-2"
-              >
-                <Plus className="size-4" aria-hidden />
-                İlk ziyareti ekle
-              </Button>
-            )}
           </div>
         ) : (
           visits.map((visit) => (
@@ -429,6 +424,8 @@ export function MySalesVisitsScreen() {
           ))
         )}
       </section>
+
+      <PastVisits openDate={date} onOpenDay={changeDate} />
 
       {panel && (
         <SidePanel

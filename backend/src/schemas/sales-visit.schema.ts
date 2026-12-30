@@ -249,6 +249,15 @@ export const listSalesVisitsSchema = z.object({
     }),
 });
 
+/** Satışçının kendi geçmiş görüşmeleri: en yeni üstte, sayfa sayfa */
+export const myPastSalesVisitsSchema = z.object({
+  query: z.object({
+    q: z.string().trim().max(200).optional(),
+    /** Ekranda zaten açık olan gün listede tekrar gösterilmez */
+    exclude: dateString.optional(),
+    offset: z.coerce.number().int().min(0).max(100000).optional(),
+  }),
+});
 export const searchSalesVisitsSchema = z.object({
   query: z.object({
     q: z.string().trim().min(1, "Arama metni zorunludur.").max(200),

@@ -201,6 +201,26 @@ export async function fetchMyDay(date: string): Promise<MyDay> {
   return result.day;
 }
 
+/** Geçmiş görüşme; dayStatus: o gün gönderilmiş mi */
+export type PastVisit = SalesVisit & { dayStatus: DayStatus };
+
+/**
+ * Kendi görüşmelerim, en yeni üstte (sayfa sayfa). excludeDate: ekranda açık
+ * olan gün; arama yapılırken o gün de aranır.
+ */
+export async function fetchMyPastVisits(options: {
+  query?: string;
+  excludeDate?: string;
+  offset?: number;
+}): Promise<{ visits: PastVisit[]; total: number }> {
+  if (USE_MOCK) return { visits: [], total: 0 };
+  const params = new URLSearchParams();
+  if (options.query) params.set("q", options.query);
+  if (options.excludeDate) params.set("exclude", options.excludeDate);
+  if (options.offset) params.set("offset", String(options.offset));
+  return apiFetch(`/sales-visits/mine?${params}`);
+}
+
 export async function createVisit(input: VisitInput): Promise<SalesVisit> {
   if (USE_MOCK) return mock.create(input);
   const result = await apiFetch<{ visit: SalesVisit }>("/sales-visits", {
