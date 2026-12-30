@@ -12,13 +12,13 @@ const BASE = "/isg-tracking";
 
 /* --------------------------------- Türler --------------------------------- */
 
-export type IsgMaintenanceType = "MONTHLY" | "ANNUAL" | "PERIODIC_CHECK" | "BREAKDOWN";
+/** Periyodik kontrol bakım tipi değil; ayrı takip edilir (IsgPeriodicControl) */
+export type IsgMaintenanceType = "MONTHLY" | "ANNUAL" | "BREAKDOWN";
 export type IsgCalibrationResult = "PASSED" | "FAILED";
 
 export const MAINTENANCE_TYPE_LABELS: Record<IsgMaintenanceType, string> = {
   MONTHLY: "Aylık bakım",
   ANNUAL: "Yıllık bakım",
-  PERIODIC_CHECK: "Periyodik kontrol",
   BREAKDOWN: "Arıza bakımı",
 };
 
@@ -74,6 +74,31 @@ export type IsgCalibration = {
   file: IsgFileInfo | null;
 };
 
+/** Periyodik kontrol (yasal muayene) */
+export type IsgPeriodicControl = {
+  id: number;
+  machineId: number;
+  controlDate: string;
+  result: IsgCalibrationResult;
+  nextDate: string | null;
+  performedBy: string | null;
+  reportNo: string | null;
+  note: string | null;
+  file: IsgFileInfo | null;
+};
+
+/** Sigorta poliçesi; her yenilemede yeni kayıt */
+export type IsgInsurancePolicy = {
+  id: number;
+  machineId: number;
+  insurer: string;
+  policyNo: string | null;
+  startDate: string;
+  endDate: string;
+  note: string | null;
+  file: IsgFileInfo | null;
+};
+
 export type IsgMachine = {
   id: number;
   name: string;
@@ -86,6 +111,7 @@ export type IsgMachine = {
   warrantyMonths: number | null;
   warrantyEndDate: string | null;
   requiresCalibration: boolean;
+  requiresPeriodicControl: boolean;
   note: string | null;
   contract: IsgFileInfo | null;
   isActive: boolean;
@@ -93,6 +119,10 @@ export type IsgMachine = {
   maintenances: IsgMaintenance[];
   /** Yeniden eskiye */
   calibrations: IsgCalibration[];
+  /** Yeniden eskiye */
+  periodicControls: IsgPeriodicControl[];
+  /** Başlangıcı yeniden eskiye; ilki geçerli poliçe */
+  insurancePolicies: IsgInsurancePolicy[];
 };
 
 export type TrainingInput = {
@@ -114,6 +144,24 @@ export type MachineInput = {
   purchaseDate: string | null;
   warrantyMonths: number | null;
   requiresCalibration: boolean;
+  requiresPeriodicControl: boolean;
+  note: string | null;
+};
+
+export type PeriodicControlInput = {
+  controlDate: string;
+  result: IsgCalibrationResult;
+  nextDate: string | null;
+  performedBy: string | null;
+  reportNo: string | null;
+  note: string | null;
+};
+
+export type InsuranceInput = {
+  insurer: string;
+  policyNo: string | null;
+  startDate: string;
+  endDate: string;
   note: string | null;
 };
 
@@ -135,8 +183,15 @@ export type CalibrationInput = {
 };
 
 /** Dosya yüklenen kayıt türü (backend'deki :kind) */
-export type IsgFileKind = "trainings" | "machines" | "maintenances" | "calibrations";
-export type IsgExportSheet = "trainings" | "machines" | "maintenance";
+export type IsgFileKind =
+  | "trainings"
+  | "machines"
+  | "maintenances"
+  | "calibrations"
+  | "periodic-controls"
+  | "insurances";
+/** trainings: Personel Eğitimleri, maintenance: Bakım ve Kalibrasyon (makineler dahil) */
+export type IsgExportSheet = "trainings" | "maintenance";
 
 export const ISG_FILE_ACCEPT = ".pdf,.jpg,.jpeg,.png";
 export const ISG_FILE_MAX_SIZE = 10 * 1024 * 1024;
@@ -197,14 +252,19 @@ export function nextMaintenanceDate(machine: IsgMachine): string | null {
   return machine.maintenances.find((item) => item.nextDate)?.nextDate ?? null;
 }
 
-/** Makinenin kalibrasyon durumu (son kayda göre) */
-export function calibrationState(
-  machine: IsgMachine,
-  today = todayString(),
-): { label: string; status: DueStatus; nextDate: string | null } {
-  const last = machine.calibrations[0];
+export type CheckState = { label: string; status: DueStatus; nextDate: string | null };
+
+/**
+ * Kalibrasyon ve periyodik kontrol durumu (son kayda göre): kayıt yoksa ve
+ * gerekiyorsa "Yapılmadı", son sonuç uygun değilse "Uygun değil", değilse sonraki tarihe göre.
+ */
+function checkState(
+  last: IsgCalibration | IsgPeriodicControl | undefined,
+  required: boolean,
+  today: string,
+): CheckState {
   if (!last) {
-    return machine.requiresCalibration
+    return required
       ? { label: "Yapılmadı", status: "OVERDUE", nextDate: null }
       : { label: "Gerekmiyor", status: "NONE", nextDate: null };
   }
@@ -214,6 +274,47 @@ export function calibrationState(
   const label =
     status === "OVERDUE" ? "Süresi geçti" : status === "SOON" ? "Yaklaşıyor" : "Yapıldı";
   return { label, status, nextDate: last.nextDate };
+}
+
+export function calibrationState(machine: IsgMachine, today = todayString()): CheckState {
+  return checkState(machine.calibrations[0], machine.requiresCalibration, today);
+}
+
+export function periodicControlState(machine: IsgMachine, today = todayString()): CheckState {
+  return checkState(machine.periodicControls[0], machine.requiresPeriodicControl, today);
+}
+
+/** Geçerli poliçe: başlangıcı en yeni olan */
+export function currentPolicy(machine: IsgMachine): IsgInsurancePolicy | null {
+  return machine.insurancePolicies[0] ?? null;
+}
+
+/** Makinenin bütün durumları: tablo, filtreler ve üstteki kartlar bunu kullanır */
+export type MachineStatuses = {
+  warranty: DueStatus;
+  insurance: DueStatus;
+  /** Sonraki bakım tarihi (sonraki tarihi girilmiş son bakımdan) */
+  nextMaintenance: string | null;
+  maintenance: DueStatus;
+  periodic: CheckState;
+  calibration: CheckState;
+};
+
+export function machineStatuses(machine: IsgMachine, today = todayString()): MachineStatuses {
+  const next = nextMaintenanceDate(machine);
+  return {
+    warranty: dueStatus(machine.warrantyEndDate, today),
+    insurance: dueStatus(currentPolicy(machine)?.endDate ?? null, today),
+    nextMaintenance: next,
+    maintenance: dueStatus(next, today),
+    periodic: periodicControlState(machine, today),
+    calibration: calibrationState(machine, today),
+  };
+}
+
+/** Süresi geçmiş ya da 30 gün içinde dolacak */
+export function needsAttention(status: DueStatus): boolean {
+  return status === "OVERDUE" || status === "SOON";
 }
 
 /** "36 ay" → "3 yıl", "18 ay" → "1 yıl 6 ay" */
@@ -340,6 +441,52 @@ export async function updateIsgCalibration(id: number, input: CalibrationInput):
   return data.calibration;
 }
 
+export async function createIsgPeriodicControl(
+  machineId: number,
+  input: PeriodicControlInput,
+): Promise<IsgPeriodicControl> {
+  const data = await apiFetch<{ periodicControl: IsgPeriodicControl }>(
+    `${BASE}/machines/${machineId}/periodic-controls`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+  return data.periodicControl;
+}
+
+export async function updateIsgPeriodicControl(
+  id: number,
+  input: PeriodicControlInput,
+): Promise<IsgPeriodicControl> {
+  const data = await apiFetch<{ periodicControl: IsgPeriodicControl }>(`${BASE}/periodic-controls/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+  return data.periodicControl;
+}
+
+export async function deleteIsgPeriodicControl(id: number): Promise<void> {
+  await apiFetch<null>(`${BASE}/periodic-controls/${id}`, { method: "DELETE" });
+}
+
+export async function createIsgInsurance(machineId: number, input: InsuranceInput): Promise<IsgInsurancePolicy> {
+  const data = await apiFetch<{ insurance: IsgInsurancePolicy }>(`${BASE}/machines/${machineId}/insurances`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return data.insurance;
+}
+
+export async function updateIsgInsurance(id: number, input: InsuranceInput): Promise<IsgInsurancePolicy> {
+  const data = await apiFetch<{ insurance: IsgInsurancePolicy }>(`${BASE}/insurances/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+  return data.insurance;
+}
+
+export async function deleteIsgInsurance(id: number): Promise<void> {
+  await apiFetch<null>(`${BASE}/insurances/${id}`, { method: "DELETE" });
+}
+
 export async function deleteIsgCalibration(id: number): Promise<void> {
   await apiFetch<null>(`${BASE}/calibrations/${id}`, { method: "DELETE" });
 }
@@ -398,7 +545,6 @@ export async function openIsgFile(kind: IsgFileKind, id: number, fileName: strin
 
 const EXPORT_FILE_NAMES: Record<IsgExportSheet, string> = {
   trainings: "isg-personel-egitimleri",
-  machines: "isg-makineler",
   maintenance: "isg-bakim-kalibrasyon",
 };
 

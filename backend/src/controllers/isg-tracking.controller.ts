@@ -6,14 +6,18 @@ import { auditLogService } from "../services/audit-log.service.js";
 import type { IsgTrackingService } from "../services/isg-tracking.service.js";
 import type {
     CreateIsgCalibrationInput,
+    CreateIsgInsuranceInput,
     CreateIsgMachineInput,
     CreateIsgMaintenanceInput,
+    CreateIsgPeriodicControlInput,
     CreateIsgTrainingInput,
     CreateIsgTrainingTypeInput,
     IsgTrackingActor,
     UpdateIsgCalibrationInput,
+    UpdateIsgInsuranceInput,
     UpdateIsgMachineInput,
     UpdateIsgMaintenanceInput,
+    UpdateIsgPeriodicControlInput,
     UpdateIsgTrainingInput,
     UpdateIsgTrainingTypeInput,
 } from "../types/isg-tracking.js";
@@ -33,6 +37,8 @@ const FILE_LABELS: Record<IsgTrackingFileKind, string> = {
     machines: "Makine satın alma sözleşmesi",
     maintenances: "Bakım belgesi",
     calibrations: "Kalibrasyon sertifikası",
+    "periodic-controls": "Periyodik kontrol raporu",
+    insurances: "Sigorta poliçesi",
 };
 
 function requireActor(req: Request<unknown>): IsgTrackingActor {
@@ -231,6 +237,82 @@ export class IsgTrackingController {
     deleteCalibration = handle<IdParams>(async (req, res) => {
         const calibration = await this.service.deleteCalibration(requireActor(req), Number(req.params.id));
         await this.log(req, AuditAction.DELETE, calibration.id, `Kalibrasyon kaydı kaldırıldı (makine ID: ${calibration.machineId}).`);
+        res.status(HTTP_STATUS.NO_CONTENT).end();
+    });
+
+    /* --------------------------- Periyodik kontrol -------------------------- */
+
+    createPeriodicControl = handle<IdParams>(async (req, res) => {
+        const periodicControl = await this.service.createPeriodicControl(
+            requireActor(req),
+            Number(req.params.id),
+            req.body as CreateIsgPeriodicControlInput,
+        );
+        await this.log(
+            req,
+            AuditAction.CREATE,
+            periodicControl.id,
+            `Periyodik kontrol kaydı eklendi (makine ID: ${periodicControl.machineId}, ${periodicControl.controlDate}).`,
+        );
+        res.status(HTTP_STATUS.CREATED).json({ periodicControl });
+    });
+
+    updatePeriodicControl = handle<IdParams>(async (req, res) => {
+        const periodicControl = await this.service.updatePeriodicControl(
+            requireActor(req),
+            Number(req.params.id),
+            req.body as UpdateIsgPeriodicControlInput,
+        );
+        await this.log(
+            req,
+            AuditAction.UPDATE,
+            periodicControl.id,
+            `Periyodik kontrol kaydı güncellendi (makine ID: ${periodicControl.machineId}).`,
+        );
+        res.status(HTTP_STATUS.OK).json({ periodicControl });
+    });
+
+    deletePeriodicControl = handle<IdParams>(async (req, res) => {
+        const periodicControl = await this.service.deletePeriodicControl(requireActor(req), Number(req.params.id));
+        await this.log(
+            req,
+            AuditAction.DELETE,
+            periodicControl.id,
+            `Periyodik kontrol kaydı kaldırıldı (makine ID: ${periodicControl.machineId}).`,
+        );
+        res.status(HTTP_STATUS.NO_CONTENT).end();
+    });
+
+    /* -------------------------------- Sigorta ------------------------------- */
+
+    createInsurance = handle<IdParams>(async (req, res) => {
+        const insurance = await this.service.createInsurance(
+            requireActor(req),
+            Number(req.params.id),
+            req.body as CreateIsgInsuranceInput,
+        );
+        await this.log(
+            req,
+            AuditAction.CREATE,
+            insurance.id,
+            `Sigorta poliçesi eklendi (makine ID: ${insurance.machineId}, ${insurance.insurer}, ${insurance.startDate} – ${insurance.endDate}).`,
+        );
+        res.status(HTTP_STATUS.CREATED).json({ insurance });
+    });
+
+    updateInsurance = handle<IdParams>(async (req, res) => {
+        const insurance = await this.service.updateInsurance(
+            requireActor(req),
+            Number(req.params.id),
+            req.body as UpdateIsgInsuranceInput,
+        );
+        await this.log(req, AuditAction.UPDATE, insurance.id, `Sigorta poliçesi güncellendi (makine ID: ${insurance.machineId}).`);
+        res.status(HTTP_STATUS.OK).json({ insurance });
+    });
+
+    deleteInsurance = handle<IdParams>(async (req, res) => {
+        const insurance = await this.service.deleteInsurance(requireActor(req), Number(req.params.id));
+        await this.log(req, AuditAction.DELETE, insurance.id, `Sigorta poliçesi kaldırıldı (makine ID: ${insurance.machineId}).`);
         res.status(HTTP_STATUS.NO_CONTENT).end();
     });
 

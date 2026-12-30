@@ -3,8 +3,10 @@ import { access } from "node:fs/promises";
 import { AppError } from "../errors/app-error.js";
 import type {
     IsgCalibrationRow,
+    IsgInsurancePolicyRow,
     IsgMachineRow,
     IsgMaintenanceRow,
+    IsgPeriodicControlRow,
     IsgTrackingRepository,
     IsgTrainingRow,
     IsgTrainingTypeRow,
@@ -12,23 +14,29 @@ import type {
 import type { IsgTrackingExportSheet, IsgTrackingFileKind } from "../schemas/isg-tracking.schema.js";
 import type {
     CreateIsgCalibrationInput,
+    CreateIsgInsuranceInput,
     CreateIsgMachineInput,
     CreateIsgMaintenanceInput,
+    CreateIsgPeriodicControlInput,
     CreateIsgTrainingInput,
     CreateIsgTrainingTypeInput,
     IsgCalibrationItem,
+    IsgInsurancePolicyItem,
     IsgFileInfo,
     IsgMachineItem,
     IsgMaintenanceItem,
     IsgMaintenanceType,
+    IsgPeriodicControlItem,
     IsgPersonItem,
     IsgTrackingActor,
     IsgTrackingFile,
     IsgTrainingItem,
     IsgTrainingTypeItem,
     UpdateIsgCalibrationInput,
+    UpdateIsgInsuranceInput,
     UpdateIsgMachineInput,
     UpdateIsgMaintenanceInput,
+    UpdateIsgPeriodicControlInput,
     UpdateIsgTrainingInput,
     UpdateIsgTrainingTypeInput,
 } from "../types/isg-tracking.js";
@@ -156,6 +164,33 @@ function toCalibration(row: IsgCalibrationRow): IsgCalibrationItem {
     };
 }
 
+function toPeriodicControl(row: IsgPeriodicControlRow): IsgPeriodicControlItem {
+    return {
+        id: row.id,
+        machineId: row.machineId,
+        controlDate: toDateString(row.controlDate),
+        result: row.result,
+        nextDate: toDateStringOrNull(row.nextDate),
+        performedBy: row.performedBy,
+        reportNo: row.reportNo,
+        note: row.note,
+        file: fileInfo(row.fileName, row.mimeType, row.size),
+    };
+}
+
+function toInsurance(row: IsgInsurancePolicyRow): IsgInsurancePolicyItem {
+    return {
+        id: row.id,
+        machineId: row.machineId,
+        insurer: row.insurer,
+        policyNo: row.policyNo,
+        startDate: toDateString(row.startDate),
+        endDate: toDateString(row.endDate),
+        note: row.note,
+        file: fileInfo(row.fileName, row.mimeType, row.size),
+    };
+}
+
 function toMachine(row: IsgMachineRow): IsgMachineItem {
     return {
         id: row.id,
@@ -169,11 +204,14 @@ function toMachine(row: IsgMachineRow): IsgMachineItem {
         warrantyMonths: row.warrantyMonths,
         warrantyEndDate: toDateStringOrNull(row.warrantyEndDate),
         requiresCalibration: row.requiresCalibration,
+        requiresPeriodicControl: row.requiresPeriodicControl,
         note: row.note,
         contract: fileInfo(row.contractFileName, row.contractMimeType, row.contractSize),
         isActive: row.isActive,
         maintenances: row.maintenances.map(toMaintenance),
         calibrations: row.calibrations.map(toCalibration),
+        periodicControls: row.periodicControls.map(toPeriodicControl),
+        insurancePolicies: row.insurancePolicies.map(toInsurance),
     };
 }
 
@@ -343,6 +381,7 @@ export class IsgTrackingService {
             warrantyMonths,
             warrantyEndDate: dbDate(warrantyEnd(purchaseDate, warrantyMonths)),
             requiresCalibration: input.requiresCalibration ?? false,
+            requiresPeriodicControl: input.requiresPeriodicControl ?? false,
             note: text(input.note),
             createdById: actor.id,
         });
@@ -374,6 +413,7 @@ export class IsgTrackingService {
             warrantyMonths: input.warrantyMonths,
             warrantyEndDate: dbDate(warrantyEnd(purchaseDate, warrantyMonths)),
             requiresCalibration: input.requiresCalibration,
+            requiresPeriodicControl: input.requiresPeriodicControl,
             note: text(input.note),
             isActive: input.isActive,
             updatedById: actor.id,
@@ -507,6 +547,120 @@ export class IsgTrackingService {
         return toCalibration(deleted);
     }
 
+    /* --------------------------- Periyodik kontrol -------------------------- */
+
+    async createPeriodicControl(
+        actor: IsgTrackingActor,
+        machineId: number,
+        input: CreateIsgPeriodicControlInput,
+    ): Promise<IsgPeriodicControlItem> {
+        await this.activeMachine(machineId);
+
+        const nextDate = input.nextDate ?? null;
+        assertNotBefore(nextDate, input.controlDate, "Sonraki kontrol tarihi kontrol tarihinden önce olamaz.");
+
+        const created = await this.repository.createPeriodicControl({
+            machineId,
+            controlDate: toDbDate(input.controlDate),
+            result: input.result,
+            nextDate: dbDate(nextDate),
+            performedBy: text(input.performedBy),
+            reportNo: text(input.reportNo),
+            note: text(input.note),
+            createdById: actor.id,
+        });
+        return toPeriodicControl(created);
+    }
+
+    async updatePeriodicControl(
+        actor: IsgTrackingActor,
+        id: number,
+        input: UpdateIsgPeriodicControlInput,
+    ): Promise<IsgPeriodicControlItem> {
+        const current = await this.repository.findPeriodicControl(id);
+        if (!current) throw notFound("Periyodik kontrol kaydı bulunamadı.");
+
+        const date = input.controlDate ?? toDateString(current.controlDate);
+        const nextDate = input.nextDate !== undefined ? input.nextDate : toDateStringOrNull(current.nextDate);
+        assertNotBefore(nextDate, date, "Sonraki kontrol tarihi kontrol tarihinden önce olamaz.");
+
+        const updated = await this.repository.updatePeriodicControl(id, {
+            controlDate: input.controlDate ? toDbDate(input.controlDate) : undefined,
+            result: input.result,
+            nextDate: dbDate(input.nextDate),
+            performedBy: text(input.performedBy),
+            reportNo: text(input.reportNo),
+            note: text(input.note),
+            updatedById: actor.id,
+        });
+        return toPeriodicControl(updated);
+    }
+
+    async deletePeriodicControl(actor: IsgTrackingActor, id: number): Promise<IsgPeriodicControlItem> {
+        if (!(await this.repository.findPeriodicControl(id))) {
+            throw notFound("Periyodik kontrol kaydı bulunamadı.");
+        }
+        const deleted = await this.repository.updatePeriodicControl(id, {
+            deletedAt: new Date(),
+            deletedById: actor.id,
+        });
+        return toPeriodicControl(deleted);
+    }
+
+    /* -------------------------------- Sigorta ------------------------------- */
+
+    async createInsurance(
+        actor: IsgTrackingActor,
+        machineId: number,
+        input: CreateIsgInsuranceInput,
+    ): Promise<IsgInsurancePolicyItem> {
+        await this.activeMachine(machineId);
+        assertNotBefore(input.endDate, input.startDate, "Poliçe bitişi başlangıçtan önce olamaz.");
+
+        const created = await this.repository.createInsurance({
+            machineId,
+            insurer: input.insurer.trim(),
+            policyNo: text(input.policyNo),
+            startDate: toDbDate(input.startDate),
+            endDate: toDbDate(input.endDate),
+            note: text(input.note),
+            createdById: actor.id,
+        });
+        return toInsurance(created);
+    }
+
+    async updateInsurance(
+        actor: IsgTrackingActor,
+        id: number,
+        input: UpdateIsgInsuranceInput,
+    ): Promise<IsgInsurancePolicyItem> {
+        const current = await this.repository.findInsurance(id);
+        if (!current) throw notFound("Sigorta poliçesi bulunamadı.");
+
+        const startDate = input.startDate ?? toDateString(current.startDate);
+        const endDate = input.endDate ?? toDateString(current.endDate);
+        assertNotBefore(endDate, startDate, "Poliçe bitişi başlangıçtan önce olamaz.");
+
+        const updated = await this.repository.updateInsurance(id, {
+            insurer: input.insurer?.trim(),
+            policyNo: text(input.policyNo),
+            startDate: input.startDate ? toDbDate(input.startDate) : undefined,
+            endDate: input.endDate ? toDbDate(input.endDate) : undefined,
+            note: text(input.note),
+            updatedById: actor.id,
+        });
+        return toInsurance(updated);
+    }
+
+    async deleteInsurance(actor: IsgTrackingActor, id: number): Promise<IsgInsurancePolicyItem> {
+        if (!(await this.repository.findInsurance(id))) throw notFound("Sigorta poliçesi bulunamadı.");
+        const deleted = await this.repository.updateInsurance(id, {
+            deletedAt: new Date(),
+            deletedById: actor.id,
+        });
+        return toInsurance(deleted);
+    }
+
     /* -------------------------------- Dosyalar ------------------------------- */
 
     /** Kaydın şu anki dosyası; kayıt yoksa 404 */
@@ -538,6 +692,16 @@ export class IsgTrackingService {
             case "calibrations": {
                 const row = await this.repository.findCalibration(id);
                 if (!row) throw notFound("Kalibrasyon kaydı bulunamadı.");
+                return { storedName: row.storedName, fileName: row.fileName, mimeType: row.mimeType };
+            }
+            case "periodic-controls": {
+                const row = await this.repository.findPeriodicControl(id);
+                if (!row) throw notFound("Periyodik kontrol kaydı bulunamadı.");
+                return { storedName: row.storedName, fileName: row.fileName, mimeType: row.mimeType };
+            }
+            case "insurances": {
+                const row = await this.repository.findInsurance(id);
+                if (!row) throw notFound("Sigorta poliçesi bulunamadı.");
                 return { storedName: row.storedName, fileName: row.fileName, mimeType: row.mimeType };
             }
         }
@@ -585,6 +749,12 @@ export class IsgTrackingService {
                     break;
                 case "calibrations":
                     await this.repository.updateCalibration(id, { ...meta, updatedById: actor.id });
+                    break;
+                case "periodic-controls":
+                    await this.repository.updatePeriodicControl(id, { ...meta, updatedById: actor.id });
+                    break;
+                case "insurances":
+                    await this.repository.updateInsurance(id, { ...meta, updatedById: actor.id });
                     break;
             }
 
