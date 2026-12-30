@@ -220,7 +220,7 @@ export function LeavesScreen() {
     });
 
   return (
-    <div className="flex flex-col gap-4 sm:gap-6">
+    <div className="person-card-scale page-fit flex flex-col gap-4 sm:gap-6 lg:gap-2.5 lg:overflow-y-auto lg:p-px">
       <ConfirmDialog
         open={cancelTarget !== null}
         title={
@@ -292,6 +292,7 @@ export function LeavesScreen() {
       </ConfirmDialog>
       {/* Başlık */}
       <PageHeader
+        compact
         title="İzinlerim"
         description="İzin talebini gönder, onay durumunu buradan takip et."
         actions={
@@ -369,6 +370,7 @@ export function LeavesScreen() {
           // Yalnızca bilgi: tıklanınca liste süzülmez (Sıradaki iznim ile aynı
           // süzgeci açıp iki kartı birden seçili gösteriyordu)
           <StatCard
+            compact
             icon={CalendarCheck}
             tone="teal"
             label="Kalan yıllık izin"
@@ -383,6 +385,7 @@ export function LeavesScreen() {
         <StatCard
           active={filter === "waiting"}
           onClick={() => showFilter("waiting")}
+          compact
           icon={Hourglass}
           tone="amber"
           label="Onay bekleyen talebim"
@@ -392,6 +395,7 @@ export function LeavesScreen() {
         <StatCard
           active={filter === "approved"}
           onClick={() => showFilter("approved")}
+          compact
           icon={CalendarClock}
           tone="sky"
           label="Sıradaki iznim"
@@ -408,7 +412,7 @@ export function LeavesScreen() {
       {/* İzinlerim */}
       <section
         ref={listRef}
-        className="flex scroll-mt-4 flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5"
+        className="flex scroll-mt-4 flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5 lg:min-h-[200px] lg:gap-2 lg:p-3"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">İzinlerim</h2>
@@ -459,7 +463,7 @@ export function LeavesScreen() {
         )}
 
         {visible.length > 0 && (
-          <ul className="flex flex-col gap-2">
+          <ul className="flex flex-col gap-2 lg:relative lg:min-h-0 lg:gap-1.5 lg:overflow-y-auto">
             {visible.map((leave) => (
               <LeaveRow
                 key={leave.id}
@@ -595,7 +599,7 @@ function LeaveRow({
   return (
     <li
       className={cn(
-        "flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-border p-3 sm:p-4",
+        "flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-border p-3 sm:p-4 lg:shrink-0 lg:px-3 lg:py-1.5",
         muted && "opacity-70",
       )}
     >
@@ -611,7 +615,7 @@ function LeaveRow({
       {/* Bilgi */}
       <div className="flex min-w-[180px] flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{leaveTypeFullName(leave)}</span>
+          <span className="font-medium lg:text-sm">{leaveTypeFullName(leave)}</span>
           {leave.isNew && (
             <span className="rounded bg-teal-500 px-1.5 text-[11px] font-semibold text-white">
               Yeni

@@ -434,10 +434,11 @@ export function LeaveRequestsScreen({
     "h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
-    <div className="flex flex-col gap-4 sm:gap-6">
+    <div className="person-card-scale page-fit flex flex-col gap-4 sm:gap-6 lg:gap-2.5 lg:overflow-y-auto lg:p-px">
       <LeaveConfirmDialog action={action} onClose={() => setAction(null)} />
 
       <PageHeader
+        compact
         title={isAllPage ? "Tüm izinler" : "İzin talepleri"}
         description={
           isAllPage
@@ -494,6 +495,7 @@ export function LeaveRequestsScreen({
           >
             {!isAllPage && (
             <StatCard
+              compact
               active={activeCard === "pending"}
               onClick={() => openCard("pending")}
               icon={Hourglass}
@@ -504,6 +506,7 @@ export function LeaveRequestsScreen({
             />
             )}
             <StatCard
+              compact
               active={activeCard === "today"}
               onClick={() => openCard("today")}
               icon={Sun}
@@ -513,6 +516,7 @@ export function LeaveRequestsScreen({
               hint={formatDayLong(today)}
             />
             <StatCard
+              compact
               active={activeCard === "approved"}
               onClick={() => openCard("approved")}
               icon={CalendarDays}
@@ -522,6 +526,7 @@ export function LeaveRequestsScreen({
               hint="Hafta sonları sayılmaz"
             />
             <StatCard
+              compact
               active={activeCard === "people"}
               onClick={() => openCard("people")}
               icon={Users}
@@ -534,7 +539,14 @@ export function LeaveRequestsScreen({
 
           {/* Onayını bekleyenler (yalnızca İzin Talepleri) */}
           {!isAllPage && (
-          <section ref={pendingRef} className="flex scroll-mt-4 flex-col gap-3">
+          // Bilgisayarda bekleyen yoksa yer kaplamaz (üstteki kart zaten söylüyor)
+          <section
+            ref={pendingRef}
+            className={cn(
+              "flex scroll-mt-4 flex-col gap-3 lg:shrink-0 lg:gap-1.5",
+              pending.length === 0 && "lg:hidden",
+            )}
+          >
             <SectionTitle
               title="Onayını bekleyenler"
               count={pending.length}
@@ -548,7 +560,7 @@ export function LeaveRequestsScreen({
                 Şu an onayını bekleyen izin talebi yok.
               </div>
             ) : (
-              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-amber-500/40 bg-card">
+              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-amber-500/40 bg-card lg:max-h-[24dvh] lg:overflow-y-auto">
                 {pending.map((leave) => (
                   <PendingRow
                     key={leave.id}
@@ -566,7 +578,7 @@ export function LeaveRequestsScreen({
 
           {/* İzinliyken PDKS kaydı çıkanlar (yalnızca İzin Talepleri) */}
           {!isAllPage && conflicts.length > 0 && (
-            <section className="flex flex-col gap-3">
+            <section className="flex flex-col gap-3 lg:shrink-0 lg:gap-1.5">
               <SectionTitle
                 title="İzinliyken PDKS kaydı olanlar"
                 count={conflicts.length}
@@ -576,7 +588,7 @@ export function LeaveRequestsScreen({
                 İzinli görünen günde giriş ya da uzaktan mesai kaydı bulundu. Karar verilene kadar
                 izin yıllık izinden düşülmez.
               </p>
-              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-amber-500/40 bg-card">
+              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-amber-500/40 bg-card lg:max-h-[24dvh] lg:overflow-y-auto">
                 {conflicts.map((leave) => (
                   <li
                     key={leave.id}
@@ -613,9 +625,9 @@ export function LeaveRequestsScreen({
 
           {/* Bugün izinde (Tüm İzinler'de yok: üstteki kart ve takvim yeterli) */}
           {!isAllPage && onLeaveToday.length > 0 && (
-            <section className="flex flex-col gap-3">
+            <section className="flex flex-col gap-3 lg:shrink-0 lg:flex-row lg:items-start">
               <SectionTitle title="Bugün izinde" count={onLeaveToday.length} tone="sky" />
-              <ul className="flex flex-wrap gap-2">
+              <ul className="flex flex-wrap gap-2 lg:max-h-16 lg:flex-1 lg:gap-1.5 lg:overflow-y-auto">
                 {onLeaveToday.map((leave) => (
                   <li
                     key={leave.id}
@@ -635,7 +647,11 @@ export function LeaveRequestsScreen({
           {/* Ekip izinleri */}
           <section
             ref={tableRef}
-            className="flex scroll-mt-4 flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5"
+            className={cn(
+              "flex scroll-mt-4 flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5 lg:min-h-[240px] lg:gap-2 lg:p-3",
+              // Takvim kalan yüksekliği doldurur; liste kısaysa kutu uzamaz
+              viewMode === "calendar" && "lg:flex-1",
+            )}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -851,12 +867,12 @@ export function LeaveRequestsScreen({
             ) : (
               <div
                 className={cn(
-                  "overflow-x-auto rounded-xl border border-border transition-opacity",
+                  "overflow-x-auto rounded-xl border border-border transition-opacity lg:relative lg:min-h-0 lg:overflow-y-auto",
                   isLoading && "opacity-60",
                 )}
               >
-                <table className="w-full min-w-[760px] text-sm">
-                  <thead className="bg-secondary/40 text-left text-xs text-muted-foreground">
+                <table className="w-full min-w-[760px] text-sm lg:[&_td]:py-1 lg:[&_th]:py-1.5">
+                  <thead className="bg-secondary/40 text-left text-xs text-muted-foreground lg:sticky lg:top-0 lg:z-10 lg:bg-secondary">
                     <tr>
                       <th className="px-3 py-2.5 font-medium">Kişi</th>
                       <th className="px-3 py-2.5 font-medium">Tarih</th>
@@ -1205,7 +1221,7 @@ function TeamGroups({
   });
 
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
+    <div className="grid gap-3 lg:relative lg:min-h-0 lg:auto-rows-max lg:grid-cols-2 lg:gap-2 lg:overflow-y-auto">
       {sorted.map((group) => {
         const approved = group.leaves.filter((leave) => leave.status === "APPROVED");
         const todayCount = approved.filter(
@@ -1349,22 +1365,28 @@ function LeaveCalendar({
   );
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="overflow-hidden rounded-xl border border-border">
-        <div className="grid grid-cols-7 border-b border-border bg-secondary/40 text-center text-[11px] font-semibold text-muted-foreground">
+    // Bilgisayarda takvim kalan yüksekliğe yayılır; seçilen günün listesi yanda açılır
+    <div
+      className={cn(
+        "flex flex-col gap-3 lg:grid lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-2",
+        selectedDay && "lg:grid-cols-[minmax(0,1fr)_320px]",
+      )}
+    >
+      <div className="overflow-hidden rounded-xl border border-border lg:relative lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto">
+        <div className="grid grid-cols-7 border-b border-border bg-secondary/40 text-center text-[11px] font-semibold text-muted-foreground lg:sticky lg:top-0 lg:z-10 lg:shrink-0 lg:bg-secondary">
           {WEEKDAYS.map((day) => (
-            <span key={day} className="py-1.5">
+            <span key={day} className="py-1.5 lg:py-1">
               {day}
             </span>
           ))}
         </div>
-        <div className="grid grid-cols-7">
+        <div className="grid grid-cols-7 lg:shrink-0 lg:grow">
           {cells.map((day, index) => {
             if (!day) {
               return (
                 <span
                   key={`empty-${index}`}
-                  className="min-h-[76px] border-r border-b border-border bg-secondary/20 last:border-r-0"
+                  className="min-h-[76px] lg:min-h-12 border-r border-b border-border bg-secondary/20 last:border-r-0"
                 />
               );
             }
@@ -1383,8 +1405,9 @@ function LeaveCalendar({
                 aria-pressed={isSelected}
                 aria-label={`${formatDayLong(day)}: ${people.length} kişi izinli`}
                 className={cn(
-                  "flex flex-col items-start gap-1 border-b border-border p-1.5 text-left transition-colors hover:bg-teal-500/[0.06]",
+                  "flex flex-col items-start gap-1 border-b border-border p-1.5 text-left transition-colors hover:bg-teal-500/[0.06] lg:gap-0.5 lg:p-1",
                   showNames ? "min-h-[84px]" : "min-h-[76px]",
+                  "lg:min-h-12",
                   weekday !== 6 && "border-r",
                   isWeekend && "bg-secondary/30",
                   holiday && !holiday.half && "bg-rose-500/[0.06]",
@@ -1490,11 +1513,11 @@ function LeaveCalendar({
         <span className="flex items-center gap-1">
           <span className="size-2.5 rounded-sm bg-rose-500/30" /> Resmi tatil
         </span>
-        <span>Bir güne basınca o gün izinli olanlar aşağıda listelenir.</span>
+        <span>Bir güne basınca o gün izinli olanlar listelenir.</span>
       </p>
 
       {selectedDay && (
-        <section className="flex flex-col overflow-hidden rounded-xl border border-teal-500/40">
+        <section className="flex flex-col overflow-hidden rounded-xl border border-teal-500/40 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:min-h-0">
           <header className="flex items-center justify-between gap-2 border-b border-teal-500/30 bg-teal-500/[0.06] px-3 py-2">
             <h3 className="text-sm font-semibold capitalize">
               {formatDayLong(selectedDay)}
@@ -1508,7 +1531,7 @@ function LeaveCalendar({
               Bu gün izinli kimse yok.
             </p>
           ) : (
-            <ul className="divide-y divide-border">
+            <ul className="divide-y divide-border lg:min-h-0 lg:overflow-y-auto">
               {selectedLeaves.map((leave) => (
                 <li
                   key={leave.id}
