@@ -222,7 +222,7 @@ export function AssignmentBar({
       )}
 
       {moving && (
-        <SidePanel label="Firmaları başka tahsilata taşı" onClose={() => setMoving(false)} size="lg">
+        <SidePanel label="Firmaları başka tahsilata taşı" onClose={() => setMoving(false)} size="lg" scaled>
           <MovePanel
             rows={visibleRows.filter((r) => r.balance > 0)}
             collectors={stats.map((s) => s.collector).filter(Boolean)}
@@ -236,7 +236,7 @@ export function AssignmentBar({
       )}
 
       {panel && (
-        <SidePanel label="Tahsilat atamaları" onClose={() => setPanel(false)} size="md">
+        <SidePanel label="Tahsilat atamaları" onClose={() => setPanel(false)} size="md" scaled>
           <AssignmentsPanel
             stats={stats}
             onFilterEmpty={() => {

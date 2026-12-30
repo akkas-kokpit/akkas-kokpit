@@ -65,8 +65,8 @@ export function RiskView({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 lg:min-h-[340px] lg:shrink! lg:gap-2">
+      <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 lg:shrink-0 lg:gap-2">
         <div className="flex h-3 overflow-hidden rounded-full bg-muted">
           {RISKS.map((k) =>
             total > 0 && groups[k].length > 0 ? (
@@ -110,7 +110,7 @@ export function RiskView({
         </div>
       </section>
 
-      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
+      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card lg:min-h-[260px] lg:shrink!">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
           <h3 className={cn("text-sm font-semibold", RISK_META[risk].text)}>
             {RISK_META[risk].title} · {list.length.toLocaleString("tr-TR")} firma

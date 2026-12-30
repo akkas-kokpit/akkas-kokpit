@@ -189,7 +189,7 @@ export function TodayView({
 
   return (
     // @container: dar ekranda sonuç düğmeleri yalnız simge (üzerine gelince adı görünür)
-    <section className="@container flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
+    <section className="@container flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card lg:min-h-[260px] lg:shrink!">
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 border-b border-border px-3 py-1.5">
         <nav className="contents" aria-label="Bugünün işleri">
           {groups.map((g) => (
@@ -267,7 +267,7 @@ export function TodayView({
             <col className="w-[92px]" />
             <col />
             <col className="w-[120px]" />
-            <col className="w-[170px] @5xl:w-[330px]" />
+            <col className="w-[170px] @5xl:w-[330px] md:@5xl:w-[270px]" />
           </colgroup>
           <thead className="sticky top-0 z-20 bg-card text-[11px] text-muted-foreground">
             <tr className="border-b border-border [&>th]:px-2 [&>th]:py-1.5 [&>th]:text-left [&>th]:font-medium">

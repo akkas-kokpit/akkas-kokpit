@@ -168,7 +168,7 @@ function RulesPanel({
   const tl = (v: number) => (Number.isFinite(v) ? formatMoney(v) : "—");
 
   return (
-    <SidePanel label="WhatsApp mesaj kuralları" onClose={close} size="lg">
+    <SidePanel label="WhatsApp mesaj kuralları" onClose={close} size="lg" scaled>
       <div className="flex h-full min-h-0 flex-col">
         <header className="border-b border-border px-5 py-4">
           <h2 className="text-base font-semibold">WhatsApp mesaj kuralları</h2>

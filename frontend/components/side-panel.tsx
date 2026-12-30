@@ -25,6 +25,8 @@ interface SidePanelProps {
   zoom?: number;
   /** Sayfası .compact-scale ile küçültülmüş ekranlar (Resepsiyon): bilgisayarda form da aynı ölçüde açılır */
   compact?: boolean;
+  /** Sayfası .person-card-scale ile küçültülmüş ekranlar: panel genişliği aynı kalır, içeriği aynı ölçüde açılır */
+  scaled?: boolean;
 }
 
 /**
@@ -46,6 +48,7 @@ export function SidePanel({
   size = "md",
   zoom,
   compact = false,
+  scaled = false,
 }: SidePanelProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // Tıklama gri alanda mı başladı? (Yazı seçerken fare dışarıda bırakılırsa panel kapanmasın)
@@ -106,6 +109,7 @@ export function SidePanel({
               ? "sm:max-w-2xl"
               : "sm:max-w-lg",
           compact && "compact-scale md:max-w-[400px]",
+          scaled && "person-card-scale",
         )}
       >
         {showClose && (
