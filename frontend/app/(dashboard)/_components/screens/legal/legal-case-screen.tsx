@@ -15,7 +15,6 @@ import {
   OUTCOME_LABELS,
   PARTY_ROLE_LABELS,
   caseTitle,
-  clientNames,
   deleteLegalCase,
   deleteLegalRecord,
   fetchLegalCase,
@@ -36,6 +35,7 @@ import {
   type LegalLawyer,
   type LegalPrivateOptions,
   type LegalRecordKind,
+  typedNames,
 } from "@/lib/legal";
 import { cn } from "@/lib/utils";
 
@@ -90,8 +90,8 @@ function CaseDetail({ id, isPrivate }: { id: number; isPrivate: boolean }) {
   const [editData, setEditData] = useState<{
     companies?: LegalCompany[];
     lawyers: Pick<LegalLawyer, "id" | "name" | "selectable" | "companyIds">[];
-    clients?: string[];
     privateOptions?: LegalPrivateOptions;
+    typed: string[];
   } | null>(null);
   const { notice, notify, clear } = useNotice();
 
@@ -117,7 +117,8 @@ function CaseDetail({ id, isPrivate }: { id: number; isPrivate: boolean }) {
     setBusy(true);
     try {
       if (isPrivate) {
-        setEditData({ lawyers: [], privateOptions: await fetchLegalPrivateOptions() });
+        const [privateOptions, cases] = await Promise.all([fetchLegalPrivateOptions(), fetchLegalCases(true)]);
+        setEditData({ lawyers: [], privateOptions, typed: typedNames(cases) });
         return;
       }
       const [companies, lawyers, cases] = await Promise.all([
@@ -125,7 +126,7 @@ function CaseDetail({ id, isPrivate }: { id: number; isPrivate: boolean }) {
         fetchLegalLawyers(),
         fetchLegalCases(),
       ]);
-      setEditData({ companies, lawyers, clients: clientNames(cases) });
+      setEditData({ companies, lawyers, typed: typedNames(cases) });
     } catch (error) {
       notify("error", readableError(error));
     } finally {

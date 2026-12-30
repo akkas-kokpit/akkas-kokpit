@@ -10,6 +10,7 @@ import {
   ownerName,
   type LegalCase,
   type LegalPrivateOptions,
+  typedNames,
 } from "@/lib/legal";
 import { cn } from "@/lib/utils";
 
@@ -20,8 +21,8 @@ import { LegalCasesTable } from "./legal-cases-table";
 import { readableError, type NotifyFn } from "./legal-ui";
 
 /**
- * Özel Dosyalar: çalışanların kişisel dosyaları (miras davası gibi). Backend yalnızca
- * muhatabı ya da avukatı olunan dosyaları gönderir; "herkesinkini gör ve yönet" izni
+ * Özel Dosyalar: müşterilerin özel dosyaları (miras davası gibi). Backend yalnızca
+ * avukatı (eski kayıtta muhatabı) olunan dosyaları gönderir; "herkesinkini gör ve yönet" izni
  * olan hepsini görür. Dosyayı davanın avukatı ekler.
  */
 export function LegalPrivateTab({
@@ -106,7 +107,7 @@ export function LegalPrivateTab({
         <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
         {canSeeAll
           ? "Bütün kişilerin özel dosyalarını görüyorsunuz. Diğer kişiler yalnızca kendi dosyasını görür."
-          : "Burada yalnızca muhatabı ya da avukatı olduğunuz özel dosyalar görünür."}
+          : "Burada yalnızca avukatı olduğunuz özel dosyalar görünür."}
       </p>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <div className="relative min-w-56 flex-1 sm:max-w-sm">
@@ -138,6 +139,7 @@ export function LegalPrivateTab({
         <LegalCaseDialog
           item={null}
           privateOptions={options}
+          typed={typedNames(cases)}
           onClose={() => setOptions(null)}
           onSaved={(saved) => {
             // Next bu sayfayı arkada açık tutar: geri dönünce pencere açık kalmasın
