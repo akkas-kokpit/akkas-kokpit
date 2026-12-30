@@ -70,6 +70,18 @@ function isValidMobile(value: string): boolean {
 }
 
 /**
+ * Son kayıt. Kaydedince form güncel değerlerle yeniden kurulur; "Kaydedildi"
+ * yazısı o sırada kaybolmasın diye burada tutulur.
+ */
+let lastSave: { userId: number; at: number } | null = null;
+
+function recentSaveAt(userId: number): number {
+    return lastSave && lastSave.userId === userId && Date.now() - lastSave.at < 2500
+        ? lastSave.at
+        : 0;
+}
+
+/**
  * Unvan ve şirket cebi. Yalnızca değişen alan gönderilir.
  * Unvan alanı kişi kartındakiyle aynı: listeden seç ya da "Yeni" ile ekle.
  */
@@ -102,7 +114,7 @@ export function SignatureInfoForm({
     const [adding, setAdding] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [savedAt, setSavedAt] = useState(0);
+    const [savedAt, setSavedAt] = useState(() => recentSaveAt(person.userId));
     const [savedText, setSavedText] = useState("Kaydedildi");
     /** Şirket cebi boşken kaydet: "şahsi telefonla devam edilsin mi?" sorusu açık */
     const [askPersonal, setAskPersonal] = useState(false);
@@ -137,10 +149,6 @@ export function SignatureInfoForm({
     const phoneChanged = phoneDigits(phoneValue) !== phoneDigits(person.phone);
     const dirty =
         (jobTitleId ? Number(jobTitleId) : null) !== person.jobTitleId || phoneChanged;
-    // Şirket cebi boş, imzada şahsi telefon kullanılıyor: değişiklik olmasa da
-    // Kaydet açık kalır ve "şahsi telefonla devam edilsin mi?" diye sorar
-    const usesPersonal =
-        !phoneValue && !person.phone && person.signaturePhoneSource === "personal";
 
     async function addTitle() {
         const tr = newTitle?.tr.trim();
@@ -227,20 +235,15 @@ export function SignatureInfoForm({
         if (Number(jobTitleId) !== person.jobTitleId) input.jobTitleId = Number(jobTitleId);
         if (phoneChanged) input.phone = formatPhoneInput(phoneValue);
         if (phoneChanged && sharedConfirmed) input.allowSharedPhone = true;
-        if (input.jobTitleId === undefined && input.phone === undefined) {
-            // Kaydedilecek bir şey yok; şahsi telefon onaylandıysa yalnızca bilgi verilir
-            if (personalConfirmed) {
-                setSavedText("İmzada şahsi telefon kullanılacak");
-                setSavedAt(Date.now());
-            }
-            return;
-        }
+        // Kaydedilecek bir şey yok
+        if (input.jobTitleId === undefined && input.phone === undefined) return;
 
         setSaving(true);
         try {
             const updated = await updateSignatureInfo(person.userId, input);
+            lastSave = { userId: person.userId, at: Date.now() };
             setSavedText("Kaydedildi");
-            setSavedAt(Date.now());
+            setSavedAt(lastSave.at);
             onSaved(updated);
         } catch (err) {
             const msg = errMsg(err, "Kaydedilemedi.");
@@ -513,7 +516,7 @@ export function SignatureInfoForm({
                     type="submit"
                     size="sm"
                     className="h-8 gap-1.5 px-4"
-                    disabled={saving || !(dirty || usesPersonal) || newTitle !== null}
+                    disabled={saving || !dirty || newTitle !== null}
                 >
                     {saving && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
                     Kaydet
