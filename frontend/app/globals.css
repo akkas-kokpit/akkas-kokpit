@@ -428,18 +428,20 @@ input[type="time"] {
  * Tek ekran sayfaları (Mail İmzası, Araç Kayıtları, İzinler, Müşteri Görüşme Kaydı, Müşteri Ziyaret Raporları, Cari Borçlar, Cari Aktarımı, Yetkilendirme, Günlük Raporlar): bilgisayarda sayfa kaymaz, kenar
  * boşlukları dardır; uzun liste kendi kutusunda kayar. Yalnız `page-fit` kullanan
  * sayfaların <main> öğesi etkilenir.
+ * Next, gezilen önceki sayfaları silmeyip display:none ile saklar (cacheComponents);
+ * gizli sayfa sayılmasın diye :not(...) şart, yoksa ayar Kişiler gibi sayfalara sızar.
  */
 @media (min-width: 64rem) {
-  main:has(.page-fit) {
+  main:has(.page-fit:not([style*="display: none"])) {
     padding: 0.625rem 1rem;
     overflow: hidden;
   }
-  main:has(.page-fit) > div {
+  main:has(.page-fit:not([style*="display: none"])) > div {
     display: flex;
     flex-direction: column;
     height: 100%;
   }
-  main:has(.page-fit) > div > nav {
+  main:has(.page-fit:not([style*="display: none"])) > div > nav {
     flex-shrink: 0;
     margin-bottom: 0.5rem;
   }
