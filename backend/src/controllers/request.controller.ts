@@ -1,5 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 
+import { prisma } from "../config/env.js";
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import {
   addRequestCommentSchema,
   assignRequestSchema,
@@ -10,9 +12,36 @@ import {
   listRequestsSchema,
 } from "../schemas/request.schema.js";
 import type { RequestService, RequestViewer } from "../services/request.service.js";
+import { auditChange } from "../utils/audit.js";
+import { auditFor, auditSafe } from "../utils/audit-request.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type IdParams = { id: string };
+
+/** İşlem kaydı (AuditLog): kayıt yazılamazsa kullanıcının işlemi bozulmaz */
+const log = auditFor(AuditModule.REQUEST);
+
+const STATUS: Record<string, string> = {
+  NEW: "Yeni",
+  IN_PROGRESS: "İşlemde",
+  DONE: "Çözüldü",
+  REJECTED: "Reddedildi",
+  CANCELLED: "Geri çekildi",
+};
+const PRIORITY: Record<string, string> = { HIGH: "Yüksek", NORMAL: "Normal", LOW: "Düşük" };
+
+const titleOf = (request: { number: string; title: string }) => `${request.number} ${request.title}`;
+const personOf = (person: { firstName: string; lastName: string } | null | undefined) =>
+  person ? `${person.firstName} ${person.lastName}` : "Atanmamış";
+
+/** Değişiklikten önceki durum, aciliyet ve atanan kişi */
+const snapshot = (id: number) =>
+  auditSafe(() =>
+    prisma.request.findUnique({
+      where: { id },
+      select: { status: true, priority: true, assignee: { select: { firstName: true, lastName: true } } },
+    }),
+  );
 
 /** Oturumdaki kişi (authenticate sonrası her zaman vardır) */
 function viewerOf(req: Request): RequestViewer {
@@ -73,6 +102,12 @@ export class RequestController {
     try {
       const { body } = createRequestSchema.parse({ body: req.body });
       const request = await this.service.create(viewerOf(req), body);
+      await log(
+        req,
+        AuditAction.CREATE,
+        request.id,
+        `Talep açıldı: ${titleOf(request)}, aciliyet: ${PRIORITY[request.priority]}, atanan: ${personOf(request.assignee)}`,
+      );
       res.status(HTTP_STATUS.CREATED).json({ request });
     } catch (error) {
       next(error);
@@ -95,6 +130,13 @@ export class RequestController {
         body.body,
         body.internal,
       );
+      // Yanıtın ve notun metni yazılmaz
+      await log(
+        req,
+        AuditAction.CREATE,
+        request.id,
+        `${body.internal ? "Talebe iç not eklendi" : "Talebe yanıt yazıldı"}: ${titleOf(request)}`,
+      );
       res.status(HTTP_STATUS.OK).json({ request });
     } catch (error) {
       next(error);
@@ -111,11 +153,18 @@ export class RequestController {
         params: req.params,
         body: req.body,
       });
+      const before = await snapshot(params.id);
       const request = await this.service.changeStatus(
         viewerOf(req),
         params.id,
         body.status,
         body.note,
+      );
+      await log(
+        req,
+        request.status === "CANCELLED" ? AuditAction.CANCEL : AuditAction.UPDATE,
+        request.id,
+        `Talep güncellendi: ${titleOf(request)} — ${auditChange("Durum", before && STATUS[before.status], STATUS[request.status])}`,
       );
       res.status(HTTP_STATUS.OK).json({ request });
     } catch (error) {
@@ -129,11 +178,18 @@ export class RequestController {
         params: req.params,
         body: req.body,
       });
+      const before = await snapshot(params.id);
       const request = await this.service.assign(
         viewerOf(req),
         params.id,
         body.assigneeId,
         body.note,
+      );
+      await log(
+        req,
+        AuditAction.UPDATE,
+        request.id,
+        `Talep güncellendi: ${titleOf(request)} — ${auditChange("Atanan", personOf(before?.assignee), personOf(request.assignee))}`,
       );
       res.status(HTTP_STATUS.OK).json({ request });
     } catch (error) {
@@ -151,10 +207,17 @@ export class RequestController {
         params: req.params,
         body: req.body,
       });
+      const before = await snapshot(params.id);
       const request = await this.service.changePriority(
         viewerOf(req),
         params.id,
         body.priority,
+      );
+      await log(
+        req,
+        AuditAction.UPDATE,
+        request.id,
+        `Talep güncellendi: ${titleOf(request)} — ${auditChange("Aciliyet", before && PRIORITY[before.priority], PRIORITY[request.priority])}`,
       );
       res.status(HTTP_STATUS.OK).json({ request });
     } catch (error) {
@@ -173,6 +236,7 @@ export class RequestController {
         Number(req.params.id),
         req.file as Express.Multer.File,
       );
+      await log(req, AuditAction.CREATE, request.id, `Talebe dosya eklendi: ${titleOf(request)}`);
       res.status(HTTP_STATUS.OK).json({ request });
     } catch (error) {
       next(error);
@@ -189,6 +253,7 @@ export class RequestController {
         viewerOf(req),
         Number(req.params.id),
       );
+      await log(req, AuditAction.DELETE, request.id, `Talebin dosyası silindi: ${titleOf(request)}`);
       res.status(HTTP_STATUS.OK).json({ request });
     } catch (error) {
       next(error);

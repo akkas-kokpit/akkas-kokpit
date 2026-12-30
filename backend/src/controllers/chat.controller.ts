@@ -1,14 +1,30 @@
 import type { NextFunction, Request, Response } from "express";
 
+import { prisma } from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import { chatMessagesQuerySchema } from "../schemas/chat.schema.js";
 import type { ChatService } from "../services/chat.service.js";
 import { chatFilePath, isChatInlineMime } from "../utils/chat-storage.js";
+import { auditChange, auditJoin, auditUserName } from "../utils/audit.js";
+import { auditFor, auditSafe } from "../utils/audit-request.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type IdParams = { id: string };
 type MemberParams = { id: string; userId: string };
 type MessageParams = { messageId: string };
+
+/** İşlem kaydı (AuditLog): yalnız grup işlemleri. Mesajların içeriği hiçbir zaman yazılmaz. */
+const log = auditFor(AuditModule.CHAT);
+
+/** Grubun değişiklikten önceki adı, açıklaması ve üyeleri */
+const groupSnapshot = (id: number) =>
+  auditSafe(() =>
+    prisma.chatConversation.findUnique({
+      where: { id },
+      select: { name: true, description: true, members: { select: { userId: true } } },
+    }),
+  );
 
 /** Sık yenilenen cevaplar önbelleğe alınmasın */
 function noStore(res: Response) {
@@ -69,6 +85,12 @@ export class ChatController {
   createGroup = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const conversation = await this.chatService.createGroup(req.user!.id, req.body.name, req.body.memberIds);
+      await log(
+        req,
+        AuditAction.CREATE,
+        conversation.id,
+        `KİS grubu oluşturuldu: ${conversation.name}, ${conversation.memberCount} üye`,
+      );
       res.status(HTTP_STATUS.CREATED).json({ conversation });
     } catch (error) {
       next(error);
@@ -77,7 +99,18 @@ export class ChatController {
 
   updateGroup = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
     try {
+      const before = await groupSnapshot(Number(req.params.id));
       const conversation = await this.chatService.updateGroup(req.user!.id, Number(req.params.id), req.body);
+      await log(req, AuditAction.UPDATE, conversation.id, () => {
+        const changes = auditJoin(
+          [
+            auditChange("Ad", before?.name, conversation.name),
+            (before?.description ?? null) !== conversation.description && "Açıklama değişti",
+          ],
+          ", ",
+        );
+        return changes && `KİS grubu güncellendi: ${conversation.name} — ${changes}`;
+      });
       res.status(HTTP_STATUS.OK).json({ conversation });
     } catch (error) {
       next(error);
@@ -86,7 +119,14 @@ export class ChatController {
 
   addMembers = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
     try {
+      const before = await groupSnapshot(Number(req.params.id));
       const conversation = await this.chatService.addMembers(req.user!.id, Number(req.params.id), req.body.userIds);
+      await log(req, AuditAction.UPDATE, conversation.id, async () => {
+        const old = new Set(before?.members.map((member) => member.userId));
+        const added = (req.body.userIds as number[]).filter((id) => !old.has(id));
+        const names = await Promise.all(added.map((id) => auditUserName(id)));
+        return names.length ? `KİS grubu güncellendi: ${conversation.name} — eklenen üyeler: ${names.join(", ")}` : null;
+      });
       res.status(HTTP_STATUS.OK).json({ conversation });
     } catch (error) {
       next(error);
@@ -95,11 +135,18 @@ export class ChatController {
 
   removeMember = async (req: Request<MemberParams>, res: Response, next: NextFunction) => {
     try {
+      const before = await groupSnapshot(Number(req.params.id));
       const conversation = await this.chatService.removeMember(
         req.user!.id,
         Number(req.params.id),
         Number(req.params.userId),
       );
+      await log(req as unknown as Request, AuditAction.UPDATE, Number(req.params.id), async () => {
+        const userId = Number(req.params.userId);
+        const name = await auditUserName(userId);
+        const what = userId === req.user!.id ? `gruptan ayrılan: ${name}` : `çıkarılan üye: ${name}`;
+        return `KİS grubu güncellendi: ${before?.name ?? `#${req.params.id}`} — ${what}`;
+      });
       res.status(HTTP_STATUS.OK).json({ conversation });
     } catch (error) {
       next(error);
@@ -114,6 +161,10 @@ export class ChatController {
         Number(req.params.userId),
         req.body.isAdmin,
       );
+      await log(req as unknown as Request, AuditAction.UPDATE, conversation.id, async () => {
+        const name = await auditUserName(Number(req.params.userId));
+        return `KİS grubu güncellendi: ${conversation.name} — ${req.body.isAdmin ? "yönetici yapılan" : "yöneticiliği alınan"}: ${name}`;
+      });
       res.status(HTTP_STATUS.OK).json({ conversation });
     } catch (error) {
       next(error);
@@ -165,6 +216,7 @@ export class ChatController {
         userIds = [];
       }
       const result = await this.chatService.broadcast(req.user!.id, req.body?.body, files, userIds);
+      await log(req, AuditAction.CREATE, null, `KİS toplu mesaj gönderildi: ${result.sent} kişiye`);
       res.status(HTTP_STATUS.CREATED).json(result);
     } catch (error) {
       next(error);
@@ -213,6 +265,7 @@ export class ChatController {
         throw new AppError("Fotoğraf seçin.", { statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY, code: "VALIDATION_ERROR" });
       }
       const conversation = await this.chatService.setPhoto(req.user!.id, Number(req.params.id), req.file);
+      await log(req, AuditAction.UPDATE, conversation.id, `KİS grubu güncellendi: ${conversation.name} — Fotoğraf değişti`);
       res.status(HTTP_STATUS.OK).json({ conversation });
     } catch (error) {
       next(error);
@@ -222,6 +275,7 @@ export class ChatController {
   removePhoto = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
     try {
       const conversation = await this.chatService.setPhoto(req.user!.id, Number(req.params.id), null);
+      await log(req, AuditAction.UPDATE, conversation.id, `KİS grubu güncellendi: ${conversation.name} — Fotoğraf kaldırıldı`);
       res.status(HTTP_STATUS.OK).json({ conversation });
     } catch (error) {
       next(error);
