@@ -35,7 +35,9 @@ import {
 } from "../../../_lib/permissions";
 
 import {
+  PermissionCheckbox,
   SectionToggle,
+  SUBGROUP_CLASS,
   ToggleAllButton,
   usePermissionSections,
 } from "./permission-sections";
@@ -520,11 +522,21 @@ export function PermissionMatrix({
                     onToggle={() => sections.toggle(section.title)}
                     count={section.permissions.filter((p) => isOn(mobileRole, p)).length}
                     changed={section.permissions.some((p) => isCellChanged(mobileRole, p))}
-                    className="min-h-12 border-b border-border bg-card px-3"
+                    className={cn(
+                      "min-h-12 border-b border-border px-3",
+                      sections.isOpen(section.title) ? "bg-accent font-semibold" : "bg-card",
+                    )}
                   />
                   {sections.isOpen(section.title) && (
+                  section.groups.map((group) => (
+                  <Fragment key={group.title}>
+                  {section.groups.length > 1 && (
+                    <h4 className={cn("border-b border-b-border px-3 py-1.5 text-xs", SUBGROUP_CLASS)}>
+                      {group.title}
+                    </h4>
+                  )}
                   <ul>
-                    {section.permissions.map((permission) => {
+                    {group.permissions.map((permission) => {
                       const info = PERMISSION_CATALOG[permission];
                       const pages = pagesForPermission(permission);
                       const on = isOn(mobileRole, permission);
@@ -548,20 +560,20 @@ export function PermissionMatrix({
                                 {pages.join(", ")}
                               </span>
                             </span>
-                            <input
-                              type="checkbox"
+                            <PermissionCheckbox
                               checked={on}
                               disabled={!editable}
                               onChange={() => setCell(mobileRole.id, permission, !on)}
                               aria-label={`${mobileRole.name}: ${info.label}`}
-                              className="size-5 shrink-0 cursor-pointer accent-chart-4 disabled:cursor-default disabled:opacity-50"
+                              className="size-5"
                             />
                           </label>
                         </li>
                       );
                     })}
                   </ul>
-                  )}
+                  </Fragment>
+                  )))}
                 </section>
               ))}
             </>
@@ -666,13 +678,13 @@ export function PermissionMatrix({
                                   />
                                 </span>
                               ) : (
-                                <input
-                                  type="checkbox"
+                                <PermissionCheckbox
                                   checked={isExtra}
                                   disabled={!toggle}
                                   onChange={() => toggleExtra(mobilePerson, permission)}
                                   aria-label={`${fullName(mobilePerson)}: ${info.label} (kişiye özel)`}
-                                  className="size-5 shrink-0 cursor-pointer accent-amber-600 disabled:cursor-default disabled:opacity-50"
+                                  tone="extra"
+                                  className="size-5"
                                 />
                               )}
                             </label>
@@ -770,14 +782,17 @@ export function PermissionMatrix({
                   <th
                     scope="rowgroup"
                     style={{ width: nameWidth, minWidth: nameWidth, maxWidth: nameWidth }}
-                    className="sticky left-0 z-10 border-r border-b border-border bg-muted p-0 text-left group-hover:bg-accent"
+                    className={cn(
+                      "sticky left-0 z-10 border-r border-b border-border p-0 text-left group-hover:bg-accent",
+                      isOpen ? "bg-accent" : "bg-muted",
+                    )}
                   >
                     <SectionToggle
                       section={section}
                       isOpen={isOpen}
                       onToggle={() => sections.toggle(section.title)}
                       changed={roles.some((r) => section.permissions.some((p) => isCellChanged(r, p)))}
-                      className="h-[30px] px-2 text-xs font-semibold"
+                      className="h-[30px] px-2 text-[13px] font-bold"
                     />
                   </th>
                   {roles.map((role) => {
@@ -787,7 +802,8 @@ export function PermissionMatrix({
                         key={role.id}
                         title={`${role.name}: ${section.title} içinde ${count} / ${section.permissions.length} izin açık`}
                         className={cn(
-                          "border-r border-b border-border bg-muted px-1 text-center text-[11px] tabular-nums group-hover:bg-accent",
+                          "border-r border-b border-border px-1 text-center text-[11px] tabular-nums group-hover:bg-accent",
+                          isOpen ? "bg-accent" : "bg-muted",
                           count > 0 ? "font-semibold text-chart-4" : "text-subtle",
                         )}
                       >
@@ -795,7 +811,12 @@ export function PermissionMatrix({
                       </td>
                     );
                   })}
-                  <td className="border-b border-border bg-muted group-hover:bg-accent" />
+                  <td
+                    className={cn(
+                      "border-b border-border group-hover:bg-accent",
+                      isOpen ? "bg-accent" : "bg-muted",
+                    )}
+                  />
                 </tr>
 
                 {isOpen && section.groups.map((group) => (
@@ -803,13 +824,30 @@ export function PermissionMatrix({
                 {/* Tek alt grubu olan başlıkta aynı ad ikinci kez yazılmaz */}
                 {section.groups.length > 1 && (
                   <tr>
+                    {/* Zemin iki katlı: sabit sütunun altından kayan hücreler görünmesin */}
                     <th
-                      scope="colgroup"
-                      className="sticky left-0 z-10 border-r border-b border-border bg-card px-2.5 pt-1.5 pb-0.5 pl-8 text-left text-[11px] font-semibold text-muted-foreground"
+                      scope="rowgroup"
+                      className="sticky left-0 z-10 border-r border-b border-border bg-card p-0 text-left"
                     >
-                      {group.title}
+                      <span className={cn("ml-5 flex h-6 items-center px-2 text-xs", SUBGROUP_CLASS)}>
+                        {group.title}
+                      </span>
                     </th>
-                    <td colSpan={roles.length + 1} className="border-b border-border bg-card" />
+                    {roles.map((role) => {
+                      const count = group.permissions.filter((p) => isOn(role, p)).length;
+                      return (
+                        <td
+                          key={role.id}
+                          className={cn(
+                            "border-r border-b border-border bg-chart-4/10 px-1 text-center text-[11px] tabular-nums",
+                            count > 0 ? "font-medium text-chart-4" : "text-subtle",
+                          )}
+                        >
+                          {count > 0 ? `${count} / ${group.permissions.length}` : "–"}
+                        </td>
+                      );
+                    })}
+                    <td className="border-b border-border bg-chart-4/10" />
                   </tr>
                 )}
                 {group.permissions.map((permission) => {
@@ -836,7 +874,10 @@ export function PermissionMatrix({
                                 ? info.note
                                 : `Bu izni bütün rollerde aç / kapat${info.note ? `\n\n${info.note}` : ""}`
                             }
-                            className="flex h-full min-w-0 items-center gap-1.5 pl-8 text-left enabled:cursor-pointer"
+                            className={cn(
+                              "flex h-full min-w-0 items-center gap-1.5 text-left enabled:cursor-pointer",
+                              section.groups.length > 1 ? "pl-10" : "pl-8",
+                            )}
                           >
                             <span className="min-w-0 truncate text-xs font-medium" title={info.label}>
                               {info.label}
@@ -883,13 +924,11 @@ export function PermissionMatrix({
                                   <Check className="size-2.5" aria-hidden />
                                 </span>
                               ) : (
-                                <input
-                                  type="checkbox"
+                                <PermissionCheckbox
                                   checked={on}
                                   disabled={!editable}
                                   onChange={() => setCell(role.id, permission, !on)}
                                   aria-label={`${role.name}: ${info.label}`}
-                                  className="size-3.5 cursor-pointer accent-chart-4 disabled:cursor-default disabled:opacity-50"
                                 />
                               )}
                               {changed && (

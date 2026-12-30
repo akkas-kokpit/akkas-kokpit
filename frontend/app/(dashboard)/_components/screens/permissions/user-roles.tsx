@@ -33,6 +33,7 @@ import {
 import { BASE_PERMISSIONS, type Permission } from "../../../_lib/permissions";
 
 import {
+  PermissionCheckbox,
   PermissionListTools,
   PermissionNote,
   PermissionSectionList,
@@ -625,13 +626,13 @@ function PersonAccess({
                           <Check className="size-3" aria-hidden />
                         </span>
                       ) : (
-                        <input
+                        <PermissionCheckbox
                           id={id}
-                          type="checkbox"
+                          tone="extra"
                           checked={extra}
                           disabled={readOnly || isSaving}
                           onChange={() => toggleExtra(permission)}
-                          className="size-5 shrink-0 cursor-pointer accent-amber-600 disabled:cursor-default"
+                          className="size-5"
                         />
                       )}
                       <label

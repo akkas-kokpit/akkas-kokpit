@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  Check,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -237,6 +238,43 @@ export function SectionToggle({
   );
 }
 
+/**
+ * İzin kutusu. Tarayıcının kendi kutusu kilitliyken soluk gri olur ve işaretli
+ * mi belli olmaz; burada işaretli kutu kilitliyken de dolu renkli görünür.
+ */
+export function PermissionCheckbox({
+  tone = "role",
+  className,
+  ...props
+}: Omit<React.ComponentProps<"input">, "type"> & {
+  /** extra: kişiye özel izin (turuncu) */
+  tone?: "role" | "extra";
+}) {
+  return (
+    <span className={cn("relative inline-flex size-4 shrink-0", className)}>
+      <input
+        type="checkbox"
+        {...props}
+        className={cn(
+          "peer size-full cursor-pointer appearance-none rounded-[4px] border-[1.5px] border-muted-foreground/60 bg-card transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none enabled:hover:border-chart-4 disabled:cursor-default disabled:not-checked:border-border",
+          tone === "extra"
+            ? "checked:border-amber-600 checked:bg-amber-600"
+            : "checked:border-chart-4 checked:bg-chart-4",
+        )}
+      />
+      <Check
+        className="pointer-events-none absolute inset-0 m-auto size-[80%] text-white opacity-0 dark:text-card peer-checked:opacity-100"
+        strokeWidth={3.5}
+        aria-hidden
+      />
+    </span>
+  );
+}
+
+/** Alt grup başlığı (İK'nın altındaki Kişiler, Kişi Kartı…): renkli şerit ve açık zemin */
+export const SUBGROUP_CLASS =
+  "border-l-[3px] border-l-chart-4 bg-chart-4/10 font-semibold text-chart-4";
+
 /** Açılır kapanır izin listesi (Roller ve Kullanıcı rolleri). Satırları çağıran çizer. */
 export function PermissionSectionList({
   state,
@@ -274,7 +312,7 @@ export function PermissionSectionList({
               changed={section.permissions.some(changedIn)}
               className={cn(
                 "min-h-11 rounded-lg px-2.5 hover:bg-secondary/60 md:min-h-8",
-                isOpen && "bg-secondary/50",
+                isOpen && "bg-accent font-semibold hover:bg-accent",
               )}
             />
             {isOpen && (
@@ -283,11 +321,21 @@ export function PermissionSectionList({
                   <div key={group.title} role="group" aria-label={group.title}>
                     {/* Tek alt grubu olan başlıkta aynı ad ikinci kez yazılmaz */}
                     {section.groups.length > 1 && (
-                      <h4 className="pt-2 pb-0.5 text-xs font-semibold text-muted-foreground">
+                      <h4
+                        className={cn(
+                          "mt-2 mb-1 flex items-center justify-between gap-2 rounded-r-md px-2 py-1 text-xs",
+                          SUBGROUP_CLASS,
+                        )}
+                      >
                         {group.title}
+                        <span className="font-medium tabular-nums">
+                          {group.permissions.filter(countOf).length} / {group.permissions.length}
+                        </span>
                       </h4>
                     )}
-                    {group.permissions.map(renderRow)}
+                    <div className={cn(section.groups.length > 1 && "pl-3")}>
+                      {group.permissions.map(renderRow)}
+                    </div>
                   </div>
                 ))}
               </div>

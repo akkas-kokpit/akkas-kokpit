@@ -24,6 +24,7 @@ import {
   type Permission,
 } from "../../../_lib/permissions";
 import {
+  PermissionCheckbox,
   PermissionListTools,
   PermissionNote,
   PermissionSectionList,
@@ -457,13 +458,11 @@ function RoleForm({
                         !checked && "text-muted-foreground",
                       )}
                     >
-                      <input
+                      <PermissionCheckbox
                         id={id}
-                        type="checkbox"
                         checked={checked}
                         disabled={disabled}
                         onChange={() => toggle(permission)}
-                        className="size-4 shrink-0 cursor-pointer accent-chart-4 disabled:cursor-default"
                       />
                       <span className="min-w-0 text-sm">
                         <span className={cn(checked && "font-medium")}>{info.label}</span>
