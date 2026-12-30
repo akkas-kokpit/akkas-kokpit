@@ -212,6 +212,8 @@ const IMPLIED_PERMISSIONS: readonly { when: Permission; add: Permission }[] = [
   { when: "legal-lawyers:view", add: "legal:view" },
   // Firma atayan kişi Firmalar sayfasını da görür
   { when: "isg-firms:assign", add: "isg-firms:manage" },
+  // KVK takvimlerini gören kişi Takvim sayfasını da açar
+  { when: "kvk-calendar:view-all", add: "kvk-calendar:manage" },
 ];
 
 function withImpliedPermissions(permissions: Permission[]): Permission[] {

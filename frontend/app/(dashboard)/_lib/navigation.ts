@@ -120,8 +120,7 @@ export const NAVIGATION_GROUPS = {
   checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck, parent: "akkas" },
   visits: { title: "Satış", icon: Handshake, parent: "akkas" },
   isg: { title: "Akkaş İSG", icon: HardHat, parent: "akkas" },
-  // Tek sayfa: başlığı görünmez (untitledGroups), doğrudan Akkaş Özel'in altında durur
-  kvk: { title: "KVK", icon: ShieldCheck, parent: "akkas" },
+  kvk: { title: "Akkaş KVK", icon: ShieldCheck, parent: "akkas" },
   pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature, parent: "hr", tabs: true },
   visitors: { title: "Ziyaretçi Takip", icon: DoorOpen, parent: "reception" },
@@ -666,7 +665,7 @@ export const navigationItems = [
 
   /* ==========================================================
      Akkaş Özel (üst başlık: NAVIGATION_PARENTS.akkas)
-     Satış, Akkaş İSG, KVK Yönetim, Teşvik Check-Up, Tahsilat Yönetimi
+     Satış, Akkaş İSG, Akkaş KVK, Teşvik Check-Up, Tahsilat Yönetimi
      Bu beş grup art arda durmalı; araya başka grup girerse üst başlık bölünür.
      ========================================================== */
 
@@ -741,7 +740,7 @@ export const navigationItems = [
     newUntil: "2027-03-31",
   },
 
-  /* ---------- KVK Yönetim ---------- */
+  /* ---------- Akkaş KVK ---------- */
   {
     // KVK firmaları, uzmanları ve sözleşme takibi. KVK uzmanları görmez,
     // yalnız izin verilen yöneticiler kullanır; tek izin sayfanın tamamını açar.
@@ -750,6 +749,18 @@ export const navigationItems = [
     icon: ShieldCheck,
     permission: "kvk:manage",
     permissionLabel: "KVK Yönetim Paneli'ni kullan",
+    permissionGroup: "KVK",
+    group: "kvk",
+    newUntil: "2027-03-31",
+  },
+  {
+    // KVK uzmanının kendi günlük programı: herkes yalnız kendi takvimini
+    // görür; başkalarınınki için "kvk-calendar:view-all" gerekir (permission-catalog.ts).
+    label: "Takvim",
+    href: "/kvk-takvim",
+    icon: CalendarDays,
+    permission: "kvk-calendar:manage",
+    permissionLabel: "Kendi KVK takvimini kullan",
     permissionGroup: "KVK",
     group: "kvk",
     newUntil: "2027-03-31",
@@ -1138,10 +1149,10 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
       .length;
 
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
-  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls", "workTasks"];
+  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls", "workTasks", "kvk"];
 
   // Bu grupların başlığı hiç görünmez; sayfaları üst başlığın altında düz durur.
-  const untitledGroups: string[] = ["people", "kvk"];
+  const untitledGroups: string[] = ["people"];
 
   return sections.map(({ key, title, icon, items }) => {
     const group = key as NavigationGroup | null;

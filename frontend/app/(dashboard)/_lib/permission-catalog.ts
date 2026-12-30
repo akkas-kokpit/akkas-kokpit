@@ -29,6 +29,11 @@ const ACTION_PERMISSIONS = {
     group: "İSG",
     note: "Firmayı uzmana atar, başka uzmana aktarır, atamayı kaldırır. Bu yoksa kişi yalnız kendi listesine firma ekleyip çıkarabilir. Firmalar sayfasını kendiliğinden açar.",
   },
+  "kvk-calendar:view-all": {
+    label: "Bütün KVK takvimlerini gör ve düzenle",
+    group: "KVK",
+    note: "Takvim sayfasında uzman seçer, takvimini görür ve düzenler, günleri uzmanlar arasında kopyalar ya da taşır. Gönderilen planlar ona gelir. Yöneticiye verilir, uzmanlara verilmez: bu iznin sahibinin kendi takvimi olmaz.",
+  },
   "isg-tracking:manage": {
     label: "İSG Takip kayıtlarını yönet",
     group: "İSG Takip",

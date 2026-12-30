@@ -31,8 +31,8 @@ import { cn } from "@/lib/utils";
 import { ISG_CARD_TABLE, ISG_ZOOM_CLASS } from "./isg-shared";
 
 /**
- * İSG → Plan Takibi (yönetici). Tek satırlık özet, sayılı durum çipleri
- * (basınca liste süzülür), iki görünüm: uzmanlar ve firmalar.
+ * İSG → Plan Takibi (yönetici). Seçilen ayın planını kim gönderdi, kim
+ * göndermedi: her uzman tek satır ve tek durum. İki görünüm: uzmanlar ve firmalar.
  */
 
 function istanbulMonth(): string {
@@ -61,14 +61,21 @@ function shortDate(value: string): string {
   return `${value.slice(8, 10)}.${value.slice(5, 7)}`;
 }
 
-function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString("tr-TR", {
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
+/** "28 Aralık" */
+const dayName = (value: string) =>
+  new Date(value).toLocaleDateString("tr-TR", {
+    day: "numeric",
+    month: "long",
     timeZone: "Europe/Istanbul",
   });
+
+/** Ayın son haftası: yönetici artık gelecek ayın planlarını bekler */
+function isLastWeek(): boolean {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Istanbul",
+  }).format(new Date());
+  const [year, month, day] = today.split("-").map(Number);
+  return day > new Date(Date.UTC(year, month, 0)).getUTCDate() - 7;
 }
 
 const errorMessage = (error: unknown) =>
@@ -130,6 +137,33 @@ export function IsgPlansScreen() {
     };
   }, [month]);
 
+  // Ayın son haftasında gelecek ayın gönderim durumu üstte görünür
+  const [upcoming, setUpcoming] = useState<{
+    month: string;
+    sent: number;
+    total: number;
+  } | null>(null);
+  const nextMonth = shiftMonth(current, 1);
+  const showUpcoming = month === current && isLastWeek();
+  useEffect(() => {
+    if (!showUpcoming) return;
+    let cancelled = false;
+    fetchIsgOverview(nextMonth)
+      .then(
+        ({ rows }) =>
+          !cancelled &&
+          setUpcoming({
+            month: nextMonth,
+            sent: rows.filter((row) => row.plan).length,
+            total: rows.length,
+          }),
+      )
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [showUpcoming, nextMonth]);
+
   const expertRows = useMemo(
     () => (experts?.month === month ? experts.rows : []),
     [experts, month],
@@ -151,23 +185,15 @@ export function IsgPlansScreen() {
   const setMonth = (next: string) =>
     setQuery({ ay: next === current ? null : next });
 
-  const totals = useMemo(() => {
-    const planned = expertRows.reduce((sum, row) => sum + row.plannedVisits, 0);
-    const required = expertRows.reduce(
-      (sum, row) => sum + row.requiredVisits,
-      0,
-    );
-    const firms = expertRows.reduce((sum, row) => sum + row.activeFirms, 0);
-    return {
-      experts: expertRows.length,
-      firms,
-      // Firma bazında: bir firmaya iki kez gidilmesi eksik firmayı kapatmaz
-      plannedFirms:
-        firms - expertRows.reduce((sum, row) => sum + row.missingFirms, 0),
-      planned,
-      required,
-    };
-  }, [expertRows]);
+  // Altı ay önceden üç ay sonraya; oklarla daha uzağa gidildiyse o ay da listede
+  const monthOptions = [
+    ...new Set([
+      ...Array.from({ length: 10 }, (_, index) =>
+        shiftMonth(current, index - 6),
+      ),
+      month,
+    ]),
+  ].sort();
 
   const error = view === "uzmanlar" ? experts?.error : firms?.error;
   const loading =
@@ -180,23 +206,54 @@ export function IsgPlansScreen() {
       {/* Tek satırlık özet + görünüm + ay */}
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-t-xl border border-border bg-card px-4 py-2.5">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight">
-            Plan Takibi
-            <span className="font-normal text-muted-foreground">
-              {" "}
-              · <span className="capitalize">{monthTitle(month)}</span>
-            </span>
-          </h1>
-          <p className="text-xs text-muted-foreground">
-            {totals.experts} uzman · {totals.plannedFirms}/{totals.firms} firma
-            planlandı · {totals.planned} ziyaret planlandı
-          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h1 className="mr-1 text-lg font-semibold tracking-tight">
+              Plan Takibi
+            </h1>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Önceki ay"
+              onClick={() => setMonth(shiftMonth(month, -1))}
+            >
+              <ChevronLeft aria-hidden />
+            </Button>
+            <select
+              aria-label="Ay seç"
+              value={month}
+              onChange={(event) => setMonth(event.target.value)}
+              className="h-9 cursor-pointer rounded-lg border-2 border-teal-600 bg-background px-2.5 text-base font-semibold"
+            >
+              {monthOptions.map((value) => (
+                <option key={value} value={value}>
+                  {monthTitle(value)}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Sonraki ay"
+              onClick={() => setMonth(shiftMonth(month, 1))}
+            >
+              <ChevronRight aria-hidden />
+            </Button>
+            {month !== current && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setMonth(current)}
+              >
+                Bu ay
+              </Button>
+            )}
+          </div>
         </div>
 
         <div
           role="tablist"
           aria-label="Görünüm"
-          className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-sm"
+          className="ml-auto inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-sm max-sm:ml-0"
         >
           {(
             [
@@ -226,34 +283,23 @@ export function IsgPlansScreen() {
             </button>
           ))}
         </div>
-
-        <div className="ml-auto flex items-center gap-1">
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Önceki ay"
-            onClick={() => setMonth(shiftMonth(month, -1))}
-          >
-            <ChevronLeft aria-hidden />
-          </Button>
-          <span className="min-w-28 text-center text-sm font-medium capitalize">
-            {monthTitle(month)}
-          </span>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Sonraki ay"
-            onClick={() => setMonth(shiftMonth(month, 1))}
-          >
-            <ChevronRight aria-hidden />
-          </Button>
-          {month !== current && (
-            <Button variant="ghost" size="sm" onClick={() => setMonth(current)}>
-              Bu ay
-            </Button>
-          )}
-        </div>
       </header>
+
+      {showUpcoming && upcoming?.month === nextMonth && (
+        <button
+          type="button"
+          onClick={() => setMonth(nextMonth)}
+          className="-mt-2 flex cursor-pointer flex-wrap items-center gap-x-2 border border-t-0 border-teal-500/40 bg-teal-50 px-4 py-2 text-left text-sm hover:bg-teal-100 dark:bg-teal-950 dark:hover:bg-teal-900"
+        >
+          <span>
+            <b>{monthTitle(nextMonth)}</b> planını {upcoming.total} uzmandan{" "}
+            <b>{upcoming.sent}</b> kişi gönderdi.
+          </span>
+          <span className="font-medium underline underline-offset-2">
+            Listeyi aç
+          </span>
+        </button>
+      )}
 
       {error ? (
         <p className="flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
@@ -369,7 +415,7 @@ function Badge({
 
 /* ---------- Uzmanlar ---------- */
 
-type ExpertFilter = "gonderilmedi" | "degisti" | "eksik" | "yeni";
+type ExpertFilter = "gonderen" | "gonderilmedi";
 
 function ExpertsView({
   rows,
@@ -390,20 +436,12 @@ function ExpertsView({
   const [downloadingPdf, setDownloadingPdf] = useState<number | null>(null);
 
   const tests: Record<ExpertFilter, (row: IsgOverviewRow) => boolean> = {
+    gonderen: (row) => !!row.plan,
     gonderilmedi: (row) => !row.plan,
-    degisti: (row) => !!row.plan?.changedAfterSubmit,
-    eksik: (row) => row.missingFirms > 0,
-    yeni: (row) => row.unseen,
   };
   const chips: { key: ExpertFilter; label: string; dot: string }[] = [
-    { key: "yeni", label: "Yeni gönderilen", dot: "bg-teal-600" },
-    { key: "gonderilmedi", label: "Plan gönderilmedi", dot: "bg-slate-500" },
-    {
-      key: "degisti",
-      label: "Gönderildikten sonra değişti",
-      dot: "bg-amber-500",
-    },
-    { key: "eksik", label: "Planı eksik", dot: "bg-orange-500" },
+    { key: "gonderen", label: "Planı gönderen", dot: "bg-emerald-500" },
+    { key: "gonderilmedi", label: "Planı göndermeyen", dot: "bg-slate-500" },
   ];
   const active = chips.find((chip) => chip.key === filter)?.key ?? null;
   const shown = active ? rows.filter(tests[active]) : rows;
@@ -471,17 +509,19 @@ function ExpertsView({
         >
           <colgroup className="max-lg:hidden">
             <col />
+            <col className="w-80" />
             <col className="w-48" />
-            <col className="w-36" />
             <col className="w-40" />
             <col className="w-64" />
           </colgroup>
           <thead className={ISG_CARD_TABLE.head}>
             <tr className="border-b border-border text-left text-xs text-muted-foreground">
               <th className="px-4 py-2 font-medium">Uzman</th>
-              <th className="px-2 py-2 font-medium">Firma planı</th>
-              <th className="px-2 py-2 font-medium">Ziyaret</th>
-              <th className="px-2 py-2 font-medium">Gidilen</th>
+              <th className="px-2 py-2 font-medium">
+                {monthTitle(month)} planı
+              </th>
+              <th className="px-2 py-2 font-medium">Planlanan firma</th>
+              <th className="px-2 py-2 font-medium">Ziyaretler</th>
               <th className="px-2 py-2" />
             </tr>
           </thead>
@@ -517,30 +557,55 @@ function ExpertsView({
                         </span>
                       )}
                     </Link>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {!row.plan ? (
-                        <Badge tone="slate">Plan gönderilmedi</Badge>
-                      ) : row.plan.changedAfterSubmit ? (
-                        <Badge tone="amber" title={row.plan.note ?? undefined}>
-                          Gönderildi {formatDateTime(row.plan.submittedAt)} ·
-                          sonra değişti
-                        </Badge>
-                      ) : (
-                        <Badge tone="green" title={row.plan.note ?? undefined}>
-                          Gönderildi {formatDateTime(row.plan.submittedAt)}
-                        </Badge>
-                      )}
-                      {row.unseen && <Badge tone="teal">Yeni</Badge>}
-                      {row.plan?.note && <Badge tone="slate">Not var</Badge>}
-                      {row.missingFirms > 0 && (
-                        <Badge tone="orange">
-                          {row.missingFirms} firma planlanmadı
-                        </Badge>
-                      )}
-                    </div>
+                    {row.plan?.note && (
+                      <p className="mt-0.5 text-xs whitespace-pre-line text-muted-foreground">
+                        Not: {row.plan.note}
+                      </p>
+                    )}
                   </td>
                   <td
-                    data-label="Firma planı"
+                    data-label={`${monthTitle(month)} planı`}
+                    className={cn("px-2 py-2.5 align-top", ISG_CARD_TABLE.cell)}
+                  >
+                    <span className="inline-flex items-start gap-2">
+                      <span
+                        className={cn(
+                          "mt-1.5 size-2.5 shrink-0 rounded-full",
+                          !row.plan
+                            ? "bg-slate-300"
+                            : row.plan.changedAfterSubmit
+                              ? "bg-amber-500"
+                              : "bg-emerald-500",
+                        )}
+                        aria-hidden
+                      />
+                      {row.plan ? (
+                        <span className="font-medium">
+                          Gönderdi · {dayName(row.plan.submittedAt)}
+                          {row.unseen && (
+                            <span
+                              className="font-semibold text-teal-700 dark:text-teal-300"
+                              title="Bu planı henüz açmadınız"
+                            >
+                              {" "}
+                              · yeni
+                            </span>
+                          )}
+                          {row.plan.changedAfterSubmit && (
+                            <span className="block text-xs font-normal text-amber-700 dark:text-amber-300">
+                              Sonra takvimi değiştirdi
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          Göndermedi
+                        </span>
+                      )}
+                    </span>
+                  </td>
+                  <td
+                    data-label="Planlanan firma"
                     className={cn("px-2 py-2.5 align-top", ISG_CARD_TABLE.cell)}
                   >
                     {row.activeFirms === 0 ? (
@@ -548,14 +613,16 @@ function ExpertsView({
                         Firma listesi boş
                       </span>
                     ) : (
-                      <div>
+                      <div
+                        title={`${row.plannedVisits} ziyaret planlandı, ayda ${row.requiredVisits} gerekiyor`}
+                      >
                         <div className="tabular-nums">
                           <span className="text-base font-semibold">
                             {plannedFirms}
                           </span>
                           <span className="text-sm text-muted-foreground">
                             {" "}
-                            / {row.activeFirms} firma planlandı
+                            / {row.activeFirms} firma
                           </span>
                         </div>
                         <div
@@ -574,25 +641,7 @@ function ExpertsView({
                     )}
                   </td>
                   <td
-                    data-label="Ziyaret"
-                    className={cn(
-                      "px-2 py-2.5 align-top tabular-nums",
-                      ISG_CARD_TABLE.cell,
-                    )}
-                    title="Planlanan ziyaret / ayda gereken ziyaret"
-                  >
-                    <span>
-                      <span className="text-base font-semibold">
-                        {row.plannedVisits}
-                      </span>
-                      <span className="text-sm text-muted-foreground">
-                        {" "}
-                        / {row.requiredVisits} ziyaret
-                      </span>
-                    </span>
-                  </td>
-                  <td
-                    data-label="Gidilen"
+                    data-label="Ziyaretler"
                     className={cn(
                       "px-2 py-2.5 align-top text-sm tabular-nums",
                       ISG_CARD_TABLE.cell,
@@ -704,7 +753,7 @@ function FirmsView({
     planlanmadi: (row) => !row.ended && row.planned < row.monthlyVisits,
   };
   const chips: { key: FirmFilter; label: string; dot: string }[] = [
-    { key: "planlanmadi", label: "Bu ay planlanmadı", dot: "bg-slate-500" },
+    { key: "planlanmadi", label: "Planlanmadı", dot: "bg-slate-500" },
   ];
   const active = chips.find((chip) => chip.key === filter)?.key ?? null;
 
@@ -796,7 +845,9 @@ function FirmsView({
             <tr className="border-b border-border text-left text-xs text-muted-foreground">
               <th className="px-4 py-2 font-medium">Firma</th>
               <th className="px-2 py-2 font-medium">Uzman</th>
-              <th className="px-2 py-2 font-medium">Bu ayki ziyaretler</th>
+              <th className="px-2 py-2 font-medium">
+                {monthTitle(month)} ziyaretleri
+              </th>
             </tr>
           </thead>
           <tbody className={ISG_CARD_TABLE.body}>
@@ -827,7 +878,7 @@ function FirmsView({
                       {!row.ended && row.planned < row.monthlyVisits && (
                         <Badge tone="slate">
                           {row.planned === 0
-                            ? "Bu ay planlanmadı"
+                            ? "Planlanmadı"
                             : `${row.planned}/${row.monthlyVisits} planlandı`}
                         </Badge>
                       )}
@@ -849,7 +900,7 @@ function FirmsView({
                     )}
                   </td>
                   <td
-                    data-label="Bu ayki ziyaretler"
+                    data-label="Ziyaretler"
                     className={cn("px-2 py-2 align-top", ISG_CARD_TABLE.cell)}
                   >
                     {row.visits.length === 0 ? (

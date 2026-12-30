@@ -3,7 +3,8 @@ import { Router } from "express";
 import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
 import { kvkUpload } from "../middlewares/kvk-upload.js";
 import { validate } from "../middlewares/validate.js";
-import { kvkController } from "../modules/kvk/kvk.module.js";
+import { kvkCalendarController, kvkController } from "../modules/kvk/kvk.module.js";
+import { kvkCalendarQuerySchema, listKvkFirmsSchema, renameKvkFirmSchema, saveKvkCellsSchema, seenKvkPlanSchema, submitKvkPlanSchema } from "../schemas/kvk-calendar.schema.js";
 import {
   addKvkNoteSchema,
   createKvkExpertSchema,
@@ -14,10 +15,28 @@ import {
   updateKvkFirmSchema,
 } from "../schemas/kvk.schema.js";
 
-/** KVK Yönetim Paneli: tek izin, yalnız KVK yöneticileri. KVK uzmanları kullanmaz. */
+/** Akkaş KVK: uzmanlar yalnız kendi takvimini kullanır; KVK Yönetim yöneticilerindir. */
 export const kvkRouter = Router();
 
-kvkRouter.use(authenticate, requirePasswordChanged, requirePermission("kvk:manage"));
+kvkRouter.use(authenticate, requirePasswordChanged);
+
+/* Takvim: uzman yalnız kendi takvimini kullanır; "kvk-calendar:view-all" olan ?uzman= ile hepsini */
+const calendar = requirePermission("kvk-calendar:manage");
+kvkRouter.get("/calendar", calendar, validate(kvkCalendarQuerySchema), kvkCalendarController.month);
+kvkRouter.get("/calendar/firms", calendar, kvkCalendarController.searchFirms);
+kvkRouter.get("/calendar/plans/unseen-count", kvkCalendarController.unseenPlans);
+kvkRouter.post("/calendar/plan", calendar, validate(submitKvkPlanSchema), kvkCalendarController.submitPlan);
+kvkRouter.post("/calendar/plan/seen", calendar, validate(seenKvkPlanSchema), kvkCalendarController.markSeen);
+kvkRouter.put("/calendar/cells", calendar, validate(saveKvkCellsSchema), kvkCalendarController.saveCells);
+kvkRouter.post("/calendar/list", calendar, validate(listKvkFirmsSchema), kvkCalendarController.addToList);
+kvkRouter.patch("/calendar/list/:id", calendar, validate(renameKvkFirmSchema), kvkCalendarController.rename);
+kvkRouter.delete("/calendar/list/:id", calendar, validate(kvkIdSchema), kvkCalendarController.removeFromList);
+kvkRouter.post("/calendar/excel", calendar, kvkUpload, kvkCalendarController.readExcel);
+kvkRouter.get("/calendar/export.xlsx", calendar, validate(kvkCalendarQuerySchema), kvkCalendarController.exportExcel);
+kvkRouter.get("/calendar/export.pdf", calendar, validate(kvkCalendarQuerySchema), kvkCalendarController.exportPdf);
+
+// Bundan sonrası KVK Yönetim sayfası
+kvkRouter.use(requirePermission("kvk:manage"));
 
 kvkRouter.get("/", kvkController.overview);
 kvkRouter.get("/customers", kvkController.searchCustomers);

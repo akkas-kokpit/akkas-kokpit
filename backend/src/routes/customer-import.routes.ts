@@ -12,6 +12,7 @@ import {
   planCustomerImport,
   readCustomerWorkbook,
 } from "../services/customer-import.service.js";
+import { isgService } from "../modules/isg/isg.module.js";
 import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import { writeAudit } from "../utils/audit.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -48,6 +49,8 @@ customerImportRouter.post("/", customerImportUpload, async (req, res, next) => {
   try {
     const sheet = await readCustomerWorkbook(req.file!.buffer);
     const user = req.user!;
+    // Yeni gelen OSGB firmaları İSG listesine de eklenir; buradaki hata cari yüklemesini bozmaz
+    const osgbBefore = await isgService.pendingOsgbIds().catch(() => null);
     const { result, importId } = await applyCustomerImport(prisma, sheet, {
       fileName: fileNameOf(req.file!),
       userId: user.id,
@@ -66,6 +69,22 @@ customerImportRouter.post("/", customerImportUpload, async (req, res, next) => {
         `${result.updated} güncellenen firma, ${result.mergedUserFirms} kullanıcı firması birleşti`,
       ipAddress: req.ip,
     });
+    if (osgbBefore) {
+      try {
+        const isg = await isgService.importNewOsgbFirms(user.id, osgbBefore);
+        if (isg.created || isg.linked) {
+          await writeAudit({
+            userId: user.id,
+            action: AuditAction.CREATE,
+            module: AuditModule.ISG,
+            details: `Cari listesiyle gelen OSGB firmaları İSG listesine eklendi: ${isg.created} yeni, ${isg.linked} eşleşen`,
+            ipAddress: req.ip,
+          });
+        }
+      } catch (error) {
+        console.error("[isg] yeni OSGB firmaları eklenemedi:", error);
+      }
+    }
     res.status(200).json({ fileName: fileNameOf(req.file!), importId, result });
   } catch (error) {
     next(error);

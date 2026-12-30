@@ -360,6 +360,10 @@ model User {
   isgPlansSeen               IsgPlanSeen[]
   kvkNotes                   KvkNote[]
   kvkLogs                    KvkFirmLog[]
+  kvkCalendarCells           KvkCalendarCell[]
+  kvkListedFirms             KvkListedFirm[]
+  kvkMonthPlans              KvkMonthPlan[]
+  kvkPlansSeen               KvkPlanSeen[]
   // İSG Takip: kişinin aldığı eğitimler
   isgTrainingRecords         IsgTrainingRecord[]          @relation("IsgTrainingPerson")
 }
@@ -1843,6 +1847,7 @@ model Customer {
   switchboardCalls SwitchboardCall[]
   isgFirms         IsgFirm[]
   kvkFirm          KvkFirm?
+  kvkListedBy      KvkListedFirm[]
   legalDebts       LegalDebt[]
   codes            CustomerCode[]
   createdBy        User?               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -6634,4 +6639,72 @@ model IsgFirmNickname {
 
   @@id([expertId, firmId])
   @@index([firmId])
+}
+
+enum KvkCellStatus {
+  PLANNED
+  DONE // Gidildi
+  MISSED // Gidilmedi
+}
+
+/// KVK uzmanının kendi takviminde bir hücre: o günkü sıradaki işi. Excel'deki
+/// gibi düz yazıdır; firma adı da olabilir, "OFİS" ya da "LASTİK DEĞİŞİM" de.
+model KvkCalendarCell {
+  userId    Int
+  date      DateTime @db.Date
+  /// Günün kaçıncı satırı (0'dan başlar)
+  row       Int
+  text      String
+  status    KvkCellStatus @default(PLANNED)
+  note      String?
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, date, row])
+}
+
+/// KVK uzmanının gönderdiği aylık plan. Takvim gönderdikten sonra da
+/// düzenlenebilir; o zaman changedAt dolar.
+model KvkMonthPlan {
+  userId      Int
+  /// "2026-12"
+  month       String
+  submittedAt DateTime
+  /// Günlere yazılanlar en son ne zaman değişti (gidildi işareti ve not sayılmaz)
+  changedAt   DateTime?
+
+  user User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  seen KvkPlanSeen[]
+
+  @@id([userId, month])
+}
+
+/// Yönetici gönderilen planı ne zaman açtı; yeniden gönderilince yine "yeni" sayılır
+model KvkPlanSeen {
+  viewerId Int
+  expertId Int
+  month    String
+  seenAt   DateTime
+
+  viewer User         @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+  plan   KvkMonthPlan @relation(fields: [expertId, month], references: [userId, month], onDelete: Cascade)
+
+  @@id([viewerId, expertId, month])
+}
+
+/// KVK uzmanının takvimin sağında duran firma listesi. KVK Yönetim'deki uzman
+/// bilgisinden ayrıdır; aynı firma birden çok uzmanın listesinde olabilir.
+model KvkListedFirm {
+  userId     Int
+  customerId Int
+  /// Uzmanın kendi takviminde kullandığı ad; başkasında görünmez
+  shortName  String?
+  createdAt  DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@id([userId, customerId])
+  @@index([customerId])
 }
