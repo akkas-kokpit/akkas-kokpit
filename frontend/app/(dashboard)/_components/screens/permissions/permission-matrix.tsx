@@ -1,8 +1,8 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Info, Check, FileSpreadsheet, Loader2, Lock, Pencil, Search } from "lucide-react";
+  Info, Check, FileSpreadsheet, Loader2, Lock, Pencil, Plus, Search } from "lucide-react";
 
 import type { ToastInput } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import {
   effectiveRoleIds,
   permissionsFromAllRoles,
   sameSet,
+  UNDENIABLE_PERMISSIONS,
   updateRole,
   updateUserAccess,
   type Role,
@@ -28,6 +29,7 @@ import {
   NEW_PERMISSIONS,
   pagesForPermission,
   PERMISSION_CATALOG,
+  type CatalogGroup,
 } from "../../../_lib/permission-catalog";
 import {
   BASE_PERMISSIONS,
@@ -110,11 +112,8 @@ export function PermissionMatrix({
   /** Telefonda kişiye özel izin taslakları: kişi id → kişiye özel izinler */
   const [extraDraft, setExtraDraft] = useState<Record<number, Permission[]>>({});
 
-  // Kişiler dışarıdan değişirse (ör. Kullanıcı rolleri sekmesinde kaydedildi) taslağı sıfırla
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setExtraDraft({});
-  }, [people]);
+  /** Kişiye özel kapatma taslakları: rolünden gelse de bu kişide kapalı olacaklar */
+  const [deniedDraft, setDeniedDraft] = useState<Record<number, Permission[]>>({});
 
   // Rollerin taslak izinleri: kaydedilene kadar burada tutulur
   const [draft, setDraft] = useState<Record<number, Permission[]>>(() =>
@@ -145,18 +144,34 @@ export function PermissionMatrix({
       (!iAmAdmin && person.roleIds.some((id) => adminRoleIds.includes(id)))
     );
   }
-  function toggleExtra(person: UserAccess, permission: Permission) {
-    if (isPersonReadOnly(person)) return;
-    const list = extrasOf(person);
+  // Güncelleme önceki taslaktan hesaplanır, işlevler sabit kalır: tıklayınca
+  // bütün tablo değil yalnız o kişinin satırı yeniden çizilir
+  const toggleExtra = useCallback((person: UserAccess, permission: Permission) => {
     setExtraDraft((current) => ({
       ...current,
-      [person.id]: list.includes(permission)
-        ? list.filter((p) => p !== permission)
-        : [...list, permission],
+      [person.id]: toggled(current[person.id] ?? person.extraPermissions, permission),
     }));
+  }, []);
+  /** Rolünden / ekibinden gelen izni yalnız bu kişide kapat ya da yeniden aç */
+  const toggleDenied = useCallback((person: UserAccess, permission: Permission) => {
+    setDeniedDraft((current) => ({
+      ...current,
+      [person.id]: toggled(current[person.id] ?? person.deniedPermissions ?? [], permission),
+    }));
+  }, []);
+  // Üst ekran her çizildiğinde değişen işlevi satırlara sabit geçir
+  const editPersonRef = useRef(onEditPerson);
+  useEffect(() => {
+    editPersonRef.current = onEditPerson;
+  }, [onEditPerson]);
+  const editPerson = useCallback((personId: number) => editPersonRef.current(personId), []);
+  function deniedOf(person: UserAccess): Permission[] {
+    return deniedDraft[person.id] ?? person.deniedPermissions ?? [];
   }
   const dirtyPeople = people.filter(
-    (person) => !sameSet(extrasOf(person), person.extraPermissions),
+    (person) =>
+      !sameSet(extrasOf(person), person.extraPermissions) ||
+      !sameSet(deniedOf(person), person.deniedPermissions ?? []),
   );
   const peopleDirty = dirtyPeople.length > 0;
   const isDirty = rolesDirty || peopleDirty;
@@ -209,6 +224,11 @@ export function PermissionMatrix({
     for (const role of editable) setCell(role.id, permission, turnOn);
   }
 
+  function resetPeople() {
+    setExtraDraft({});
+    setDeniedDraft({});
+  }
+
   async function savePeople() {
     setIsSaving(true);
     const saved: UserAccess[] = [];
@@ -218,6 +238,8 @@ export function PermissionMatrix({
           await updateUserAccess(person.id, {
             roleIds: person.roleIds,
             extraPermissions: extrasOf(person),
+            // Dokunulmadıysa gönderilmez: sunucu mevcut kapatmaları olduğu gibi bırakır
+            ...(deniedDraft[person.id] ? { deniedPermissions: deniedOf(person) } : {}),
           }),
         );
       }
@@ -236,8 +258,15 @@ export function PermissionMatrix({
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
-      // Kaydedilenler listeye yazılır (taslak sıfırlanır); hata olursa kalanlar yeniden seçilebilir
-      if (saved.length > 0) onPeopleChange?.(saved);
+      // Kaydedilenler listeye yazılır ve taslaktan çıkar; hata olursa kalanlar taslakta durur
+      if (saved.length > 0) {
+        const savedIds = new Set(saved.map((person) => String(person.id)));
+        const keepUnsaved = (draft: Record<number, Permission[]>) =>
+          Object.fromEntries(Object.entries(draft).filter(([id]) => !savedIds.has(id)));
+        setExtraDraft(keepUnsaved);
+        setDeniedDraft(keepUnsaved);
+        onPeopleChange?.(saved);
+      }
       setIsSaving(false);
     }
   }
@@ -422,18 +451,21 @@ export function PermissionMatrix({
           )}
         </div>
 
-        {mode === "roles" && (
-          <span
-            title={
-              "Gruba tıkla: izinleri açılır. Kutuya tıkla: izni aç / kapat. İzin adına tıkla: o izni bütün rollerde aç / kapat.\n" +
-              "Değiştiremediğin hücreler soluk görünür (Admin, kendi rolün, herkese açık izinler)."
-            }
-            className="ml-auto hidden cursor-help items-center gap-1 text-xs text-muted-foreground sm:inline-flex"
-          >
-            <Info className="size-3.5" aria-hidden />
-            Nasıl kullanılır?
-          </span>
-        )}
+        <span
+          title={
+            mode === "people"
+              ? "Boş kutuya tıkla: izni yalnız o kişiye verir (K).\n" +
+                "Rolünden gelen işarete tıkla: rol değişmez, izin yalnız o kişide kapanır (×).\n" +
+                "Tekrar tıklayınca geri alınır. Kaydet'e basana kadar hiçbir şey değişmez.\n" +
+                "Kişinin adına tıkla: satırı işaretli kalır. Kalem: rollerini değiştir."
+              : "Gruba tıkla: izinleri açılır. Kutuya tıkla: izni aç / kapat. İzin adına tıkla: o izni bütün rollerde aç / kapat.\n" +
+            "Değiştiremediğin hücreler soluk görünür (Admin, kendi rolün, herkese açık izinler)."
+          }
+          className="ml-auto hidden cursor-help items-center gap-1 text-xs text-muted-foreground sm:inline-flex"
+        >
+          <Info className="size-3.5" aria-hidden />
+          Nasıl kullanılır?
+        </span>
         <Button
           variant="outline"
           className="h-8 gap-2"
@@ -465,7 +497,7 @@ export function PermissionMatrix({
             <Legend cell="inbox" text="Ekip yöneticisi / rapor aldığı için açık" />
             <Legend cell="blocked" text="Verilmiş ama çalışma şekli yüzünden kapalı" />
             <Legend cell="denied" text="Kişiye özel kapalı" />
-            <span>Kişinin adına dokun: satırı işaretli kalır. Kalem: rollerini değiştir.</span>
+            <span className="font-medium text-foreground">Kutuya tıkla: yetkiyi o kişiye ver ya da kapat.</span>
           </>
         )}
       </div>
@@ -622,7 +654,10 @@ export function PermissionMatrix({
 
               {groups.map((group) => {
                 const extras = extrasOf(mobilePerson);
-                const resolve = cellResolver({ ...mobilePerson, extraPermissions: extras }, roles);
+                const resolve = cellResolver(
+                  withDrafts(mobilePerson, extraDraft[mobilePerson.id], deniedDraft[mobilePerson.id]),
+                  roles,
+                );
                 return (
                   <section key={group.title}>
                     <h3 className="sticky top-[132px] z-10 border-b border-border bg-muted px-3 py-1.5 text-[11px] font-bold tracking-wide text-chart-4 uppercase">
@@ -861,7 +896,7 @@ export function PermissionMatrix({
                       <th
                         scope="row"
                         style={{ width: nameWidth, minWidth: nameWidth, maxWidth: nameWidth }}
-                        className="sticky left-0 z-10 border-r border-b border-border bg-card p-0 text-left font-normal group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent"
+                        className="sticky left-0 z-10 border-r border-b border-border bg-card p-0 text-left font-normal group-hover:bg-secondary dark:group-hover:bg-accent"
                       >
                         {/* overflow-hidden: uzun sayfa adları hücreden taşarsa tablonun sağında boş alan oluşur */}
                         <span className="flex h-[26px] w-full min-w-0 items-center gap-1 overflow-hidden pr-2">
@@ -904,8 +939,8 @@ export function PermissionMatrix({
                               changed
                                 ? "bg-warning-muted"
                                 : hoverCol === `r${role.id}`
-                                  ? "bg-[#eaf6f8] dark:bg-muted group-hover:bg-accent"
-                                  : "bg-card group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent",
+                                  ? "bg-secondary dark:bg-muted group-hover:bg-accent"
+                                  : "bg-card group-hover:bg-secondary dark:group-hover:bg-accent",
                             )}
                           >
                             <label
@@ -941,7 +976,7 @@ export function PermissionMatrix({
                           </td>
                         );
                       })}
-                      <td className="border-b border-border bg-card px-1 text-center text-[11px] font-semibold text-muted-foreground tabular-nums group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent">
+                      <td className="border-b border-border bg-card px-1 text-center text-[11px] font-semibold text-muted-foreground tabular-nums group-hover:bg-secondary dark:group-hover:bg-accent">
                         {count} / {roles.length}
                       </td>
                     </tr>
@@ -955,7 +990,15 @@ export function PermissionMatrix({
           </table>
         ) : (
           /* Kişiler: satırlar kişiler, sütunlar izinler (dik başlık, dar sütun) */
-          <table className="w-max min-w-full border-separate border-spacing-0 text-sm">
+          <>
+          {/* Sütun vurgusu tek CSS kuralıyla: fare gezdikçe binlerce hücre yeniden çizilmez */}
+          {hoverCol && (
+            <style>{`
+              [data-people-matrix] td[data-col="${hoverCol}"][data-plain] { background-color: var(--secondary); }
+              [data-people-matrix] tr:hover td[data-col="${hoverCol}"][data-plain] { background-color: var(--accent); }
+            `}</style>
+          )}
+          <table data-people-matrix className="w-max min-w-full border-separate border-spacing-0 text-sm">
             <thead>
               <tr>
                 <th
@@ -1005,88 +1048,35 @@ export function PermissionMatrix({
                 )}
               </tr>
             </thead>
-            <tbody onMouseLeave={() => setHoverCol(null)}>
-              {visiblePeople.map((person) => {
-                const resolve = personCells.get(person.id);
-                const pinned = pinnedId === person.id;
-                return (
-                  <tr key={person.id} className="group">
-                    <th
-                      scope="row"
-                      className={cn(
-                        "sticky left-0 z-10 w-[240px] max-w-[240px] min-w-[240px] border-r border-b border-border p-0 text-left font-normal",
-                        pinned
-                          ? "bg-accent shadow-[inset_4px_0_0_var(--chart-4)]"
-                          : "bg-card group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent",
-                      )}
-                    >
-                      <span className="flex items-center">
-                      <button
-                        type="button"
-                        aria-pressed={pinned}
-                        onClick={() => setPinnedId(pinned ? null : person.id)}
-                        title={pinned ? "İşareti kaldır" : "Bu satırı işaretle"}
-                        className="flex h-6 min-w-0 flex-1 items-baseline gap-1.5 pr-1 pl-2.5 text-left"
-                      >
-                        <span
-                          className={cn(
-                            "shrink-0 truncate text-xs font-medium",
-                            !person.isActive && "text-muted-foreground",
-                          )}
-                        >
-                          {fullName(person)}
-                        </span>
-                        <span className="min-w-0 truncate text-[10px] text-subtle">
-                          {person.isActive ? roleNames(person, roles) : "Pasif"}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onEditPerson(person.id)}
-                        aria-label={`${fullName(person)}: rollerini değiştir`}
-                        title="Rollerini ve kişiye özel izinlerini değiştir"
-                        className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-subtle transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-card hover:text-foreground focus-visible:opacity-100"
-                      >
-                        <Pencil className="size-3.5" aria-hidden />
-                      </button>
-                      </span>
-                    </th>
-                    {groups.map((group) =>
-                      group.permissions.map((permission, index) => {
-                        const cell = resolve?.(permission) ?? null;
-                        const last = index === group.permissions.length - 1;
-                        return (
-                          <td
-                            key={permission}
-                            onMouseEnter={() => setHoverCol(permission)}
-                            className={cn(
-                              "border-b border-border p-0 text-center",
-                              last ? "border-r-2" : "border-r",
-                              cell === "extra"
-                                ? "bg-warning-muted"
-                                : pinned
-                                  ? "bg-accent"
-                                  : hoverCol === permission
-                                    ? "bg-[#eaf6f8] dark:bg-muted group-hover:bg-accent"
-                                    : "bg-card group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent",
-                            )}
-                          >
-                            <span className="mx-auto flex size-6 items-center justify-center">
-                              <CellMark
-                                cell={cell}
-                                label={`${fullName(person)}: ${PERMISSION_CATALOG[permission].label}`}
-                                person={person}
-                              />
-                            </span>
-                          </td>
-                        );
-                      }),
-                    )}
-                  </tr>
-                );
-              })}
+            <tbody
+              onMouseLeave={() => setHoverCol(null)}
+              onMouseOver={(event) => {
+                const cell = (event.target as HTMLElement).closest<HTMLElement>("td[data-col]");
+                setHoverCol(cell?.dataset.col ?? null);
+              }}
+            >
+              {visiblePeople.map((person) => (
+                <PersonRow
+                  key={person.id}
+                  person={person}
+                  roles={roles}
+                  groups={groups}
+                  savedCell={personCells.get(person.id)}
+                  extraDraft={extraDraft[person.id]}
+                  deniedDraft={deniedDraft[person.id]}
+                  pinned={pinnedId === person.id}
+                  readOnly={isPersonReadOnly(person)}
+                  isSelf={person.id === currentUserId}
+                  isSaving={isSaving}
+                  onPin={setPinnedId}
+                  onEditPerson={editPerson}
+                  onToggleExtra={toggleExtra}
+                  onToggleDenied={toggleDenied}
+                />
+              ))}
             </tbody>
           </table>
+          </>
         )}
       </div>
       {/* Alt: kaydet */}
@@ -1109,7 +1099,7 @@ export function PermissionMatrix({
           {mode === "people"
             ? peopleDirty
               ? `${dirtyPeople.length} kişide kaydedilmemiş değişiklik var: ${dirtyPeople.map(fullName).join(", ")}`
-              : `${visiblePeople.length} kişi. Bu görünüm salt okunur; kaydedilmiş rollere göre gösterir.`
+              : `${visiblePeople.length} kişi. Değişiklik yok.`
             : rolesDirty
               ? `${changedRoles.length} rolde kaydedilmemiş değişiklik var: ${changedRoles.map((r) => r.name).join(", ")}`
               : "Değişiklik yok."}
@@ -1121,7 +1111,7 @@ export function PermissionMatrix({
               className="h-9"
               disabled={!viewDirty || isSaving}
               onClick={() =>
-                mode === "roles" ? setDraft(initialDraft(roles)) : setExtraDraft({})
+                mode === "roles" ? setDraft(initialDraft(roles)) : resetPeople()
               }
             >
               Geri al
@@ -1140,6 +1130,206 @@ export function PermissionMatrix({
     </section>
   );
 }
+
+/* ---------- Kişi satırı ---------- */
+
+function toggled(list: Permission[], permission: Permission): Permission[] {
+  return list.includes(permission)
+    ? list.filter((p) => p !== permission)
+    : [...list, permission];
+}
+
+/** Kişinin kaydedilmemiş değişiklikleriyle birlikte hâli */
+function withDrafts(
+  person: UserAccess,
+  extra: Permission[] | undefined,
+  denied: Permission[] | undefined,
+): UserAccess {
+  if (!extra && !denied) return person;
+  return {
+    ...person,
+    extraPermissions: extra ?? person.extraPermissions,
+    deniedPermissions: denied ?? person.deniedPermissions,
+  };
+}
+
+/** Hücreye tıklayınca ne olur? null: tıklanamaz (Kullanıcı rolleri'ndeki kurallarla aynı) */
+function cellAction(
+  person: UserAccess,
+  roles: Role[],
+  permission: Permission,
+  cell: PersonCell,
+): { kind: "extra" | "denied"; text: string } | null {
+  switch (cell) {
+    case "blocked":
+      return person.extraPermissions.includes(permission)
+        ? { kind: "extra", text: "Kişiye özel izni kaldır" }
+        : null;
+    case "denied":
+      return { kind: "denied", text: "Bu kişide yeniden aç" };
+    case "role": {
+      const isAdmin = roles.some((r) => r.isSystem && person.roleIds.includes(r.id));
+      if (isAdmin || UNDENIABLE_PERMISSIONS.includes(permission)) return null;
+      return { kind: "denied", text: "Rolünden geliyor. Tıkla: yalnız bu kişide kapat" };
+    }
+    case "extra":
+      return { kind: "extra", text: "Kişiye özel izni kaldır" };
+    default:
+      return { kind: "extra", text: "Bu kişiye özel ver" };
+  }
+}
+
+/** Kişiler × İzinler'de bir satır. memo: 80+ kişi × 110+ izinde tıklama ve fare hızlı kalsın */
+const PersonRow = memo(function PersonRow({
+  person,
+  roles,
+  groups,
+  savedCell,
+  extraDraft,
+  deniedDraft,
+  pinned,
+  readOnly,
+  isSelf,
+  isSaving,
+  onPin,
+  onEditPerson,
+  onToggleExtra,
+  onToggleDenied,
+}: {
+  person: UserAccess;
+  roles: Role[];
+  groups: CatalogGroup[];
+  /** Kaydedilmiş hâl (değişen hücreyi işaretlemek için) */
+  savedCell: ((permission: Permission) => PersonCell) | undefined;
+  extraDraft: Permission[] | undefined;
+  deniedDraft: Permission[] | undefined;
+  pinned: boolean;
+  /** Kendisi ya da Admin olmayanın dokunamayacağı bir Admin */
+  readOnly: boolean;
+  isSelf: boolean;
+  isSaving: boolean;
+  onPin: (personId: number | null) => void;
+  onEditPerson: (personId: number) => void;
+  onToggleExtra: (person: UserAccess, permission: Permission) => void;
+  onToggleDenied: (person: UserAccess, permission: Permission) => void;
+}) {
+  const drafted = withDrafts(person, extraDraft, deniedDraft);
+  const resolve = drafted === person ? savedCell : cellResolver(drafted, roles);
+
+  return (
+    <tr className="group">
+      <th
+        scope="row"
+        className={cn(
+          "sticky left-0 z-10 w-[240px] max-w-[240px] min-w-[240px] border-r border-b border-border p-0 text-left font-normal",
+          pinned
+            ? "bg-accent shadow-[inset_4px_0_0_var(--chart-4)]"
+            : "bg-card group-hover:bg-secondary dark:group-hover:bg-accent",
+        )}
+      >
+        <span className="flex items-center">
+        <button
+          type="button"
+          aria-pressed={pinned}
+          onClick={() => onPin(pinned ? null : person.id)}
+          title={pinned ? "İşareti kaldır" : "Bu satırı işaretle"}
+          className="flex h-6 min-w-0 flex-1 items-baseline gap-1.5 pr-1 pl-2.5 text-left"
+        >
+          <span
+            className={cn(
+              "shrink-0 truncate text-xs font-medium",
+              !person.isActive && "text-muted-foreground",
+            )}
+          >
+            {fullName(person)}
+          </span>
+          <span className="min-w-0 truncate text-[10px] text-subtle">
+            {person.isActive ? roleNames(person, roles) : "Pasif"}
+          </span>
+        </button>
+        {readOnly && (
+          <span
+            title={
+              isSelf
+                ? "Kendi yetkini değiştiremezsin"
+                : "Admin'in yetkisini yalnızca Admin değiştirir"
+            }
+            className="mr-1 shrink-0 text-subtle"
+          >
+            <Lock className="size-3" aria-label="Değiştirilemez" />
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => onEditPerson(person.id)}
+          aria-label={`${fullName(person)}: rollerini değiştir`}
+          title="Rollerini ve kişiye özel izinlerini değiştir"
+          className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-subtle transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-card hover:text-foreground focus-visible:opacity-100"
+        >
+          <Pencil className="size-3.5" aria-hidden />
+        </button>
+        </span>
+      </th>
+      {groups.map((group) =>
+        group.permissions.map((permission, index) => {
+          const cell = resolve?.(permission) ?? null;
+          const changed = resolve !== savedCell && cell !== (savedCell?.(permission) ?? null);
+          const action = readOnly || isSaving ? null : cellAction(drafted, roles, permission, cell);
+          const label = `${fullName(person)}: ${PERMISSION_CATALOG[permission].label}`;
+          const last = index === group.permissions.length - 1;
+          return (
+            <td
+              key={permission}
+              data-col={permission}
+                  data-plain={cell === "extra" || changed || pinned ? undefined : ""}
+              className={cn(
+                "border-b border-border p-0 text-center",
+                last ? "border-r-2" : "border-r",
+                cell === "extra" || changed
+                  ? "bg-warning-muted"
+                  : pinned
+                    ? "bg-accent"
+                    : "bg-card group-hover:bg-secondary dark:group-hover:bg-accent",
+              )}
+            >
+              {action ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                        action.kind === "extra"
+                          ? onToggleExtra(person, permission)
+                          : onToggleDenied(person, permission)
+                      }
+                  title={`${PERMISSION_CATALOG[permission].label}\n${action.text}`}
+                  className="group/cell relative flex h-6 w-full cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                >
+                  <CellMark cell={cell} label={label} person={person} />
+                  {/* Boş hücrenin tıklanabildiği üzerine gelince belli olur */}
+                  {cell === null && (
+                    <Plus
+                      className="size-[18px] rounded border-[1.5px] border-dashed border-warning p-px text-warning opacity-0 group-hover/cell:opacity-100 group-focus-visible/cell:opacity-100"
+                      aria-hidden
+                    />
+                  )}
+                  {changed && (
+                    <span
+                      title="Kaydedilmedi"
+                      className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning"
+                    />
+                  )}
+                </button>
+              ) : (
+                <span className="mx-auto flex size-6 items-center justify-center">
+                  <CellMark cell={cell} label={label} person={person} />
+                </span>
+              )}
+            </td>
+          );
+        }),
+      )}
+    </tr>
+  );
+});
 
 /* ---------- Hücre işaretleri ---------- */
 
