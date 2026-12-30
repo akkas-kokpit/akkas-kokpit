@@ -104,7 +104,14 @@ async function payerFor(key: BankCompanyKey, slips: PeriodSlip[]) {
   const resolve = await workplaceResolver();
   const view = (company: { id: number; name: string } | null) => {
     const info = resolve(company);
-    return { companyName: info.tradeName ?? info.companyName, bankName: info.bankName, bankIban: info.bankIban };
+    return {
+      companyName: info.tradeName ?? info.companyName,
+      bankName: info.bankName,
+      bankIban: info.bankIban,
+      bankCorporateCode: info.bankCorporateCode ?? null,
+      bankBranchCode: info.bankBranchCode ?? null,
+      bankAccountNo: info.bankAccountNo ?? null,
+    };
   };
   if (typeof key === "number") return view(slips.map(companyOf).find((item) => item?.id === key) ?? null);
   if (key === "none") {
@@ -126,7 +133,14 @@ async function payerFor(key: BankCompanyKey, slips: PeriodSlip[]) {
     orderBy: [{ companyId: { sort: "asc", nulls: "last" } }],
   });
   if (anyRow) {
-    return { companyName: anyRow.tradeName ?? anyRow.company?.name ?? null, bankName: anyRow.bankName, bankIban: anyRow.bankIban };
+    return {
+      companyName: anyRow.tradeName ?? anyRow.company?.name ?? null,
+      bankName: anyRow.bankName,
+      bankIban: anyRow.bankIban,
+      bankCorporateCode: anyRow.bankCorporateCode,
+      bankBranchCode: anyRow.bankBranchCode,
+      bankAccountNo: anyRow.bankAccountNo,
+    };
   }
   return fallback;
 }

@@ -91,6 +91,9 @@ export function WorkplacePanel({ onClose, onSaved }: { onClose: () => void; onSa
       address: row.address,
       bankName: row.bankName ?? null,
       bankIban: row.bankIban ?? null,
+      bankCorporateCode: row.bankCorporateCode ?? null,
+      bankBranchCode: row.bankBranchCode ?? null,
+      bankAccountNo: row.bankAccountNo ?? null,
     };
   }
 
@@ -172,6 +175,11 @@ export function WorkplacePanel({ onClose, onSaved }: { onClose: () => void; onSa
               <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
                 {field("bankName", "Banka", undefined, "Ör. Ziraat Bankası")}
                 {field("bankIban", "Firma hesabı IBAN", "TR ile başlayan 26 karakter")}
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                {field("bankCorporateCode", "Kurum kodu / Firma müşteri no", "Garanti: kurum kodu · Halkbank: firma müşteri no")}
+                {field("bankBranchCode", "Şube kodu", "Ödeme yapılan şube")}
+                {field("bankAccountNo", "Hesap no", "Ödeme hesabı")}
               </div>
               {current && current.companyId !== null && !current.tradeName && (
                 <p className="text-xs text-muted-foreground">Unvan girilmezse bordroda firma adı ({current.companyName}) yazar.</p>
