@@ -33,7 +33,8 @@ export function CaseDebtSection({ debt }: { debt: LegalDebtDetail }) {
           value={moneyLabel(debt.noticeAmount)}
           sub={debt.accelerationAmount !== null && `Muacceliyet: ${moneyLabel(debt.accelerationAmount)}`}
         />
-        <Info label="İhtarın gönderildiği tarih" value={dateLabel(debt.noticeSentAt)} />
+        <Info label="İhtar tarihi" value={dateLabel(debt.noticeDate)} />
+        <Info label="Gönderildiği tarih" value={dateLabel(debt.noticeSentAt)} />
         <Info label="Tebliğ tarihi" value={deliveryLabel(debt)} />
         <Info
           label="Güncel bakiye"

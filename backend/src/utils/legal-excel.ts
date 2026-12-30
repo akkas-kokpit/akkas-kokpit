@@ -20,7 +20,7 @@ import { daysUntil, todayString } from "./isg-tracking-dates.js";
 /** Bu kadar gün (ya da daha az) kalan duruşma ve son tarih "yaklaşıyor" sayılır */
 const LEGAL_WARNING_DAYS = 7;
 
-const TYPE_LABELS: Record<LegalCaseType, string> = {
+export const TYPE_LABELS: Record<LegalCaseType, string> = {
     LAWSUIT: "Hukuk davası",
     ENFORCEMENT: "İcra",
     INSTRUCTION: "Talimat",
@@ -28,7 +28,7 @@ const TYPE_LABELS: Record<LegalCaseType, string> = {
     MEDIATION: "Arabuluculuk",
     NOTICE: "İhtarname",
 };
-const STATUS_LABELS: Record<LegalCaseStatus, string> = {
+export const STATUS_LABELS: Record<LegalCaseStatus, string> = {
     PREPARATION: "Hazırlık",
     PENDING: "Açık",
     DECIDED: "Karara çıkmış",
@@ -37,7 +37,7 @@ const STATUS_LABELS: Record<LegalCaseStatus, string> = {
     FINALIZED: "Kesinleşti",
     CLOSED: "Kapandı",
 };
-const FOLLOW_LABELS: Record<LegalFollowState, string> = {
+export const FOLLOW_LABELS: Record<LegalFollowState, string> = {
     OBJECTED: "İtiraz var, durdurulmuş",
     STOPPED: "Durdurulmuş",
     LAPSED: "Takipsizlik, kapalı",
@@ -46,14 +46,14 @@ const PARTY_LABELS: Record<LegalPartyRole, string> = {
     CLAIMANT: "Davacı / alacaklı",
     DEFENDANT: "Davalı / borçlu",
 };
-const OUTCOME_LABELS: Record<LegalOutcome, string> = {
+export const OUTCOME_LABELS: Record<LegalOutcome, string> = {
     WON: "Kazanıldı",
     LOST: "Kaybedildi",
     PARTIAL: "Kısmen",
     SETTLED: "Sulh",
     WITHDRAWN: "Feragat",
 };
-const RISK_LABELS: Record<LegalRisk, string> = { LOW: "Düşük", MEDIUM: "Orta", HIGH: "Yüksek" };
+export const RISK_LABELS: Record<LegalRisk, string> = { LOW: "Düşük", MEDIUM: "Orta", HIGH: "Yüksek" };
 
 const BORDER_SIDE = { style: "thin", color: { argb: "FFD5DDE0" } } as const;
 const BORDER: Partial<ExcelJS.Borders> = {
@@ -87,7 +87,7 @@ const COLUMNS = [
 ];
 
 /** "2026-11-04" → "04.11.2026" */
-function trDate(value: string | null): string {
+export function trDate(value: string | null): string {
     return value ? value.split("-").reverse().join(".") : "";
 }
 

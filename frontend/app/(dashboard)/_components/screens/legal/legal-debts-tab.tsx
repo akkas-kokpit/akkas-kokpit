@@ -228,11 +228,12 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full min-w-[1260px] text-sm">
+        <table className="w-full min-w-[1370px] text-sm">
           <thead className="border-b border-border bg-secondary/40">
             <tr>
               <th className={thClass}>Müşteri</th>
               <th className={thClass}>Aşama</th>
+              <th className={thClass}>İhtar tarihi</th>
               <th className={thClass}>Gönderildiği tarih</th>
               <th className={cn(thClass, "text-right")}>İhtar tutarı</th>
               <th className={thClass}>Tebliğ tarihi</th>
@@ -245,7 +246,7 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
           </thead>
           <tbody className="divide-y divide-border">
             {rows.length === 0 ? (
-              <EmptyRow colSpan={10}>
+              <EmptyRow colSpan={11}>
                 {debts.length === 0
                   ? canManage
                     ? 'Henüz alacak dosyası yok. "Alacak ekle" ya da "Excel\'den yükle" ile başlayın.'
@@ -282,6 +283,7 @@ export function LegalDebtsTab({ canManage, notify }: { canManage: boolean; notif
                       <p className="text-xs">{item.result ? DEBT_RESULT_LABELS[item.result] : "Sonuç girilmedi"}</p>
                     )}
                   </td>
+                  <td className={cn(tdClass, "whitespace-nowrap tabular-nums")}>{dateLabel(item.noticeDate)}</td>
                   <td className={cn(tdClass, "whitespace-nowrap tabular-nums")}>{dateLabel(item.noticeSentAt)}</td>
                   <td className={cn(tdClass, "whitespace-nowrap text-right tabular-nums")}>
                     {moneyLabel(item.noticeAmount)}

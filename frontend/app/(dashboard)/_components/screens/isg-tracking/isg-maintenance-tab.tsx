@@ -1,28 +1,58 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Gauge, Pencil, Search, Trash2, Wrench } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Archive,
+  ArchiveRestore,
+  ChevronDown,
+  ChevronRight,
+  ClipboardCheck,
+  Gauge,
+  Pencil,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Wrench,
+} from "lucide-react";
 
 import {
   CALIBRATION_RESULT_LABELS,
   MAINTENANCE_TYPE_LABELS,
-  calibrationState,
+  currentPolicy,
   deleteIsgCalibration,
+  deleteIsgInsurance,
   deleteIsgMaintenance,
-  dueStatus,
-  nextMaintenanceDate,
+  deleteIsgPeriodicControl,
+  machineStatuses,
+  monthsLabel,
+  needsAttention,
   todayString,
+  updateIsgMachine,
+  type CheckState,
   type DueStatus,
   type IsgCalibration,
+  type IsgFileInfo,
+  type IsgFileKind,
+  type IsgInsurancePolicy,
   type IsgMachine,
   type IsgMaintenance,
+  type IsgPeriodicControl,
+  type MachineStatuses,
 } from "@/lib/isg-tracking";
 import { cn } from "@/lib/utils";
 
 import { ConfirmDialog } from "@/app/(dashboard)/_components/confirm-dialog";
-import { buttonClass, inputClass } from "@/app/(dashboard)/_components/assets/asset-ui";
+import { buttonClass, inputClass, primaryButtonClass } from "@/app/(dashboard)/_components/assets/asset-ui";
 
-import { CalibrationDialog, MaintenanceDialog } from "./isg-tracking-dialogs";
+import {
+  CalibrationDialog,
+  InsuranceDialog,
+  MachineDialog,
+  MaintenanceDialog,
+  PeriodicControlDialog,
+  type SavedFn,
+} from "./isg-tracking-dialogs";
 import {
   DUE_ROW_CLASS,
   DueDate,
@@ -37,16 +67,42 @@ import {
   worstStatus,
   type NotifyFn,
 } from "./isg-tracking-ui";
-import { machineSubtitle, matchesMachineSearch } from "./isg-machines-tab";
 import { FilterChips } from "./isg-trainings-tab";
 
-export type MaintenanceFilter = "all" | "MAINTENANCE_DUE" | "CALIBRATION_DUE";
+/*
+ * Bakım ve Kalibrasyon sekmesi: her satır bir makine. Makine bilgileri, garanti,
+ * sigorta, bakım, periyodik kontrol ve kalibrasyon durumu yan yana; makine adına
+ * tıklanınca makine ayrıntıları ve bütün kayıtların geçmişi açılır.
+ */
+
+export type MaintenanceFilter =
+  | "active"
+  | "WARRANTY_INSURANCE"
+  | "MAINTENANCE_DUE"
+  | "PERIODIC_DUE"
+  | "CALIBRATION_DUE"
+  | "inactive";
 
 const FILTERS: { value: MaintenanceFilter; label: string }[] = [
-  { value: "all", label: "Bütün aktif makineler" },
+  { value: "active", label: "Aktif makineler" },
+  { value: "WARRANTY_INSURANCE", label: "Garanti / sigorta biten" },
   { value: "MAINTENANCE_DUE", label: "Bakımı gelen / geçen" },
+  { value: "PERIODIC_DUE", label: "Periyodik kontrol bekleyen" },
   { value: "CALIBRATION_DUE", label: "Kalibrasyon bekleyen" },
+  { value: "inactive", label: "Pasif" },
 ];
+
+const WARRANTY_LABELS: Partial<Record<DueStatus, string>> = {
+  OK: "Garantide",
+  SOON: "Garanti bitiyor",
+  OVERDUE: "Garanti bitti",
+};
+
+const INSURANCE_LABELS: Partial<Record<DueStatus, string>> = {
+  OK: "Sigortalı",
+  SOON: "Sigorta bitiyor",
+  OVERDUE: "Sigorta bitti",
+};
 
 const MAINTENANCE_LABELS: Partial<Record<DueStatus, string>> = {
   OK: "Zamanı var",
@@ -54,20 +110,282 @@ const MAINTENANCE_LABELS: Partial<Record<DueStatus, string>> = {
   OVERDUE: "Gecikti",
 };
 
-type DialogState =
-  | { kind: "maintenance"; machine: IsgMachine; record: IsgMaintenance | null }
-  | { kind: "calibration"; machine: IsgMachine; record: IsgCalibration | null };
+/*
+ * Makine tablosu Excel gibi ızgaralı: her sütunun arasında dikey çizgi, satır
+ * aralarında yatay çizgi (tbody divide-y). Yalnızca bu tablo; açılan geçmiş
+ * tabloları ve Personel Eğitimleri tablosu sade kalır.
+ */
+const GRID_CELL = "border-r border-border last:border-r-0";
+const gridThClass = cn(thClass, GRID_CELL, "border-b-2");
+const gridTdClass = cn(tdClass, GRID_CELL);
 
-type DeleteState =
-  | { kind: "maintenance"; machine: IsgMachine; record: IsgMaintenance }
-  | { kind: "calibration"; machine: IsgMachine; record: IsgCalibration };
-
-function isDue(status: DueStatus): boolean {
-  return status === "OVERDUE" || status === "SOON";
+/** "Toyota 8FBE18 · SN TY-458921" */
+export function machineSubtitle(machine: IsgMachine): string {
+  const name = [machine.brand, machine.model].filter(Boolean).join(" ");
+  return [name, machine.serialNumber ? `SN ${machine.serialNumber}` : ""].filter(Boolean).join(" · ");
 }
 
-/** Makinenin geçmişi: bakım ve kalibrasyon kayıtları ayrı listelerde */
-function MachineHistory({
+function matchesSearch(machine: IsgMachine, query: string): boolean {
+  if (!query) return true;
+  const policy = currentPolicy(machine);
+  return [
+    machine.name,
+    machine.brand,
+    machine.model,
+    machine.serialNumber,
+    machine.location,
+    machine.supplier,
+    policy?.insurer,
+    policy?.policyNo,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLocaleLowerCase("tr")
+    .includes(query);
+}
+
+function matchesFilter(machine: IsgMachine, s: MachineStatuses, filter: MaintenanceFilter): boolean {
+  if (filter === "inactive") return !machine.isActive;
+  if (!machine.isActive) return false;
+  switch (filter) {
+    case "active":
+      return true;
+    case "WARRANTY_INSURANCE":
+      return needsAttention(s.warranty) || needsAttention(s.insurance);
+    case "MAINTENANCE_DUE":
+      return needsAttention(s.maintenance);
+    case "PERIODIC_DUE":
+      return needsAttention(s.periodic.status);
+    case "CALIBRATION_DUE":
+      return needsAttention(s.calibration.status);
+  }
+}
+
+/** Kalibrasyon ve periyodik kontrol hücresi: durum rozeti + sonraki tarih */
+function CheckCell({ state }: { state: CheckState }) {
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <StatusBadge status={state.status}>{state.label}</StatusBadge>
+      {state.nextDate && <span className="text-xs text-muted-foreground">Sonraki: {dateLabel(state.nextDate)}</span>}
+    </div>
+  );
+}
+
+/* ------------------------------- Ekle menüsü ------------------------------- */
+
+type AddKind = "maintenance" | "periodic" | "calibration" | "insurance";
+
+const ADD_ITEMS: { kind: AddKind; label: string; icon: typeof Wrench }[] = [
+  { kind: "maintenance", label: "Bakım", icon: Wrench },
+  { kind: "periodic", label: "Periyodik kontrol", icon: ClipboardCheck },
+  { kind: "calibration", label: "Kalibrasyon", icon: Gauge },
+  { kind: "insurance", label: "Sigorta poliçesi", icon: ShieldCheck },
+];
+
+/** Satırdaki "Kayıt ekle" açılır menüsü; dışarı tıklanınca ya da Esc ile kapanır */
+function AddMenu({ onPick }: { onPick: (kind: AddKind) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !ref.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        className={buttonClass}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Plus className="size-3.5" aria-hidden />
+        Kayıt ekle
+        <ChevronDown className="size-3.5" aria-hidden />
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-20 mt-1 w-48 overflow-hidden rounded-md border border-border bg-popover py-1 text-sm shadow-lg"
+        >
+          {ADD_ITEMS.map(({ kind, label, icon: Icon }) => (
+            <button
+              key={kind}
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-secondary"
+              onClick={() => {
+                setOpen(false);
+                onPick(kind);
+              }}
+            >
+              <Icon className="size-4 text-muted-foreground" aria-hidden />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* --------------------------------- Geçmiş --------------------------------- */
+
+type HistoryColumn<T> = { header: string; cell: (row: T) => ReactNode };
+
+/** Geçmişteki bir kayıt listesi (bakım, periyodik kontrol, kalibrasyon, sigorta) */
+function HistoryCard<T extends { id: number; file: IsgFileInfo | null }>({
+  title,
+  icon: Icon,
+  rows,
+  columns,
+  fileKind,
+  fileLabel,
+  emptyText,
+  canManage,
+  notify,
+  reload,
+  onEdit,
+  onDelete,
+}: {
+  title: string;
+  icon: typeof Wrench;
+  rows: T[];
+  columns: HistoryColumn<T>[];
+  fileKind: IsgFileKind;
+  fileLabel: string;
+  emptyText: string;
+  canManage: boolean;
+  notify: NotifyFn;
+  reload: () => Promise<void>;
+  onEdit: (row: T) => void;
+  onDelete: (row: T) => void;
+}) {
+  const subTh = "px-2 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
+  const subTd = "px-2 py-1.5 align-top";
+
+  return (
+    <div className="rounded-lg border border-border bg-card">
+      <p className="flex items-center gap-1.5 border-b border-border px-3 py-2 text-sm font-semibold">
+        <Icon className="size-4 text-muted-foreground" aria-hidden /> {title}
+      </p>
+      {rows.length === 0 ? (
+        <p className="px-3 py-4 text-sm text-muted-foreground">{emptyText}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr>
+                {columns.map((c) => (
+                  <th key={c.header} className={subTh}>
+                    {c.header}
+                  </th>
+                ))}
+                <th className={subTh}>{fileLabel}</th>
+                {canManage && (
+                  <th className={subTh}>
+                    <span className="sr-only">İşlemler</span>
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  {columns.map((c) => (
+                    <td key={c.header} className={subTd}>
+                      {c.cell(row)}
+                    </td>
+                  ))}
+                  <td className={subTd}>
+                    <FileCell
+                      kind={fileKind}
+                      id={row.id}
+                      file={row.file}
+                      canManage={canManage}
+                      notify={notify}
+                      onUploaded={() => void reload()}
+                    />
+                  </td>
+                  {canManage && (
+                    <td className={cn(subTd, "whitespace-nowrap text-right")}>
+                      <button type="button" className={iconButtonClass} aria-label="Düzenle" onClick={() => onEdit(row)}>
+                        <Pencil className="size-3.5" />
+                      </button>
+                      <button type="button" className={iconButtonClass} aria-label="Kaldır" onClick={() => onDelete(row)}>
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const muted = (value: string | null) => <span className="text-muted-foreground">{value ?? "—"}</span>;
+const date = (value: string | null) => <span className="tabular-nums">{dateLabel(value)}</span>;
+
+function withNote(main: ReactNode, note: string | null) {
+  return (
+    <>
+      {main}
+      {note && (
+        <p className="line-clamp-2 text-xs text-muted-foreground" title={note}>
+          {note}
+        </p>
+      )}
+    </>
+  );
+}
+
+function resultBadge(result: "PASSED" | "FAILED", documentNo: string | null) {
+  return (
+    <>
+      <StatusBadge status={result === "PASSED" ? "OK" : "OVERDUE"}>{CALIBRATION_RESULT_LABELS[result]}</StatusBadge>
+      {documentNo && <p className="text-xs text-muted-foreground">No: {documentNo}</p>}
+    </>
+  );
+}
+
+type DialogState =
+  | { kind: "machine"; machine: IsgMachine | null }
+  | { kind: "maintenance"; machine: IsgMachine; record: IsgMaintenance | null }
+  | { kind: "periodic"; machine: IsgMachine; record: IsgPeriodicControl | null }
+  | { kind: "calibration"; machine: IsgMachine; record: IsgCalibration | null }
+  | { kind: "insurance"; machine: IsgMachine; record: IsgInsurancePolicy | null };
+
+type DeleteState =
+  | { kind: "maintenance"; machine: IsgMachine; id: number; date: string }
+  | { kind: "periodic"; machine: IsgMachine; id: number; date: string }
+  | { kind: "calibration"; machine: IsgMachine; id: number; date: string }
+  | { kind: "insurance"; machine: IsgMachine; id: number; date: string };
+
+const DELETE_TEXT: Record<DeleteState["kind"], { title: string; done: string; run: (id: number) => Promise<void> }> = {
+  maintenance: { title: "Bakım kaydı", done: "Bakım kaydı kaldırıldı.", run: deleteIsgMaintenance },
+  periodic: { title: "Periyodik kontrol kaydı", done: "Periyodik kontrol kaydı kaldırıldı.", run: deleteIsgPeriodicControl },
+  calibration: { title: "Kalibrasyon kaydı", done: "Kalibrasyon kaydı kaldırıldı.", run: deleteIsgCalibration },
+  insurance: { title: "Sigorta poliçesi", done: "Sigorta poliçesi kaldırıldı.", run: deleteIsgInsurance },
+};
+
+/** Makine ayrıntıları ve dört kayıt listesi */
+function MachineDetails({
   machine,
   canManage,
   notify,
@@ -82,149 +400,124 @@ function MachineHistory({
   onEdit: (state: DialogState) => void;
   onDelete: (state: DeleteState) => void;
 }) {
-  const subTh = "px-2 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
-  const subTd = "px-2 py-1.5 align-top";
+  const common = { canManage, notify, reload };
+  const info: [string, ReactNode][] = [
+    ["Marka / model", [machine.brand, machine.model].filter(Boolean).join(" ") || "—"],
+    ["Seri no", machine.serialNumber ?? "—"],
+    ["Konum", machine.location ?? "—"],
+    ["Tedarikçi", machine.supplier ?? "—"],
+    ["Satın alma", dateLabel(machine.purchaseDate)],
+    [
+      "Garanti",
+      machine.warrantyMonths
+        ? `${monthsLabel(machine.warrantyMonths)}${machine.warrantyEndDate ? ` · ${dateLabel(machine.warrantyEndDate)} bitiş` : ""}`
+        : "—",
+    ],
+  ];
 
   return (
-    <div className="grid gap-4 xl:grid-cols-2">
-      <div className="rounded-lg border border-border bg-card">
-        <p className="flex items-center gap-1.5 border-b border-border px-3 py-2 text-sm font-semibold">
-          <Wrench className="size-4 text-muted-foreground" aria-hidden /> Bakım kayıtları
-        </p>
-        {machine.maintenances.length === 0 ? (
-          <p className="px-3 py-4 text-sm text-muted-foreground">Bakım kaydı yok.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th className={subTh}>Tarih</th>
-                  <th className={subTh}>Tip</th>
-                  <th className={subTh}>Sonraki</th>
-                  <th className={subTh}>Yapan</th>
-                  <th className={subTh}>Belge</th>
-                  {canManage && <th className={subTh}><span className="sr-only">İşlemler</span></th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {machine.maintenances.map((m) => (
-                  <tr key={m.id}>
-                    <td className={cn(subTd, "tabular-nums")}>{dateLabel(m.maintenanceDate)}</td>
-                    <td className={subTd}>
-                      {MAINTENANCE_TYPE_LABELS[m.type]}
-                      {m.note && <p className="line-clamp-2 text-xs text-muted-foreground" title={m.note}>{m.note}</p>}
-                    </td>
-                    <td className={cn(subTd, "tabular-nums")}>{dateLabel(m.nextDate)}</td>
-                    <td className={cn(subTd, "text-muted-foreground")}>{m.performedBy ?? "—"}</td>
-                    <td className={subTd}>
-                      <FileCell
-                        kind="maintenances"
-                        id={m.id}
-                        file={m.file}
-                        canManage={canManage}
-                        notify={notify}
-                        onUploaded={() => void reload()}
-                      />
-                    </td>
-                    {canManage && (
-                      <td className={cn(subTd, "whitespace-nowrap text-right")}>
-                        <button
-                          type="button"
-                          className={iconButtonClass}
-                          aria-label="Bakım kaydını düzenle"
-                          onClick={() => onEdit({ kind: "maintenance", machine, record: m })}
-                        >
-                          <Pencil className="size-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          className={iconButtonClass}
-                          aria-label="Bakım kaydını kaldır"
-                          onClick={() => onDelete({ kind: "maintenance", machine, record: m })}
-                        >
-                          <Trash2 className="size-3.5" />
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-x-6 gap-y-2 rounded-lg border border-border bg-card px-4 py-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+        {info.map(([label, value]) => (
+          <div key={label}>
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <p>{value}</p>
+          </div>
+        ))}
+        <div>
+          <p className="text-xs text-muted-foreground">Satın alma sözleşmesi</p>
+          <FileCell
+            kind="machines"
+            id={machine.id}
+            file={machine.contract}
+            canManage={canManage}
+            notify={notify}
+            onUploaded={() => void reload()}
+          />
+        </div>
+        {machine.note && (
+          <div className="sm:col-span-2 xl:col-span-3">
+            <p className="text-xs text-muted-foreground">Not</p>
+            <p className="whitespace-pre-line">{machine.note}</p>
           </div>
         )}
       </div>
 
-      <div className="rounded-lg border border-border bg-card">
-        <p className="flex items-center gap-1.5 border-b border-border px-3 py-2 text-sm font-semibold">
-          <Gauge className="size-4 text-muted-foreground" aria-hidden /> Kalibrasyon kayıtları
-        </p>
-        {machine.calibrations.length === 0 ? (
-          <p className="px-3 py-4 text-sm text-muted-foreground">Kalibrasyon kaydı yok.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th className={subTh}>Tarih</th>
-                  <th className={subTh}>Sonuç</th>
-                  <th className={subTh}>Sonraki</th>
-                  <th className={subTh}>Yapan</th>
-                  <th className={subTh}>Sertifika</th>
-                  {canManage && <th className={subTh}><span className="sr-only">İşlemler</span></th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {machine.calibrations.map((c) => (
-                  <tr key={c.id}>
-                    <td className={cn(subTd, "tabular-nums")}>{dateLabel(c.calibrationDate)}</td>
-                    <td className={subTd}>
-                      <StatusBadge status={c.result === "PASSED" ? "OK" : "OVERDUE"}>
-                        {CALIBRATION_RESULT_LABELS[c.result]}
-                      </StatusBadge>
-                      {c.certificateNo && <p className="text-xs text-muted-foreground">No: {c.certificateNo}</p>}
-                    </td>
-                    <td className={cn(subTd, "tabular-nums")}>{dateLabel(c.nextDate)}</td>
-                    <td className={cn(subTd, "text-muted-foreground")}>{c.performedBy ?? "—"}</td>
-                    <td className={subTd}>
-                      <FileCell
-                        kind="calibrations"
-                        id={c.id}
-                        file={c.file}
-                        canManage={canManage}
-                        notify={notify}
-                        onUploaded={() => void reload()}
-                      />
-                    </td>
-                    {canManage && (
-                      <td className={cn(subTd, "whitespace-nowrap text-right")}>
-                        <button
-                          type="button"
-                          className={iconButtonClass}
-                          aria-label="Kalibrasyon kaydını düzenle"
-                          onClick={() => onEdit({ kind: "calibration", machine, record: c })}
-                        >
-                          <Pencil className="size-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          className={iconButtonClass}
-                          aria-label="Kalibrasyon kaydını kaldır"
-                          onClick={() => onDelete({ kind: "calibration", machine, record: c })}
-                        >
-                          <Trash2 className="size-3.5" />
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+      <div className="grid gap-4 xl:grid-cols-2">
+        <HistoryCard
+          {...common}
+          title="Bakım kayıtları"
+          icon={Wrench}
+          rows={machine.maintenances}
+          fileKind="maintenances"
+          fileLabel="Belge"
+          emptyText="Bakım kaydı yok."
+          columns={[
+            { header: "Tarih", cell: (m) => date(m.maintenanceDate) },
+            { header: "Tip", cell: (m) => withNote(MAINTENANCE_TYPE_LABELS[m.type], m.note) },
+            { header: "Sonraki", cell: (m) => date(m.nextDate) },
+            { header: "Yapan", cell: (m) => muted(m.performedBy) },
+          ]}
+          onEdit={(record) => onEdit({ kind: "maintenance", machine, record })}
+          onDelete={(r) => onDelete({ kind: "maintenance", machine, id: r.id, date: r.maintenanceDate })}
+        />
+        <HistoryCard
+          {...common}
+          title="Periyodik kontrol kayıtları"
+          icon={ClipboardCheck}
+          rows={machine.periodicControls}
+          fileKind="periodic-controls"
+          fileLabel="Rapor"
+          emptyText="Periyodik kontrol kaydı yok."
+          columns={[
+            { header: "Tarih", cell: (p) => date(p.controlDate) },
+            { header: "Sonuç", cell: (p) => withNote(resultBadge(p.result, p.reportNo), p.note) },
+            { header: "Sonraki", cell: (p) => date(p.nextDate) },
+            { header: "Yapan", cell: (p) => muted(p.performedBy) },
+          ]}
+          onEdit={(record) => onEdit({ kind: "periodic", machine, record })}
+          onDelete={(r) => onDelete({ kind: "periodic", machine, id: r.id, date: r.controlDate })}
+        />
+        <HistoryCard
+          {...common}
+          title="Kalibrasyon kayıtları"
+          icon={Gauge}
+          rows={machine.calibrations}
+          fileKind="calibrations"
+          fileLabel="Sertifika"
+          emptyText="Kalibrasyon kaydı yok."
+          columns={[
+            { header: "Tarih", cell: (c) => date(c.calibrationDate) },
+            { header: "Sonuç", cell: (c) => withNote(resultBadge(c.result, c.certificateNo), c.note) },
+            { header: "Sonraki", cell: (c) => date(c.nextDate) },
+            { header: "Yapan", cell: (c) => muted(c.performedBy) },
+          ]}
+          onEdit={(record) => onEdit({ kind: "calibration", machine, record })}
+          onDelete={(r) => onDelete({ kind: "calibration", machine, id: r.id, date: r.calibrationDate })}
+        />
+        <HistoryCard
+          {...common}
+          title="Sigorta poliçeleri"
+          icon={ShieldCheck}
+          rows={machine.insurancePolicies}
+          fileKind="insurances"
+          fileLabel="Poliçe"
+          emptyText="Sigorta poliçesi yok."
+          columns={[
+            { header: "Şirket", cell: (i) => withNote(i.insurer, i.note) },
+            { header: "Poliçe no", cell: (i) => muted(i.policyNo) },
+            { header: "Başlangıç", cell: (i) => date(i.startDate) },
+            { header: "Bitiş", cell: (i) => date(i.endDate) },
+          ]}
+          onEdit={(record) => onEdit({ kind: "insurance", machine, record })}
+          onDelete={(r) => onDelete({ kind: "insurance", machine, id: r.id, date: r.startDate })}
+        />
       </div>
     </div>
   );
 }
+
+/* --------------------------------- Sekme --------------------------------- */
 
 export function MaintenanceTab({
   machines,
@@ -245,43 +538,27 @@ export function MaintenanceTab({
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [deleting, setDeleting] = useState<DeleteState | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [toggling, setToggling] = useState<IsgMachine | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const today = todayString();
 
-  // Pasif makineler takip edilmez (Makineler sekmesinde "Pasif" filtresinde görünür)
   const items = useMemo(
-    () =>
-      machines
-        .filter((m) => m.isActive)
-        .map((machine) => {
-          const next = nextMaintenanceDate(machine);
-          return {
-            machine,
-            next,
-            maintenanceStatus: dueStatus(next, today),
-            calibration: calibrationState(machine, today),
-          };
-        }),
+    () => machines.map((machine) => ({ machine, s: machineStatuses(machine, today) })),
     [machines, today],
   );
 
   const counts = useMemo(() => {
-    const result: Record<MaintenanceFilter, number> = { all: items.length, MAINTENANCE_DUE: 0, CALIBRATION_DUE: 0 };
-    for (const item of items) {
-      if (isDue(item.maintenanceStatus)) result.MAINTENANCE_DUE += 1;
-      if (isDue(item.calibration.status)) result.CALIBRATION_DUE += 1;
+    const result = Object.fromEntries(FILTERS.map((f) => [f.value, 0])) as Record<MaintenanceFilter, number>;
+    for (const { machine, s } of items) {
+      for (const f of FILTERS) if (matchesFilter(machine, s, f.value)) result[f.value] += 1;
     }
     return result;
   }, [items]);
 
   const rows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("tr");
-    return items.filter((item) => {
-      if (filter === "MAINTENANCE_DUE" && !isDue(item.maintenanceStatus)) return false;
-      if (filter === "CALIBRATION_DUE" && !isDue(item.calibration.status)) return false;
-      return matchesMachineSearch(item.machine, query);
-    });
+    return items.filter(({ machine, s }) => matchesFilter(machine, s, filter) && matchesSearch(machine, query));
   }, [items, filter, search]);
 
   function toggle(id: number) {
@@ -295,72 +572,112 @@ export function MaintenanceTab({
 
   async function confirmDelete() {
     if (!deleting) return;
-    setDeleteBusy(true);
+    setBusy(true);
     try {
-      if (deleting.kind === "maintenance") await deleteIsgMaintenance(deleting.record.id);
-      else await deleteIsgCalibration(deleting.record.id);
-      notify("success", deleting.kind === "maintenance" ? "Bakım kaydı kaldırıldı." : "Kalibrasyon kaydı kaldırıldı.");
+      await DELETE_TEXT[deleting.kind].run(deleting.id);
+      notify("success", DELETE_TEXT[deleting.kind].done);
       setDeleting(null);
       await reload();
     } catch (error) {
       notify("error", readableError(error));
     } finally {
-      setDeleteBusy(false);
+      setBusy(false);
     }
   }
 
-  function onSaved(message: string, uploadFailed: boolean) {
-    if (dialog) setExpanded((current) => new Set(current).add(dialog.machine.id));
+  async function confirmToggle() {
+    if (!toggling) return;
+    setBusy(true);
+    try {
+      await updateIsgMachine(toggling.id, { isActive: !toggling.isActive });
+      notify("success", toggling.isActive ? `${toggling.name} pasife alındı.` : `${toggling.name} aktif yapıldı.`);
+      setToggling(null);
+      await reload();
+    } catch (error) {
+      notify("error", readableError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const onSaved: SavedFn = (message, uploadFailed) => {
+    // Kayıt eklenen makinenin geçmişi açık kalsın
+    if (dialog && dialog.kind !== "machine") setExpanded((current) => new Set(current).add(dialog.machine.id));
     setDialog(null);
     notify(uploadFailed ? "error" : "success", message);
     void reload();
-  }
+  };
 
-  const colSpan = canManage ? 5 : 4;
+  const colSpan = canManage ? 7 : 6;
 
   return (
     <section className="flex flex-col gap-3">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <FilterChips value={filter} options={FILTERS} counts={counts} onChange={onFilterChange} />
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            className={`${inputClass} w-64 pl-8`}
-            placeholder="Makine, seri no, konum ara"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              className={`${inputClass} pl-8`}
+              placeholder="Makine, seri no, konum, sigorta ara"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          {canManage && (
+            <button type="button" className={primaryButtonClass} onClick={() => setDialog({ kind: "machine", machine: null })}>
+              <Plus className="size-4" aria-hidden />
+              Makine ekle
+            </button>
+          )}
         </div>
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full min-w-[900px] text-sm">
+        <table className="w-full min-w-[1180px] text-sm">
           <thead className="border-b border-border bg-secondary/40">
             <tr>
-              <th className={thClass}>Makine</th>
-              <th className={thClass}>Son bakım</th>
-              <th className={thClass}>Sonraki bakım</th>
-              <th className={thClass}>Kalibrasyon</th>
-              {canManage && <th className={thClass}><span className="sr-only">İşlemler</span></th>}
+              <th className={gridThClass}>Makine</th>
+              <th className={gridThClass}>Garanti</th>
+              <th className={gridThClass}>Sigorta</th>
+              <th className={gridThClass}>Sonraki bakım</th>
+              <th className={gridThClass}>Periyodik kontrol</th>
+              <th className={gridThClass}>Kalibrasyon</th>
+              {canManage && (
+                <th className={gridThClass}>
+                  <span className="sr-only">İşlemler</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {rows.length === 0 ? (
               <EmptyRow colSpan={colSpan}>
-                {items.length === 0
-                  ? "Takip edilen aktif makine yok. Önce Makineler sekmesinden makine ekleyin."
+                {machines.length === 0
+                  ? canManage
+                    ? "Henüz makine yok. \"Makine ekle\" ile başlayın."
+                    : "Henüz makine yok."
                   : "Bu filtreye uyan makine yok."}
               </EmptyRow>
             ) : (
-              rows.map(({ machine, next, maintenanceStatus, calibration }) => {
+              rows.map(({ machine, s }) => {
                 const isOpen = expanded.has(machine.id);
+                const policy = currentPolicy(machine);
                 const last = machine.maintenances[0];
-                const historyCount = machine.maintenances.length + machine.calibrations.length;
+                const historyCount =
+                  machine.maintenances.length +
+                  machine.periodicControls.length +
+                  machine.calibrations.length +
+                  machine.insurancePolicies.length;
+                const rowStatus = machine.isActive
+                  ? worstStatus(s.warranty, s.insurance, s.maintenance, s.periodic.status, s.calibration.status)
+                  : "NONE";
+
                 return (
                   <Fragment key={machine.id}>
-                    <tr className={DUE_ROW_CLASS[worstStatus(maintenanceStatus, calibration.status)]}>
-                      <td className={tdClass}>
+                    <tr className={cn(DUE_ROW_CLASS[rowStatus], !machine.isActive && "opacity-70")}>
+                      <td className={gridTdClass}>
                         <button
                           type="button"
                           aria-expanded={isOpen}
@@ -374,56 +691,71 @@ export function MaintenanceTab({
                           )}
                           <span>
                             <span className="font-medium">{machine.name}</span>
-                            <span className="block text-xs text-muted-foreground">
-                              {[machineSubtitle(machine), machine.location].filter(Boolean).join(" · ") || " "}
-                            </span>
+                            {!machine.isActive && <span className="ml-1.5 text-xs text-muted-foreground">(pasif)</span>}
+                            {machineSubtitle(machine) && (
+                              <span className="block text-xs text-muted-foreground">{machineSubtitle(machine)}</span>
+                            )}
+                            {(machine.location || machine.supplier) && (
+                              <span className="block text-xs text-muted-foreground">
+                                {[machine.location, machine.supplier].filter(Boolean).join(" · ")}
+                              </span>
+                            )}
                             <span className="block text-xs text-primary">
-                              {isOpen ? "Geçmişi gizle" : `Geçmiş (${historyCount})`}
+                              {isOpen ? "Ayrıntıları gizle" : `Ayrıntılar ve geçmiş (${historyCount})`}
                             </span>
                           </span>
                         </button>
                       </td>
-                      <td className={tdClass}>
-                        {last ? (
+                      <td className={gridTdClass}>
+                        <DueDate value={machine.warrantyEndDate} status={s.warranty} labels={WARRANTY_LABELS} />
+                      </td>
+                      <td className={gridTdClass}>
+                        {policy ? (
                           <>
-                            <span className="tabular-nums">{dateLabel(last.maintenanceDate)}</span>
-                            <p className="text-xs text-muted-foreground">{MAINTENANCE_TYPE_LABELS[last.type]}</p>
+                            <DueDate value={policy.endDate} status={s.insurance} labels={INSURANCE_LABELS} />
+                            <p className="mt-0.5 text-xs text-muted-foreground">{policy.insurer}</p>
                           </>
                         ) : (
-                          <span className="text-muted-foreground">Kayıt yok</span>
+                          <span className="text-sm text-muted-foreground">Poliçe yok</span>
                         )}
                       </td>
-                      <td className={tdClass}>
-                        <DueDate value={next} status={maintenanceStatus} labels={MAINTENANCE_LABELS} />
+                      <td className={gridTdClass}>
+                        <DueDate value={s.nextMaintenance} status={s.maintenance} labels={MAINTENANCE_LABELS} />
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {last
+                            ? `Son: ${dateLabel(last.maintenanceDate)} · ${MAINTENANCE_TYPE_LABELS[last.type]}`
+                            : "Bakım kaydı yok"}
+                        </p>
                       </td>
-                      <td className={tdClass}>
-                        <div className="flex flex-col items-start gap-1">
-                          <StatusBadge status={calibration.status}>{calibration.label}</StatusBadge>
-                          {calibration.nextDate && (
-                            <span className="text-xs text-muted-foreground">
-                              Sonraki: {dateLabel(calibration.nextDate)}
-                            </span>
-                          )}
-                        </div>
+                      <td className={gridTdClass}>
+                        <CheckCell state={s.periodic} />
+                      </td>
+                      <td className={gridTdClass}>
+                        <CheckCell state={s.calibration} />
                       </td>
                       {canManage && (
-                        <td className={cn(tdClass, "whitespace-nowrap text-right")}>
-                          <div className="flex justify-end gap-1.5">
+                        <td className={cn(gridTdClass, "whitespace-nowrap")}>
+                          <div className="flex items-center justify-end gap-1">
+                            {machine.isActive && (
+                              <AddMenu onPick={(kind) => setDialog({ kind, machine, record: null })} />
+                            )}
                             <button
                               type="button"
-                              className={buttonClass}
-                              onClick={() => setDialog({ kind: "maintenance", machine, record: null })}
+                              className={iconButtonClass}
+                              aria-label="Makineyi düzenle"
+                              title="Makineyi düzenle"
+                              onClick={() => setDialog({ kind: "machine", machine })}
                             >
-                              <Wrench className="size-3.5" aria-hidden />
-                              Bakım ekle
+                              <Pencil className="size-4" />
                             </button>
                             <button
                               type="button"
-                              className={buttonClass}
-                              onClick={() => setDialog({ kind: "calibration", machine, record: null })}
+                              className={iconButtonClass}
+                              aria-label={machine.isActive ? "Pasife al" : "Aktif yap"}
+                              title={machine.isActive ? "Pasife al" : "Aktif yap"}
+                              onClick={() => setToggling(machine)}
                             >
-                              <Gauge className="size-3.5" aria-hidden />
-                              Kalibrasyon ekle
+                              {machine.isActive ? <Archive className="size-4" /> : <ArchiveRestore className="size-4" />}
                             </button>
                           </div>
                         </td>
@@ -432,7 +764,7 @@ export function MaintenanceTab({
                     {isOpen && (
                       <tr className="bg-secondary/30">
                         <td colSpan={colSpan} className="px-3 py-3">
-                          <MachineHistory
+                          <MachineDetails
                             machine={machine}
                             canManage={canManage}
                             notify={notify}
@@ -451,10 +783,21 @@ export function MaintenanceTab({
         </table>
       </div>
 
+      {dialog?.kind === "machine" && (
+        <MachineDialog machine={dialog.machine} onClose={() => setDialog(null)} onSaved={onSaved} />
+      )}
       {dialog?.kind === "maintenance" && (
         <MaintenanceDialog
           machine={dialog.machine}
           maintenance={dialog.record}
+          onClose={() => setDialog(null)}
+          onSaved={onSaved}
+        />
+      )}
+      {dialog?.kind === "periodic" && (
+        <PeriodicControlDialog
+          machine={dialog.machine}
+          periodicControl={dialog.record}
           onClose={() => setDialog(null)}
           onSaved={onSaved}
         />
@@ -467,24 +810,43 @@ export function MaintenanceTab({
           onSaved={onSaved}
         />
       )}
+      {dialog?.kind === "insurance" && (
+        <InsuranceDialog
+          machine={dialog.machine}
+          insurance={dialog.record}
+          onClose={() => setDialog(null)}
+          onSaved={onSaved}
+        />
+      )}
 
       <ConfirmDialog
         open={deleting !== null}
-        title={deleting?.kind === "calibration" ? "Kalibrasyon kaydı kaldırılsın mı?" : "Bakım kaydı kaldırılsın mı?"}
+        title={deleting ? `${DELETE_TEXT[deleting.kind].title} kaldırılsın mı?` : ""}
         confirmLabel="Kaldır"
-        isBusy={deleteBusy}
+        isBusy={busy}
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleting(null)}
       >
         {deleting && (
           <>
-            {deleting.machine.name} –{" "}
-            {dateLabel(
-              deleting.kind === "maintenance" ? deleting.record.maintenanceDate : deleting.record.calibrationDate,
-            )}{" "}
-            tarihli kayıt listeden kalkar. Kayıt ve belgesi silinmez, sistemde saklanır.
+            {deleting.machine.name} – {dateLabel(deleting.date)} tarihli kayıt listeden kalkar. Kayıt ve belgesi
+            silinmez, sistemde saklanır.
           </>
         )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={toggling !== null}
+        title={toggling?.isActive ? "Makine pasife alınsın mı?" : "Makine aktif yapılsın mı?"}
+        confirmLabel={toggling?.isActive ? "Pasife al" : "Aktif yap"}
+        isBusy={busy}
+        tone="default"
+        onConfirm={() => void confirmToggle()}
+        onCancel={() => setToggling(null)}
+      >
+        {toggling?.isActive
+          ? `${toggling.name} garanti, sigorta, bakım, periyodik kontrol ve kalibrasyon takibinden çıkar ve uyarılarda görünmez. Kayıtları silinmez; istediğinizde yeniden aktif yapabilirsiniz.`
+          : `${toggling?.name ?? ""} yeniden takibe alınır.`}
       </ConfirmDialog>
     </section>
   );

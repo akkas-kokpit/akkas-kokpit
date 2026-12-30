@@ -103,6 +103,119 @@ async function downloadList(result: GarnishmentPaymentResult) {
   save(result.fileName, new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
 }
 
+/** Halkbank ödeme türü kodu: icra / nafaka ödemesi 99 Diğer Ödemeler (firmanın Halkbank dosyasındaki gibi) */
+const HALKBANK_PAYMENT_CODE = 99;
+const upper = (text: string) => text.toLocaleUpperCase("tr-TR");
+
+/**
+ * Halkbank toplu ödeme dosyası (Excel): firmanın icra ödemesinde kullandığı Halkbank
+ * BTO düzeni. Sol üstte firma müşteri no, borçlu şube, borçlu hesap no / IBAN, dosya
+ * açıklaması; sağda ödeme yapılacak toplam tutar ve kişi; ödeme türü kodları.
+ * Satırlarda ödeme tarihi (YYYYAAGG), alıcı (icra müdürlüğü / nafaka alacaklısı) IBAN
+ * ve adı, tutar, ödeme türü kodu, açıklama (alıcı, borçlu personel, dosya no).
+ * IBAN'la ödendiği için alıcı banka / şube kodu boş. Firma bilgileri İşyeri bilgileri'nden.
+ */
+async function downloadHalkbank(result: GarnishmentPaymentResult, year: number, month: number) {
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Akkaş Kokpit";
+  const sheet = workbook.addWorksheet("Toplu Ödeme");
+  sheet.columns = [{ width: 24 }, { width: 22 }, { width: 18 }, { width: 32 }, { width: 34 }, { width: 16 }, { width: 18 }, { width: 60 }];
+  const blue = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FF1F6FB5" } };
+  const white = { bold: true, color: { argb: "FFFFFFFF" } };
+  const thin = { style: "thin" as const, color: { argb: "FF7F7F7F" } };
+  const box = { top: thin, left: thin, bottom: thin, right: thin };
+  const first = 10;
+  const last = first + result.rows.length - 1;
+  const date = result.paymentDate.replace(/-/g, "");
+
+  const header: Array<[string, string]> = [
+    ["Firma Müşteri No*", result.payer.bankCorporateCode ?? ""],
+    ["Borçlu Hesap Şube Kodu**", result.payer.bankBranchCode ?? ""],
+    ["Borçlu Hesap No / IBAN*", result.payer.bankAccountNo ?? result.payer.bankIban ?? ""],
+    ["Dosya Açıklaması*", upper(`${year} ${MONTH_NAMES[month - 1]} AYI PERSONEL İCRA ÖDEMESİ`)],
+    ["E-Dekont E-Posta Adresi", ""],
+  ];
+  header.forEach(([label, value], i) => {
+    const row = sheet.getRow(1 + i);
+    row.getCell(1).value = label;
+    row.getCell(1).font = white;
+    row.getCell(1).fill = blue;
+    row.getCell(2).numFmt = "@";
+    row.getCell(2).value = value;
+    sheet.mergeCells(1 + i, 2, 1 + i, 3);
+    for (const c of [1, 2, 3]) row.getCell(c).border = box;
+  });
+  sheet.getCell("A6").value = "*: Zorunlu Saha";
+  sheet.getCell("A7").value = "**: Hesap No ile yapılan işlemlerde zorunludur.";
+  for (const ref of ["A6", "A7"]) sheet.getCell(ref).font = { bold: true, color: { argb: "FFC00000" } };
+
+  sheet.mergeCells("D1:E1");
+  sheet.getCell("D1").value = "Ödeme Yapılacak";
+  sheet.getCell("D2").value = "Toplam Tutar";
+  sheet.getCell("E2").value = { formula: `SUM(F${first}:F${last})`, result: Number(result.total) };
+  sheet.getCell("E2").numFmt = "#,##0.00";
+  sheet.getCell("D3").value = "Toplam Kişi";
+  sheet.getCell("E3").value = { formula: `COUNT(F${first}:F${last})`, result: result.count };
+  for (const ref of ["D1", "D2", "D3", "E2", "E3"]) {
+    const cell = sheet.getCell(ref);
+    cell.fill = blue;
+    cell.font = white;
+    cell.border = box;
+    cell.alignment = { horizontal: ref.startsWith("E") ? "right" : "center" };
+  }
+
+  const codes = [
+    "1 Konut Kirası (Havale - EFT)", "2 İşyeri Kirası (Havale - EFT)", "3 Diğer Kira (Havale - EFT)", "4 Aidat (Havale - EFT)",
+    "5 Eğitim (Havale - EFT)", "8 E-Ticaret (Havale - EFT)", "9 Ticari Ödeme (EFT)", "10 Bireysel Ödeme (EFT)",
+    "11 Yatırım (EFT)", "12 Finansal (EFT)", "99 Diğer Ödemeler (Havale - EFT)",
+  ];
+  sheet.getCell("H1").value = "Ödeme Tür Kodları";
+  sheet.getCell("H1").font = white;
+  sheet.getCell("H1").fill = blue;
+  codes.forEach((text, i) => {
+    const cell = sheet.getCell(`H${2 + Math.floor(i / 2)}`);
+    cell.value = cell.value ? `${cell.value}   ·   ${text}` : text;
+    cell.font = { size: 9 };
+  });
+
+  const head = sheet.getRow(9);
+  ["Ödeme Tarihi*", "Alıcı Banka Kodu**", "Alıcı Şube Kodu**", "Alıcı Hesap No / IBAN*", "Alıcı Ad-Soyad/Ünvanı*", "Tutar*", "Ödeme Türü Kodu*", "Açıklama"].forEach(
+    (label, i) => {
+      const cell = head.getCell(i + 1);
+      cell.value = label;
+      cell.font = white;
+      cell.fill = blue;
+      cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    },
+  );
+  head.height = 30;
+  for (const c of [1, 2, 3, 4]) sheet.getColumn(c).numFmt = "@";
+  result.rows.forEach((row, index) => {
+    const line = sheet.getRow(first + index);
+    line.values = [
+      date,
+      null,
+      null,
+      row.iban ?? "",
+      upper(row.receiver),
+      Number(row.amount),
+      HALKBANK_PAYMENT_CODE,
+      upper(`${row.receiver}  ${row.debtor} DOSYA NO :${row.fileNo}`),
+    ];
+    line.getCell(6).numFmt = "#,##0.00";
+    line.getCell(7).numFmt = "0";
+  });
+  sheet.getCell("D2").numFmt = "General";
+  sheet.getCell("D3").numFmt = "General";
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  save(
+    result.fileName.replace(/\.xlsx$/i, "") + "-halkbank.xlsx",
+    new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+  );
+}
+
 /**
  * İcra / Nafaka Ödeme Listesi: ayın bordrosunda maaştan kesilen icra ve
  * nafaka tutarlarını dosyaların hesabına göndermek için bankaya verilecek liste.
@@ -182,7 +295,7 @@ export function IcraOdemeScreen() {
     try {
       const created = await createGarnishmentPaymentList({ year, month, ids: chosen.map((row) => row.id), paymentDate });
       setResult(created);
-      await downloadList(created);
+      await downloadHalkbank(created, year, month);
       await load();
     } catch (err) {
       setError(errorText(err));
@@ -221,6 +334,13 @@ export function IcraOdemeScreen() {
           </span>
         )}
       </section>
+
+      {screen?.payer && (!screen.payer.bankCorporateCode || !screen.payer.bankBranchCode || !screen.payer.bankAccountNo) && (
+        <Notice tone="info">
+          Halkbank dosyası için firmanın firma müşteri no, şube kodu ve hesap numarası eksik. Bordrolama → Banka Maaş Ödeme Listesi →
+          &quot;İşyeri bilgileri&quot; → Maaş ödeme hesabı bölümünden girin; boş kalırsa dosyada bu alanlar boş çıkar.
+        </Notice>
+      )}
 
       {noIban.length > 0 && (
         <Notice tone="info">
@@ -305,9 +425,13 @@ export function IcraOdemeScreen() {
           <span className="font-semibold">
             {result.fileName} · {result.count} ödeme · {formatAmount(result.total)} TL
           </span>
-          <Button variant="outline" onClick={() => void downloadList(result)}>
+          <Button variant="outline" onClick={() => void downloadHalkbank(result, year, month)}>
             <Download aria-hidden />
-            Tekrar indir
+            Halkbank dosyası
+          </Button>
+          <Button variant="ghost" onClick={() => void downloadList(result)}>
+            <Download aria-hidden />
+            Kontrol listesi
           </Button>
         </section>
       )}
@@ -315,7 +439,7 @@ export function IcraOdemeScreen() {
       <PayrollActionBar>
         <Button onClick={() => void create()} disabled={busy || chosen.length === 0}>
           <FileSpreadsheet aria-hidden />
-          {busy ? "Oluşturuluyor…" : "Ödeme listesini oluştur (Excel)"}
+          {busy ? "Oluşturuluyor…" : "Halkbank ödeme dosyasını oluştur (Excel)"}
         </Button>
         <Button
           variant="outline"

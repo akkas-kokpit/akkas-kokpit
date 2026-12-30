@@ -154,14 +154,6 @@ export class LegalRepository {
         });
     }
 
-    listActiveUsers() {
-        return prisma.user.findMany({
-            where: { isActive: true },
-            select: { id: true, firstName: true, lastName: true },
-            orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
-        });
-    }
-
     findActiveUser(id: number) {
         return prisma.user.findFirst({ where: { id, isActive: true }, select: { id: true } });
     }
@@ -217,6 +209,10 @@ export class LegalRepository {
             { timeout: 60_000 },
         );
         return rows.length;
+    }
+
+    findCustomers(ids: number[]) {
+        return prisma.customer.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true, name: true } });
     }
 
     /** Aynı dosyanın ikinci kez eklenmemesi için birim ve dosya numaraları */

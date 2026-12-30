@@ -28,6 +28,14 @@ const machineInclude = {
         where: { deletedAt: null },
         orderBy: [{ calibrationDate: "desc" }, { id: "desc" }],
     },
+    periodicControls: {
+        where: { deletedAt: null },
+        orderBy: [{ controlDate: "desc" }, { id: "desc" }],
+    },
+    insurancePolicies: {
+        where: { deletedAt: null },
+        orderBy: [{ startDate: "desc" }, { id: "desc" }],
+    },
 } satisfies Prisma.IsgMachineInclude;
 
 export type IsgTrainingRow = Prisma.IsgTrainingRecordGetPayload<{ include: typeof trainingInclude }>;
@@ -37,6 +45,8 @@ export type IsgTrainingTypeRow = Prisma.IsgTrainingTypeGetPayload<{
 }>;
 export type IsgMaintenanceRow = Prisma.IsgMaintenanceGetPayload<object>;
 export type IsgCalibrationRow = Prisma.IsgCalibrationGetPayload<object>;
+export type IsgPeriodicControlRow = Prisma.IsgPeriodicControlGetPayload<object>;
+export type IsgInsurancePolicyRow = Prisma.IsgInsurancePolicyGetPayload<object>;
 
 export class IsgTrackingRepository {
     /* ------------------------------- Kişiler ------------------------------- */
@@ -151,5 +161,33 @@ export class IsgTrackingRepository {
 
     updateCalibration(id: number, data: Prisma.IsgCalibrationUncheckedUpdateInput) {
         return prisma.isgCalibration.update({ where: { id }, data });
+    }
+
+    /* --------------------------- Periyodik kontrol -------------------------- */
+
+    findPeriodicControl(id: number) {
+        return prisma.isgPeriodicControl.findFirst({ where: { id, deletedAt: null } });
+    }
+
+    createPeriodicControl(data: Prisma.IsgPeriodicControlUncheckedCreateInput) {
+        return prisma.isgPeriodicControl.create({ data });
+    }
+
+    updatePeriodicControl(id: number, data: Prisma.IsgPeriodicControlUncheckedUpdateInput) {
+        return prisma.isgPeriodicControl.update({ where: { id }, data });
+    }
+
+    /* -------------------------------- Sigorta ------------------------------- */
+
+    findInsurance(id: number) {
+        return prisma.isgInsurancePolicy.findFirst({ where: { id, deletedAt: null } });
+    }
+
+    createInsurance(data: Prisma.IsgInsurancePolicyUncheckedCreateInput) {
+        return prisma.isgInsurancePolicy.create({ data });
+    }
+
+    updateInsurance(id: number, data: Prisma.IsgInsurancePolicyUncheckedUpdateInput) {
+        return prisma.isgInsurancePolicy.update({ where: { id }, data });
     }
 }

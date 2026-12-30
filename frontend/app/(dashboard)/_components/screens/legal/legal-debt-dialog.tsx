@@ -54,6 +54,7 @@ export function LegalDebtDialog({
   const [fileNo, setFileNo] = useState("");
   const [customerStatus, setCustomerStatus] = useState<LegalCustomerStatus | "">(item?.customerStatus ?? "");
   const [noticeDelivery, setNoticeDelivery] = useState<LegalNoticeDelivery | "">(item?.noticeDelivery ?? "");
+  const [noticeDate, setNoticeDate] = useState(item?.noticeDate ?? "");
   const [noticeSentAt, setNoticeSentAt] = useState(item?.noticeSentAt ?? "");
   const [noticeDeliveredAt, setNoticeDeliveredAt] = useState(item?.noticeDeliveredAt ?? "");
   const [noticeAmount, setNoticeAmount] = useState(moneyInput(item?.noticeAmount ?? null));
@@ -98,8 +99,13 @@ export function LegalDebtDialog({
       setError("Borçlu müşteri ve alacaklı firma zorunludur.");
       return;
     }
+    // Borçlusu değişmeyen eski kayıt, listede olmasa da düzenlenebilir
+    if (customerId === null && debtorName.trim() !== item?.debtorName) {
+      setError("Borçlu müşteriyi müşteri listesinden seçin.");
+      return;
+    }
     if (!item && !date) {
-      setError("Aşama tarihi zorunludur.");
+      setError(`${DEBT_STAGE_LABELS[stage]} tarihi zorunludur.`);
       return;
     }
     const amounts = [parseMoney(noticeAmount), parseMoney(accelerationAmount), parseSignedMoney(balance)] as const;
@@ -116,6 +122,8 @@ export function LegalDebtDialog({
       collectorId: collectorId ? Number(collectorId) : null,
       customerStatus: customerStatus || null,
       noticeDelivery: noticeDelivery || null,
+      // Yeni ihtarda ihtar tarihi, aşamanın tarihidir
+      noticeDate: (!item && stage === "NOTICE" ? date : noticeDate) || null,
       noticeSentAt: noticeSentAt || null,
       noticeDeliveredAt: (noticeDelivery === "DELIVERED" && noticeDeliveredAt) || null,
       noticeAmount: amounts[0] ?? null,
@@ -199,9 +207,11 @@ export function LegalDebtDialog({
               </select>
             </Field>
             <Field
-              label={stage === "NOTICE" ? "İhtarın gönderildiği tarih" : `${DEBT_STAGE_LABELS[stage]} tarihi`}
+              label={`${DEBT_STAGE_LABELS[stage]} tarihi`}
               required
-              error={fieldErrors.date}>
+              error={fieldErrors.date}
+              hint={stage === "NOTICE" ? "İhtarın üzerinde yazan tarih." : undefined}
+            >
               <input type="date" className={inputClass} value={date} disabled={busy} onChange={(e) => setDate(e.target.value)} />
             </Field>
             {stage !== "NOTICE" && (
@@ -250,18 +260,31 @@ export function LegalDebtDialog({
             onChange={(e) => setBalance(e.target.value)}
           />
         </Field>
-        {/* Yeni ihtarda yukarıdaki aşama tarihi zaten gönderildiği tarihtir */}
+        {/* Yeni ihtarda ihtar tarihi yukarıda, aşamayla birlikte girilir */}
         {(item || stage !== "NOTICE") && (
-          <Field label="İhtarın gönderildiği tarih" error={fieldErrors.noticeSentAt}>
+          <Field label="İhtar tarihi" error={fieldErrors.noticeDate} hint="İhtarın üzerinde yazan tarih.">
             <input
               type="date"
               className={inputClass}
-              value={noticeSentAt}
+              value={noticeDate}
               disabled={busy}
-              onChange={(e) => setNoticeSentAt(e.target.value)}
+              onChange={(e) => setNoticeDate(e.target.value)}
             />
           </Field>
         )}
+        <Field
+          label="Gönderildiği tarih"
+          error={fieldErrors.noticeSentAt}
+          hint="Noterden ya da postayla yola çıktığı gün. Sonradan girilebilir."
+        >
+          <input
+            type="date"
+            className={inputClass}
+            value={noticeSentAt}
+            disabled={busy}
+            onChange={(e) => setNoticeSentAt(e.target.value)}
+          />
+        </Field>
         <Field label="İhtar tebliği">
           <select
             className={inputClass}
@@ -274,7 +297,7 @@ export function LegalDebtDialog({
           </select>
         </Field>
         {noticeDelivery === "DELIVERED" && (
-          <Field label="Tebliğ edildiği tarih" error={fieldErrors.noticeDeliveredAt} hint="Karşı tarafın eline geçtiği gün.">
+          <Field label="Tebliğ tarihi" error={fieldErrors.noticeDeliveredAt} hint="Tebliğ belgesindeki tarih.">
             <input
               type="date"
               className={inputClass}
@@ -334,7 +357,7 @@ export function LegalDebtDialog({
   );
 }
 
-/** Müşteri listesinde arar; listede yoksa yazıldığı gibi kaydedilir */
+/** Müşteri listesinde arar; borçlu yalnızca listeden seçilir */
 function CustomerField({
   value,
   matched,
@@ -350,7 +373,10 @@ function CustomerField({
   onType: (value: string) => void;
   onPick: (customer: LegalDebtCustomer) => void;
 }) {
-  const [results, setResults] = useState<LegalDebtCustomer[]>([]);
+  const [found, setFound] = useState<{ query: string; items: LegalDebtCustomer[]; error?: string }>({
+    query: "",
+    items: [],
+  });
   const [open, setOpen] = useState(false);
   const query = value.trim();
 
@@ -359,8 +385,8 @@ function CustomerField({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       searchLegalDebtCustomers(query)
-        .then((found) => !cancelled && setResults(found))
-        .catch(() => !cancelled && setResults([]));
+        .then((items) => !cancelled && setFound({ query, items }))
+        .catch((e) => !cancelled && setFound({ query, items: [], error: readableError(e) }));
     }, 250);
     return () => {
       cancelled = true;
@@ -368,7 +394,11 @@ function CustomerField({
     };
   }, [query, open, matched]);
 
-  const visible = open && !matched && query.length >= 2 && results.length > 0;
+  const visible = open && !matched && query.length >= 2;
+  const message =
+    found.query !== query
+      ? "Müşteri listesinde aranıyor…"
+      : (found.error ?? (found.items.length === 0 ? "Bu adla müşterimiz yok." : null));
   return (
     <div
       className="relative sm:col-span-2"
@@ -383,7 +413,7 @@ function CustomerField({
         hint={
           matched
             ? "Müşteri listesinden seçildi."
-            : "Yazınca müşteri listesinden öneriler gelir. Listede yoksa yazdığınız gibi kaydedilir."
+            : "En az 2 harf yazıp müşteri listesinden seçin."
         }
       >
         <input
@@ -401,7 +431,7 @@ function CustomerField({
       </Field>
       {visible && (
         <ul className="absolute inset-x-0 top-[4.25rem] z-10 max-h-60 overflow-y-auto rounded-lg border border-border bg-card py-1 shadow-lg">
-          {results.map((customer) => (
+          {found.items.map((customer) => (
             <li key={customer.id}>
               <button
                 type="button"
@@ -418,6 +448,7 @@ function CustomerField({
               </button>
             </li>
           ))}
+          {message && <li className="px-3 py-2 text-xs text-muted-foreground">{message}</li>}
         </ul>
       )}
     </div>

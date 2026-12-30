@@ -252,6 +252,7 @@ const COLUMNS = [
     { header: "FİRMA", key: "debtor", width: 40 },
     { header: "GÜNCEL BAKİYESİ", key: "balance", width: 17 },
     { header: "İHTAR ÇEKİLEN TUTAR", key: "notice", width: 20 },
+    { header: "İHTAR TARİHİ", key: "noticeDate", width: 14 },
     { header: "GÖNDERİLDİĞİ TARİH", key: "sentAt", width: 18 },
     { header: "TEBLİĞ TARİHİ", key: "deliveredAt", width: 18 },
     { header: "MUACCELİYET", key: "acceleration", width: 14 },
@@ -291,6 +292,7 @@ export async function buildLegalDebtWorkbook(
         for (const { item, notes } of items.filter((entry) => entry.item.stage === stage)) {
             const row = sheet.addRow({
                 date: trDate(item.stageDate),
+                noticeDate: trDate(item.noticeDate),
                 sentAt: trDate(item.noticeSentAt),
                 deliveredAt: item.noticeDeliveredAt
                     ? trDate(item.noticeDeliveredAt)

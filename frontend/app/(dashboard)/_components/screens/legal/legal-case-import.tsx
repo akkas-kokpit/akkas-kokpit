@@ -6,17 +6,18 @@ import { ArrowLeft, Loader2, TriangleAlert, Upload } from "lucide-react";
 import {
   CASE_TYPE_LABELS,
   caseTitle,
-  clientKey,
-  clientOf,
   importLegalCases,
   lawyerCovers,
   moneyLabel,
+  ownerChoiceKey,
+  ownerInput,
   previewLegalCaseImport,
   type LegalCaseImportRow,
   type LegalCasePreview,
   type LegalCasePreviewRow,
   type LegalCompany,
   type LegalLawyer,
+  type LegalOwner,
 } from "@/lib/legal";
 import { cn } from "@/lib/utils";
 
@@ -27,11 +28,11 @@ import {
   primaryButtonClass,
 } from "@/app/(dashboard)/_components/assets/asset-ui";
 
+import { LegalOwnerField } from "./legal-owner-field";
 import {
   CaseStatusBadge,
   Field,
   FollowStateBadge,
-  OwnerOptions,
   PASSIVE_ROW_CLASS,
   dateLabel,
   iconButtonClass,
@@ -44,17 +45,21 @@ const NO_LAWYER = "none";
 
 type DraftRow = LegalCasePreviewRow & { picked: boolean };
 /** Excel sekmesi için seçilen firma / müşteri ve avukat */
-type SheetChoice = { owner: string; lawyer: string };
+type SheetChoice = { owner: LegalOwner; lawyer: string };
+const NO_CHOICE: SheetChoice = { owner: { name: "" }, lawyer: "" };
 
 /** Avukatların dosya listesini toplu yükler: okunur, gözden geçirilir, sonra kaydedilir */
 export function LegalCaseImport({
   companies,
   lawyers,
+  typed,
   onClose,
   onImported,
 }: {
   companies: LegalCompany[];
   lawyers: LegalLawyer[];
+  /** Daha önce elle yazılmış firma adları (typedNames) */
+  typed: string[];
   onClose: () => void;
   onImported: (result: { count: number; skipped: number }) => void;
 }) {
@@ -76,7 +81,10 @@ export function LegalCaseImport({
         Object.fromEntries(
           loaded.sheets.map(({ name, companyId, isClient }) => [
             name,
-            { owner: companyId ? String(companyId) : isClient ? clientKey(name) : "", lawyer: "" },
+            {
+              owner: { name: companies.find((c) => c.id === companyId)?.name ?? (isClient ? name : ""), companyId },
+              lawyer: "",
+            },
           ]),
         ),
       );
@@ -91,13 +99,15 @@ export function LegalCaseImport({
     setRows((current) => current.map((row) => (row.source === source ? { ...row, ...patch } : row)));
   const selected = rows.filter((row) => row.picked);
 
-  function lawyersOf(owner: string): LegalLawyer[] {
-    return lawyers.filter((lawyer) => lawyer.selectable && (!owner || lawyerCovers(lawyer, owner)));
+  function lawyersOf(owner: LegalOwner): LegalLawyer[] {
+    return lawyers.filter(
+      (lawyer) => lawyer.selectable && (!owner.name.trim() || lawyerCovers(lawyer, ownerChoiceKey(owner))),
+    );
   }
 
   async function submit() {
     const missing = [...new Set(selected.map((row) => row.sheet))].filter(
-      (sheet) => !choices[sheet]?.owner || !choices[sheet]?.lawyer,
+      (sheet) => !choices[sheet]?.owner.name.trim() || !choices[sheet]?.lawyer,
     );
     if (missing.length) {
       setError(`Şu sekmeler için firma ve avukat seçin: ${missing.join(", ")}`);
@@ -105,10 +115,8 @@ export function LegalCaseImport({
     }
     const input = selected.map((row): LegalCaseImportRow => {
       const { owner, lawyer } = choices[row.sheet]!;
-      const clientName = clientOf(owner);
       return {
-        companyId: clientName === null ? Number(owner) : null,
-        clientName,
+        ...ownerInput(owner),
         lawyerId: lawyer === NO_LAWYER ? null : Number(lawyer),
         type: row.type,
         status: row.status,
@@ -174,31 +182,31 @@ export function LegalCaseImport({
         <>
           <div className="flex flex-col gap-3">
             {preview.sheets.map(({ name }) => {
-              const choice = choices[name] ?? { owner: "", lawyer: "" };
+              const choice = choices[name] ?? NO_CHOICE;
               const inSheet = rows.filter((row) => row.sheet === name);
               return (
-                <div key={name} className="grid items-end gap-3 rounded-lg border border-border p-3 sm:grid-cols-3">
+                <div key={name} className="grid items-start gap-3 rounded-lg border border-border p-3 sm:grid-cols-3">
                   <div>
                     <p className="font-medium">{name}</p>
                     <p className="text-xs text-muted-foreground">
                       {inSheet.length} dosya, {inSheet.filter((row) => row.isPassive).length} pasif
                     </p>
                   </div>
-                  <Field label="Kimin dosyaları?" required>
-                    <select
-                      className={inputClass}
-                      aria-label={`${name} sekmesinin firması`}
-                      value={choice.owner}
-                      disabled={busy}
-                      onChange={(e) =>
-                        // Avukat yeni firmaya bakmıyor olabilir: yeniden seçilir
-                        setChoices({ ...choices, [name]: { owner: e.target.value, lawyer: "" } })
-                      }
-                    >
-                      <option value="">Seçin</option>
-                      <OwnerOptions companies={companies} clients={[name]} />
-                    </select>
-                  </Field>
+                  <LegalOwnerField
+                    label="Kimin dosyaları?"
+                    value={choice.owner}
+                    groups={[{ label: "Firmalarımız", items: companies.map((c) => ({ name: c.name, companyId: c.id })) }]}
+                    typed={typed}
+                    disabled={busy}
+                    onChange={(owner) => {
+                      // Avukat yeni firmaya bakmıyor olabilir: yeniden seçilir
+                      const covers = lawyersOf(owner).some((lawyer) => String(lawyer.id) === choice.lawyer);
+                      setChoices({
+                        ...choices,
+                        [name]: { owner, lawyer: covers || choice.lawyer === NO_LAWYER ? choice.lawyer : "" },
+                      });
+                    }}
+                  />
                   <Field label="Avukat" required>
                     <select
                       className={inputClass}

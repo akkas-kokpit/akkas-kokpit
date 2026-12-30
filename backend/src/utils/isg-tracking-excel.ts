@@ -1,12 +1,19 @@
 import ExcelJS from "exceljs";
 
-import type { IsgMachineItem, IsgMaintenanceType, IsgTrainingItem } from "../types/isg-tracking.js";
+import type {
+    IsgCalibrationItem,
+    IsgMachineItem,
+    IsgMaintenanceType,
+    IsgPeriodicControlItem,
+    IsgTrainingItem,
+} from "../types/isg-tracking.js";
 import { dueStatus, todayString, type IsgDueStatus } from "./isg-tracking-dates.js";
 
 /*
  * İSG Takip Excel çıktıları. Her sekme kendi dosyasını indirir:
- * trainings: Personel eğitimleri, machines: Makineler (garanti),
- * maintenance: Bakım ve kalibrasyon (makine başına son durum + bütün kayıtlar).
+ * trainings: Personel eğitimleri,
+ * maintenance: Makineler (bilgiler, garanti, sigorta, bakım, periyodik kontrol,
+ * kalibrasyon son durumu) + bütün kayıtlar.
  * Süresi geçen satırlar kırmızı, 30 gün içinde dolacaklar sarı.
  */
 
@@ -28,7 +35,6 @@ const BORDER: Partial<ExcelJS.Borders> = {
 export const MAINTENANCE_TYPE_LABELS: Record<IsgMaintenanceType, string> = {
     MONTHLY: "Aylık bakım",
     ANNUAL: "Yıllık bakım",
-    PERIODIC_CHECK: "Periyodik kontrol",
     BREAKDOWN: "Arıza bakımı",
 };
 
@@ -59,24 +65,32 @@ export function nextMaintenanceDate(machine: IsgMachineItem): string | null {
     return machine.maintenances.find((item) => item.nextDate)?.nextDate ?? null;
 }
 
-/** Makinenin kalibrasyon durumu (son kayda göre) */
-export function calibrationStatus(
-    machine: IsgMachineItem,
+/**
+ * Kalibrasyon ve periyodik kontrolün durumu (son kayda göre):
+ * kayıt yoksa ve gerekiyorsa "Yapılmadı", son sonuç uygun değilse "Uygun değil",
+ * değilse sonraki tarihe göre.
+ */
+function checkStatus(
+    last: IsgCalibrationItem | IsgPeriodicControlItem | undefined,
+    required: boolean,
     today: string,
 ): { label: string; status: IsgDueStatus } {
-    const last = machine.calibrations[0];
-    if (!last) {
-        return machine.requiresCalibration
-            ? { label: "Yapılmadı", status: "OVERDUE" }
-            : { label: "", status: "NONE" };
-    }
+    if (!last) return required ? { label: "Yapılmadı", status: "OVERDUE" } : { label: "", status: "NONE" };
     if (last.result === "FAILED") return { label: "Uygun değil", status: "OVERDUE" };
 
     const status = dueStatus(last.nextDate, today);
     return { label: status === "NONE" ? "Yapıldı" : DUE_LABELS[status], status };
 }
 
-/** İki durumdan kötü olanı (satır rengi için) */
+export function calibrationStatus(machine: IsgMachineItem, today: string) {
+    return checkStatus(machine.calibrations[0], machine.requiresCalibration, today);
+}
+
+export function periodicControlStatus(machine: IsgMachineItem, today: string) {
+    return checkStatus(machine.periodicControls[0], machine.requiresPeriodicControl, today);
+}
+
+/** En kötü durum (satır rengi için) */
 function worst(...statuses: IsgDueStatus[]): IsgDueStatus {
     if (statuses.includes("OVERDUE")) return "OVERDUE";
     if (statuses.includes("SOON")) return "SOON";
@@ -92,7 +106,7 @@ function addSheet(workbook: ExcelJS.Workbook, name: string, columns: Column[], r
     header.eachCell((cell) => {
         cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
         cell.fill = solid(COLORS.header);
-        cell.alignment = { vertical: "middle" };
+        cell.alignment = { vertical: "middle", wrapText: true };
         cell.border = BORDER;
     });
 
@@ -135,11 +149,23 @@ function trainingRows(items: IsgTrainingItem[], today: string): Row[] {
     });
 }
 
+/** Makine başına bilgiler ve son durum; pasifler en sonda, renksiz */
 function machineRows(items: IsgMachineItem[], today: string): Row[] {
-    return items.map((machine) => {
-        const status = dueStatus(machine.warrantyEndDate, today);
+    const sorted = [...items].sort((a, b) => Number(b.isActive) - Number(a.isActive));
+    return sorted.map((machine) => {
+        const warranty = dueStatus(machine.warrantyEndDate, today);
+        const policy = machine.insurancePolicies[0] ?? null;
+        const insurance = dueStatus(policy?.endDate ?? null, today);
+        const lastMaintenance = machine.maintenances[0] ?? null;
+        const next = nextMaintenanceDate(machine);
+        const maintenance = dueStatus(next, today);
+        const periodic = periodicControlStatus(machine, today);
+        const calibration = calibrationStatus(machine, today);
+
         return {
-            status: machine.isActive ? status : "NONE",
+            status: machine.isActive
+                ? worst(warranty, insurance, maintenance, periodic.status, calibration.status)
+                : "NONE",
             values: {
                 name: machine.name,
                 brandModel: [machine.brand, machine.model].filter(Boolean).join(" "),
@@ -147,9 +173,20 @@ function machineRows(items: IsgMachineItem[], today: string): Row[] {
                 location: machine.location ?? "",
                 supplier: machine.supplier ?? "",
                 purchaseDate: trDate(machine.purchaseDate),
-                warrantyMonths: machine.warrantyMonths,
                 warrantyEndDate: trDate(machine.warrantyEndDate),
-                warrantyStatus: DUE_LABELS[status],
+                warrantyStatus: DUE_LABELS[warranty],
+                insurer: policy ? [policy.insurer, policy.policyNo].filter(Boolean).join(" / ") : "",
+                insuranceEnd: trDate(policy?.endDate ?? null),
+                insuranceStatus: DUE_LABELS[insurance],
+                lastMaintenance: lastMaintenance
+                    ? `${trDate(lastMaintenance.maintenanceDate)} (${MAINTENANCE_TYPE_LABELS[lastMaintenance.type]})`
+                    : "",
+                nextMaintenance: trDate(next),
+                maintenanceStatus: DUE_LABELS[maintenance],
+                nextPeriodic: trDate(machine.periodicControls[0]?.nextDate ?? null),
+                periodicStatus: periodic.label,
+                nextCalibration: trDate(machine.calibrations[0]?.nextDate ?? null),
+                calibrationStatus: calibration.label,
                 contract: machine.contract ? "Var" : "Yok",
                 state: machine.isActive ? "Aktif" : "Pasif",
             },
@@ -157,82 +194,65 @@ function machineRows(items: IsgMachineItem[], today: string): Row[] {
     });
 }
 
-/** Makine başına son durum (yalnızca aktif makineler) */
-function maintenanceSummaryRows(items: IsgMachineItem[], today: string): Row[] {
-    return items
-        .filter((machine) => machine.isActive)
-        .map((machine) => {
-            const lastMaintenance = machine.maintenances[0] ?? null;
-            const next = nextMaintenanceDate(machine);
-            const maintenanceStatus = dueStatus(next, today);
-            const calibration = calibrationStatus(machine, today);
-            const lastCalibration = machine.calibrations[0] ?? null;
-            return {
-                status: worst(maintenanceStatus, calibration.status),
-                values: {
-                    name: machine.name,
-                    serialNumber: machine.serialNumber ?? "",
-                    lastMaintenance: lastMaintenance
-                        ? `${trDate(lastMaintenance.maintenanceDate)} (${MAINTENANCE_TYPE_LABELS[lastMaintenance.type]})`
-                        : "",
-                    nextMaintenance: trDate(next),
-                    maintenanceStatus: DUE_LABELS[maintenanceStatus],
-                    lastCalibration: trDate(lastCalibration?.calibrationDate ?? null),
-                    nextCalibration: trDate(lastCalibration?.nextDate ?? null),
-                    calibrationStatus: calibration.label,
-                },
-            };
-        });
-}
-
-/** Bütün bakım ve kalibrasyon kayıtları, makine adı ve tarihe göre */
+/** Bütün bakım, periyodik kontrol, kalibrasyon ve sigorta kayıtları; makine adı ve tarihe göre */
 function historyRows(items: IsgMachineItem[]): Row[] {
-    const rows: Array<Row & { sortKey: string }> = [];
+    const rows: Array<Row & { machine: string; date: string }> = [];
+    const push = (machine: string, date: string, values: Row["values"]) =>
+        rows.push({ machine, date, status: "NONE", values: { machine, date: trDate(date), ...values } });
+
     for (const machine of items) {
         for (const m of machine.maintenances) {
-            rows.push({
-                sortKey: `${machine.name}|${m.maintenanceDate}`,
-                status: "NONE",
-                values: {
-                    machine: machine.name,
-                    kind: MAINTENANCE_TYPE_LABELS[m.type],
-                    date: trDate(m.maintenanceDate),
-                    nextDate: trDate(m.nextDate),
-                    result: "",
-                    performedBy: m.performedBy ?? "",
-                    file: m.file ? "Var" : "Yok",
-                    note: m.note ?? "",
-                },
+            push(machine.name, m.maintenanceDate, {
+                kind: MAINTENANCE_TYPE_LABELS[m.type],
+                nextDate: trDate(m.nextDate),
+                result: "",
+                performedBy: m.performedBy ?? "",
+                documentNo: "",
+                file: m.file ? "Var" : "Yok",
+                note: m.note ?? "",
+            });
+        }
+        for (const p of machine.periodicControls) {
+            push(machine.name, p.controlDate, {
+                kind: "Periyodik kontrol",
+                nextDate: trDate(p.nextDate),
+                result: p.result === "PASSED" ? "Uygun" : "Uygun değil",
+                performedBy: p.performedBy ?? "",
+                documentNo: p.reportNo ?? "",
+                file: p.file ? "Var" : "Yok",
+                note: p.note ?? "",
             });
         }
         for (const c of machine.calibrations) {
-            rows.push({
-                sortKey: `${machine.name}|${c.calibrationDate}`,
-                status: "NONE",
-                values: {
-                    machine: machine.name,
-                    kind: c.certificateNo ? `Kalibrasyon (${c.certificateNo})` : "Kalibrasyon",
-                    date: trDate(c.calibrationDate),
-                    nextDate: trDate(c.nextDate),
-                    result: c.result === "PASSED" ? "Uygun" : "Uygun değil",
-                    performedBy: c.performedBy ?? "",
-                    file: c.file ? "Var" : "Yok",
-                    note: c.note ?? "",
-                },
+            push(machine.name, c.calibrationDate, {
+                kind: "Kalibrasyon",
+                nextDate: trDate(c.nextDate),
+                result: c.result === "PASSED" ? "Uygun" : "Uygun değil",
+                performedBy: c.performedBy ?? "",
+                documentNo: c.certificateNo ?? "",
+                file: c.file ? "Var" : "Yok",
+                note: c.note ?? "",
+            });
+        }
+        for (const i of machine.insurancePolicies) {
+            push(machine.name, i.startDate, {
+                kind: "Sigorta poliçesi",
+                nextDate: trDate(i.endDate),
+                result: "",
+                performedBy: i.insurer,
+                documentNo: i.policyNo ?? "",
+                file: i.file ? "Var" : "Yok",
+                note: i.note ?? "",
             });
         }
     }
     // Makine adına göre artan, aynı makinede yeniden eskiye
-    return rows.sort((a, b) => {
-        const [am, ad] = a.sortKey.split("|") as [string, string];
-        const [bm, bd] = b.sortKey.split("|") as [string, string];
-        return am.localeCompare(bm, "tr") || bd.localeCompare(ad);
-    });
+    return rows.sort((a, b) => a.machine.localeCompare(b.machine, "tr") || b.date.localeCompare(a.date));
 }
 
 type WorkbookInput =
     | { sheet: "trainings"; trainings: IsgTrainingItem[] }
-    | { sheet: "machines" | "maintenance"; machines: IsgMachineItem[] };
+    | { sheet: "maintenance"; machines: IsgMachineItem[] };
 
 export async function buildIsgTrackingWorkbook(input: WorkbookInput): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
@@ -256,52 +276,46 @@ export async function buildIsgTrackingWorkbook(input: WorkbookInput): Promise<Bu
             ],
             trainingRows(input.trainings, today),
         );
-    } else if (input.sheet === "machines") {
+    } else {
         addSheet(
             workbook,
             "Makineler",
             [
-                { header: "Makine", key: "name", width: 28 },
-                { header: "Marka / model", key: "brandModel", width: 26 },
-                { header: "Seri no", key: "serialNumber", width: 18 },
-                { header: "Konum", key: "location", width: 20 },
-                { header: "Tedarikçi", key: "supplier", width: 24 },
-                { header: "Satın alma tarihi", key: "purchaseDate", width: 16 },
-                { header: "Garanti (ay)", key: "warrantyMonths", width: 12 },
-                { header: "Garanti bitişi", key: "warrantyEndDate", width: 15 },
-                { header: "Garanti durumu", key: "warrantyStatus", width: 15 },
-                { header: "Sözleşme", key: "contract", width: 11 },
-                { header: "Durum", key: "state", width: 10 },
+                { header: "Makine", key: "name", width: 26 },
+                { header: "Marka / model", key: "brandModel", width: 22 },
+                { header: "Seri no", key: "serialNumber", width: 16 },
+                { header: "Konum", key: "location", width: 18 },
+                { header: "Tedarikçi", key: "supplier", width: 22 },
+                { header: "Satın alma", key: "purchaseDate", width: 12 },
+                { header: "Garanti bitişi", key: "warrantyEndDate", width: 13 },
+                { header: "Garanti durumu", key: "warrantyStatus", width: 13 },
+                { header: "Sigorta şirketi / poliçe", key: "insurer", width: 24 },
+                { header: "Sigorta bitişi", key: "insuranceEnd", width: 13 },
+                { header: "Sigorta durumu", key: "insuranceStatus", width: 13 },
+                { header: "Son bakım", key: "lastMaintenance", width: 24 },
+                { header: "Sonraki bakım", key: "nextMaintenance", width: 13 },
+                { header: "Bakım durumu", key: "maintenanceStatus", width: 13 },
+                { header: "Sonraki periyodik kontrol", key: "nextPeriodic", width: 15 },
+                { header: "Periyodik kontrol durumu", key: "periodicStatus", width: 15 },
+                { header: "Sonraki kalibrasyon", key: "nextCalibration", width: 14 },
+                { header: "Kalibrasyon durumu", key: "calibrationStatus", width: 14 },
+                { header: "Sözleşme", key: "contract", width: 10 },
+                { header: "Durum", key: "state", width: 9 },
             ],
             machineRows(input.machines, today),
-        );
-    } else {
-        addSheet(
-            workbook,
-            "Son Durum",
-            [
-                { header: "Makine", key: "name", width: 28 },
-                { header: "Seri no", key: "serialNumber", width: 18 },
-                { header: "Son bakım", key: "lastMaintenance", width: 30 },
-                { header: "Sonraki bakım", key: "nextMaintenance", width: 15 },
-                { header: "Bakım durumu", key: "maintenanceStatus", width: 15 },
-                { header: "Son kalibrasyon", key: "lastCalibration", width: 16 },
-                { header: "Sonraki kalibrasyon", key: "nextCalibration", width: 19 },
-                { header: "Kalibrasyon durumu", key: "calibrationStatus", width: 19 },
-            ],
-            maintenanceSummaryRows(input.machines, today),
         );
         addSheet(
             workbook,
             "Bütün Kayıtlar",
             [
-                { header: "Makine", key: "machine", width: 28 },
-                { header: "İşlem", key: "kind", width: 28 },
-                { header: "Tarih", key: "date", width: 13 },
-                { header: "Sonraki tarih", key: "nextDate", width: 14 },
-                { header: "Sonuç", key: "result", width: 13 },
-                { header: "Yapan", key: "performedBy", width: 24 },
-                { header: "Belge", key: "file", width: 9 },
+                { header: "Makine", key: "machine", width: 26 },
+                { header: "İşlem", key: "kind", width: 20 },
+                { header: "Tarih", key: "date", width: 12 },
+                { header: "Sonraki / bitiş", key: "nextDate", width: 14 },
+                { header: "Sonuç", key: "result", width: 12 },
+                { header: "Yapan / sigorta şirketi", key: "performedBy", width: 26 },
+                { header: "Rapor / sertifika / poliçe no", key: "documentNo", width: 20 },
+                { header: "Belge", key: "file", width: 8 },
                 { header: "Not", key: "note", width: 40 },
             ],
             historyRows(input.machines),

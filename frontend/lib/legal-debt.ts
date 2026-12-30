@@ -70,6 +70,8 @@ export type LegalDebt = {
   result: LegalDebtResult | null;
   customerStatus: LegalCustomerStatus | null;
   noticeDelivery: LegalNoticeDelivery | null;
+  /** İhtarın üzerindeki tarih; ihtar aşamasının tarihiyle aynıdır */
+  noticeDate: string | null;
   /** İhtarın gönderildiği tarih */
   noticeSentAt: string | null;
   /** Tebliğ edildiği tarih */
@@ -129,6 +131,8 @@ export type LegalDebtInput = {
   collectorId: number | null;
   customerStatus: LegalCustomerStatus | null;
   noticeDelivery: LegalNoticeDelivery | null;
+  /** İhtarın üzerindeki tarih; ihtar aşamasının tarihiyle aynıdır */
+  noticeDate: string | null;
   /** İhtarın gönderildiği tarih */
   noticeSentAt: string | null;
   /** Tebliğ edildiği tarih */

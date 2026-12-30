@@ -44,6 +44,7 @@ const fields = {
     collectorId: id.nullable().optional(),
     customerStatus: z.enum(LEGAL_CUSTOMER_STATUSES).nullable().optional(),
     noticeDelivery: z.enum(LEGAL_NOTICE_DELIVERIES).nullable().optional(),
+    noticeDate: dateString.nullable().optional(),
     noticeSentAt: dateString.nullable().optional(),
     noticeDeliveredAt: dateString.nullable().optional(),
     noticeAmount: money.nullable().optional(),

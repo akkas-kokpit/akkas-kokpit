@@ -91,6 +91,7 @@ function toItem(row: LegalDebtRow | LegalDebtDetailRow | LegalDebtExportRow): Le
         result: row.result,
         customerStatus: row.customerStatus,
         noticeDelivery: row.noticeDelivery,
+        noticeDate: toDateStringOrNull(row.noticeDate),
         noticeSentAt: toDateStringOrNull(row.noticeSentAt),
         noticeDeliveredAt: toDateStringOrNull(row.noticeDeliveredAt),
         noticeAmount: numberOrNull(row.noticeAmount),
@@ -199,13 +200,14 @@ export class LegalDebtService {
             .map(toCustomer);
     }
 
-    async create(actor: LegalActor, input: CreateLegalDebtInput): Promise<LegalDebtDetail> {
+    async create(actor: LegalActor, values: CreateLegalDebtInput): Promise<LegalDebtDetail> {
+        const input = await this.withCustomer(values);
         await this.assertRelations(input);
-        // İhtar aşamasıyla açılan kayıtta gönderildiği tarih, aşamanın tarihidir
-        const noticeSentAt = input.stage === "NOTICE" ? input.date : (input.noticeSentAt ?? null);
-        this.assertNoticeDates(noticeSentAt, input.noticeDeliveredAt ?? null);
+        // İhtar aşamasıyla açılan kayıtta ihtar tarihi, aşamanın tarihidir
+        const noticeDate = input.stage === "NOTICE" ? input.date : (input.noticeDate ?? null);
+        this.assertNoticeDates(noticeDate, input.noticeSentAt ?? null, input.noticeDeliveredAt ?? null);
         const id = await this.repository.create({
-            ...this.data({ ...input, noticeSentAt }),
+            ...this.data({ ...input, noticeDate }),
             stage: input.stage,
             balanceAt: input.balance == null ? null : new Date(),
             createdById: actor.id,
@@ -214,13 +216,15 @@ export class LegalDebtService {
         return this.get(actor, id);
     }
 
-    async update(actor: LegalActor, id: number, input: UpdateLegalDebtInput): Promise<LegalDebtDetail> {
+    async update(actor: LegalActor, id: number, values: UpdateLegalDebtInput): Promise<LegalDebtDetail> {
         const current = await this.row(actor, id);
+        const input = await this.withCustomer(values, current);
         await this.assertRelations(input, current);
+        const noticeDate = input.noticeDate === undefined ? toDateStringOrNull(current.noticeDate) : input.noticeDate;
         const sentAt = input.noticeSentAt === undefined ? toDateStringOrNull(current.noticeSentAt) : input.noticeSentAt;
-        this.assertNoticeDates(sentAt, input.noticeDeliveredAt ?? null);
-        if (sentAt !== toDateStringOrNull(current.noticeSentAt)) {
-            await this.repository.setNoticeStepDate(id, sentAt === null ? null : toDbDate(sentAt), actor.id);
+        this.assertNoticeDates(noticeDate, sentAt, input.noticeDeliveredAt ?? null);
+        if (noticeDate !== toDateStringOrNull(current.noticeDate)) {
+            await this.repository.setNoticeStepDate(id, noticeDate === null ? null : toDbDate(noticeDate), actor.id);
         }
         const balanceChanged = input.balance !== undefined && input.balance !== numberOrNull(current.balance);
         await this.repository.update(id, {
@@ -244,6 +248,25 @@ export class LegalDebtService {
         return current;
     }
 
+    /**
+     * Borçlu yalnızca müşteri listesinden seçilir, adı kayıttan alınır. Borçlusu değişmeyen
+     * kayıt (Excel'den gelen, listede olmayan firma dahil) olduğu gibi düzenlenebilir.
+     */
+    private async withCustomer<T extends UpdateLegalDebtInput>(
+        input: T,
+        current?: { customerId: number | null; debtorName: string },
+    ): Promise<T> {
+        const customerId = input.customerId === undefined ? (current?.customerId ?? null) : input.customerId;
+        if (current && customerId === current.customerId) {
+            if (customerId !== null || input.debtorName.trim() === current.debtorName) {
+                return { ...input, customerId, debtorName: current.debtorName };
+            }
+        }
+        const customer = customerId === null ? null : await this.repository.findCustomer(customerId);
+        if (!customer) throw invalid("Borçlu müşteriyi müşteri listesinden seçin.", "LEGAL_DEBT_CUSTOMER");
+        return { ...input, customerId, debtorName: customer.name };
+    }
+
     private data(input: UpdateLegalDebtInput) {
         return {
             companyId: input.companyId,
@@ -253,6 +276,7 @@ export class LegalDebtService {
             collectorId: input.collectorId,
             customerStatus: input.customerStatus,
             noticeDelivery: input.noticeDelivery,
+            noticeDate: dbDate(input.noticeDate),
             noticeSentAt: dbDate(input.noticeSentAt),
             // Tarih yalnızca tebliğ edilen ihtarda kalır
             noticeDeliveredAt:
@@ -266,7 +290,14 @@ export class LegalDebtService {
         };
     }
 
-    private assertNoticeDates(sentAt: string | null, deliveredAt: string | null): void {
+    /** Sıra: ihtar → gönderim → tebliğ; girilmeyen tarihe bakılmaz */
+    private assertNoticeDates(noticeDate: string | null, sentAt: string | null, deliveredAt: string | null): void {
+        if (noticeDate && sentAt && sentAt < noticeDate) {
+            throw invalid("Gönderildiği tarih, ihtar tarihinden önce olamaz.", "LEGAL_DEBT_NOTICE_DATES");
+        }
+        if (noticeDate && deliveredAt && deliveredAt < noticeDate) {
+            throw invalid("Tebliğ tarihi, ihtar tarihinden önce olamaz.", "LEGAL_DEBT_NOTICE_DATES");
+        }
         if (sentAt && deliveredAt && deliveredAt < sentAt) {
             throw invalid("Tebliğ tarihi, ihtarın gönderildiği tarihten önce olamaz.", "LEGAL_DEBT_NOTICE_DATES");
         }
@@ -275,7 +306,7 @@ export class LegalDebtService {
     /** Değişmeyen avukat ve sorumluya bakılmaz: ayrılan kişinin dosyası yine düzenlenebilsin */
     private async assertRelations(
         input: UpdateLegalDebtInput,
-        current?: { companyId: number; lawyerId: number | null; collectorId: number | null; customerId: number | null },
+        current?: { companyId: number; lawyerId: number | null; collectorId: number | null },
     ): Promise<void> {
         const lawyerId = input.lawyerId === undefined ? (current?.lawyerId ?? null) : input.lawyerId;
         if (input.companyId !== current?.companyId || lawyerId !== current.lawyerId) {
@@ -287,13 +318,6 @@ export class LegalDebtService {
             !(await this.repository.countActiveUser(input.collectorId))
         ) {
             throw notFound("Tahsilat sorumlusu bulunamadı ya da pasif.");
-        }
-        if (
-            input.customerId &&
-            input.customerId !== current?.customerId &&
-            !(await this.repository.countCustomer(input.customerId))
-        ) {
-            throw notFound("Müşteri bulunamadı.");
         }
     }
 
@@ -317,9 +341,16 @@ export class LegalDebtService {
     async move(actor: LegalActor, id: number, input: MoveLegalDebtInput): Promise<LegalDebtDetail> {
         const current = await this.row(actor, id);
         if (current.stage === input.stage) throw invalid("Dosya zaten bu aşamada.", "LEGAL_DEBT_SAME_STAGE");
+        if (input.stage === "NOTICE") {
+            this.assertNoticeDates(
+                input.date,
+                toDateStringOrNull(current.noticeSentAt),
+                toDateStringOrNull(current.noticeDeliveredAt),
+            );
+        }
         await this.repository.update(id, {
             stage: input.stage,
-            ...(input.stage === "NOTICE" && { noticeSentAt: toDbDate(input.date) }),
+            ...(input.stage === "NOTICE" && { noticeDate: toDbDate(input.date) }),
             // Kapanan dosya yeniden açılırsa sonucu silinir
             result: input.stage === "CLOSED" ? input.result : null,
             updatedById: actor.id,
@@ -408,9 +439,13 @@ export class LegalDebtService {
         const step = await this.repository.findStep(id);
         if (!step) throw notFound("Aşama kaydı bulunamadı.");
         if (step.stage === "NOTICE") {
-            const { noticeDeliveredAt } = await this.row(actor, step.debtId);
-            this.assertNoticeDates(input.date, toDateStringOrNull(noticeDeliveredAt));
-            await this.repository.update(step.debtId, { noticeSentAt: toDbDate(input.date) });
+            const { noticeSentAt, noticeDeliveredAt } = await this.row(actor, step.debtId);
+            this.assertNoticeDates(
+                input.date,
+                toDateStringOrNull(noticeSentAt),
+                toDateStringOrNull(noticeDeliveredAt),
+            );
+            await this.repository.update(step.debtId, { noticeDate: toDbDate(input.date) });
         }
         await this.repository.updateStep(id, { ...this.stepData(input), updatedById: actor.id });
         return this.touched(actor, step.debtId);
@@ -629,7 +664,8 @@ export class LegalDebtService {
                     // Bakiyesi sıfırlanan tahsil edilmiştir; kalanı olanın sonucunu kullanıcı girer
                     result: closed && row.balance !== null && row.balance <= 0 ? ("COLLECTED" as const) : null,
                     customerStatus: row.customerStatus,
-                    noticeSentAt: row.stage === "NOTICE" || closed ? date : null,
+                    // Excel'deki tarih ihtar tarihidir; gönderildiği tarih orada yoktur
+                    noticeDate: row.stage === "NOTICE" || closed ? date : null,
                     noticeAmount: row.noticeAmount,
                     balance: row.balance,
                     balanceAt: row.balance === null ? null : toDbDate(row.noteDate > today ? today : row.noteDate),

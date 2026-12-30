@@ -67,17 +67,17 @@ const ACTION_PERMISSIONS = {
   "legal-private:view": {
     label: "Özel Dosyalar: kendi dosyasını görüntüle",
     group: "Hukuk Takip",
-    note: "Kişisel dosyalar (miras davası gibi). Yalnızca muhatabı ya da avukatı olduğu özel dosyaları görür, değiştiremez.",
+    note: "Müşterilerin özel dosyaları (miras davası gibi). Yalnızca avukatı olduğu özel dosyaları görür, değiştiremez.",
   },
   "legal-private:manage": {
     label: "Özel Dosyalar: kendi dosyasını yönet",
     group: "Hukuk Takip",
-    note: "Muhatabı ya da avukatı olduğu özel dosyaları görür ve düzenler. Avukatsa yeni özel dosya ekler. Başkasının özel dosyasını görmez.",
+    note: "Avukatı olduğu özel dosyaları görür ve düzenler, yeni özel dosya ekler. Başkasının özel dosyasını görmez.",
   },
   "legal-private:manage-all": {
     label: "Özel Dosyalar: herkesinkini gör ve yönet",
     group: "Hukuk Takip",
-    note: "Bütün kişilerin özel dosyalarını görür ve düzenler. Admin'e kendiliğinden verilmez; yalnızca bilmesi gereken kişiye verin.",
+    note: "Bütün özel dosyaları görür ve düzenler. Admin'e kendiliğinden verilmez; yalnızca bilmesi gereken kişiye verin.",
   },
   "legal-lawyers:view": {
     label: "Avukatlar: görüntüle",

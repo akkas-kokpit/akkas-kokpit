@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarClock,
   CircleAlert,
+  ClipboardCheck,
   FileSpreadsheet,
   Gauge,
   GraduationCap,
@@ -16,14 +17,14 @@ import { useSessionUser } from "@/components/auth/route-guard";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
-  calibrationState,
   downloadIsgExcel,
   dueStatus,
   fetchIsgMachines,
   fetchIsgPeople,
   fetchIsgTrainingTypes,
   fetchIsgTrainings,
-  nextMaintenanceDate,
+  machineStatuses,
+  needsAttention,
   todayString,
   type IsgExportSheet,
   type IsgMachine,
@@ -36,23 +37,21 @@ import { cn } from "@/lib/utils";
 import { buttonClass } from "@/app/(dashboard)/_components/assets/asset-ui";
 import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
 
-import { MachinesTab, type MachineFilter } from "./isg-machines-tab";
 import { MaintenanceTab, type MaintenanceFilter } from "./isg-maintenance-tab";
 import { NoticeBar, readableError, type Notice } from "./isg-tracking-ui";
 import { TrainingsTab, type TrainingFilter } from "./isg-trainings-tab";
 
-type Tab = "trainings" | "machines" | "maintenance";
+/** Makineler ayrı sekme değil; makine bilgileri Bakım ve Kalibrasyon sekmesinde */
+type Tab = "trainings" | "maintenance";
 
 const TABS: { value: Tab; label: string; icon: typeof GraduationCap }[] = [
   { value: "trainings", label: "Personel Eğitimleri", icon: GraduationCap },
-  { value: "machines", label: "Makineler", icon: ShieldCheck },
   { value: "maintenance", label: "Bakım ve Kalibrasyon", icon: Wrench },
 ];
 
 /** Excel: her sekme kendi listesini indirir */
 const EXPORT_SHEET: Record<Tab, IsgExportSheet> = {
   trainings: "trainings",
-  machines: "machines",
   maintenance: "maintenance",
 };
 
@@ -66,8 +65,9 @@ type Data = {
 };
 
 /**
- * İSG Takip: personel eğitimleri ve sertifikaları, makineler (satın alma,
- * garanti, sözleşme), bakım ve kalibrasyon. Üstteki kartlar dikkat isteyen
+ * İSG Takip: personel eğitimleri ve sertifikaları; makineler (satın alma,
+ * garanti, sigorta, sözleşme), bakım, periyodik kontrol ve kalibrasyon.
+ * Üstteki kartlar dikkat isteyen
  * kayıtları sayar; tıklanınca ilgili sekme o filtreyle açılır.
  */
 export function IsgTrackingScreen() {
@@ -78,8 +78,7 @@ export function IsgTrackingScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("trainings");
   const [trainingFilter, setTrainingFilter] = useState<TrainingFilter>("all");
-  const [machineFilter, setMachineFilter] = useState<MachineFilter>("active");
-  const [maintenanceFilter, setMaintenanceFilter] = useState<MaintenanceFilter>("all");
+  const [maintenanceFilter, setMaintenanceFilter] = useState<MaintenanceFilter>("active");
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeId = useRef(0);
@@ -126,20 +125,20 @@ export function IsgTrackingScreen() {
       if (status === "SOON") trainingSoon += 1;
     }
 
-    let warranty = 0;
+    let warrantyInsurance = 0;
     let maintenance = 0;
+    let periodic = 0;
     let calibration = 0;
     for (const m of data.machines) {
       if (!m.isActive) continue;
-      const w = dueStatus(m.warrantyEndDate, today);
-      if (w === "OVERDUE" || w === "SOON") warranty += 1;
-      const next = dueStatus(nextMaintenanceDate(m), today);
-      if (next === "OVERDUE" || next === "SOON") maintenance += 1;
-      const c = calibrationState(m, today).status;
-      if (c === "OVERDUE" || c === "SOON") calibration += 1;
+      const s = machineStatuses(m, today);
+      if (needsAttention(s.warranty) || needsAttention(s.insurance)) warrantyInsurance += 1;
+      if (needsAttention(s.maintenance)) maintenance += 1;
+      if (needsAttention(s.periodic.status)) periodic += 1;
+      if (needsAttention(s.calibration.status)) calibration += 1;
     }
 
-    return { trainingOverdue, trainingSoon, warranty, maintenance, calibration };
+    return { trainingOverdue, trainingSoon, warrantyInsurance, maintenance, periodic, calibration };
   }, [data]);
 
   async function exportExcel() {
@@ -165,7 +164,7 @@ export function IsgTrackingScreen() {
     <div className="flex flex-col gap-4 lg:[zoom:0.75]">
       <PageHeader
         title="İSG Takip"
-        description="Personel eğitimleri ve sertifikaları, makineler, bakım ve kalibrasyon takibi"
+        description="Personel eğitimleri ve sertifikaları; makinelerin garanti, sigorta, bakım, periyodik kontrol ve kalibrasyon takibi"
         actions={
           <button
             type="button"
@@ -185,7 +184,7 @@ export function IsgTrackingScreen() {
       />
 
       {stats && (
-        <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 xl:grid-cols-6">
           <StatCard
             icon={CircleAlert}
             tone="rose"
@@ -207,11 +206,11 @@ export function IsgTrackingScreen() {
           <StatCard
             icon={ShieldCheck}
             tone="sky"
-            label="Garantisi biten / yaklaşan"
-            value={stats.warranty}
-            hint="Aktif makineler"
-            active={tab === "machines" && machineFilter === "WARRANTY"}
-            onClick={() => openTab("machines", setMachineFilter, "WARRANTY" as MachineFilter)}
+            label="Garanti / sigorta biten"
+            value={stats.warrantyInsurance}
+            hint="Bitmiş ya da 30 gün içinde bitecek"
+            active={tab === "maintenance" && maintenanceFilter === "WARRANTY_INSURANCE"}
+            onClick={() => openTab("maintenance", setMaintenanceFilter, "WARRANTY_INSURANCE" as MaintenanceFilter)}
           />
           <StatCard
             icon={Wrench}
@@ -221,6 +220,15 @@ export function IsgTrackingScreen() {
             hint="30 gün içinde ya da gecikmiş"
             active={tab === "maintenance" && maintenanceFilter === "MAINTENANCE_DUE"}
             onClick={() => openTab("maintenance", setMaintenanceFilter, "MAINTENANCE_DUE" as MaintenanceFilter)}
+          />
+          <StatCard
+            icon={ClipboardCheck}
+            tone="emerald"
+            label="Periyodik kontrol bekleyen"
+            value={stats.periodic}
+            hint="Yapılmadı, gecikti ya da uygun değil"
+            active={tab === "maintenance" && maintenanceFilter === "PERIODIC_DUE"}
+            onClick={() => openTab("maintenance", setMaintenanceFilter, "PERIODIC_DUE" as MaintenanceFilter)}
           />
           <StatCard
             icon={Gauge}
@@ -276,15 +284,6 @@ export function IsgTrackingScreen() {
           canManage={canManage}
           filter={trainingFilter}
           onFilterChange={setTrainingFilter}
-          notify={notify}
-          reload={load}
-        />
-      ) : tab === "machines" ? (
-        <MachinesTab
-          machines={data.machines}
-          canManage={canManage}
-          filter={machineFilter}
-          onFilterChange={setMachineFilter}
           notify={notify}
           reload={load}
         />
