@@ -36,6 +36,7 @@ import {
   type Permission,
 } from "../../../_lib/permissions";
 
+import { AccessConfirmDialog, type AccessChange } from "./access-confirm-dialog";
 import {
   PermissionCheckbox,
   SectionToggle,
@@ -91,6 +92,8 @@ export function PermissionMatrix({
   const [roleFilter, setRoleFilter] = useState<number | "all">("all");
   const [groupFilter, setGroupFilter] = useState<string>("all");
   const [isSaving, setIsSaving] = useState(false);
+  /** "Kaydet"e basıldı: onay penceresi açık */
+  const [isConfirming, setIsConfirming] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   /** Farenin üstünde olduğu sütun: Excel gibi bütün sütun renklenir */
   const [hoverCol, setHoverCol] = useState<string | null>(null);
@@ -222,6 +225,39 @@ export function PermissionMatrix({
     if (editable.length === 0) return;
     const turnOn = editable.some((role) => !isOn(role, permission));
     for (const role of editable) setCell(role.id, permission, turnOn);
+  }
+
+  /** Onay penceresinde yazan değişiklikler: kime ne verilecek, ne kapatılacak */
+  function pendingChanges(): AccessChange[] {
+    if (mode === "roles") {
+      return changedRoles.map((role) => {
+        const next = draft[role.id] ?? role.permissions;
+        return {
+          id: role.id,
+          name: role.name,
+          detail: `${role.userCount} kişi`,
+          added: missingFrom(role.permissions, next),
+          removed: missingFrom(next, role.permissions),
+        };
+      });
+    }
+    return dirtyPeople.map((person) => {
+      const denied = person.deniedPermissions ?? [];
+      return {
+        id: person.id,
+        name: fullName(person),
+        detail: roleNames(person, roles),
+        // Verilen + yeniden açılan / kaldırılan + bu kişide kapatılan
+        added: [
+          ...missingFrom(person.extraPermissions, extrasOf(person)),
+          ...missingFrom(deniedOf(person), denied),
+        ],
+        removed: [
+          ...missingFrom(extrasOf(person), person.extraPermissions),
+          ...missingFrom(denied, deniedOf(person)),
+        ],
+      };
+    });
   }
 
   function resetPeople() {
@@ -1119,7 +1155,7 @@ export function PermissionMatrix({
             <Button
               className="h-9 gap-2"
               disabled={!viewDirty || isSaving}
-              onClick={() => void (mode === "roles" ? save() : savePeople())}
+              onClick={() => setIsConfirming(true)}
             >
               {isSaving && <Loader2 className="size-4 animate-spin" aria-hidden />}
               Değişiklikleri kaydet
@@ -1127,11 +1163,27 @@ export function PermissionMatrix({
           </div>
         )}
       </div>
+
+      <AccessConfirmDialog
+        open={isConfirming}
+        kind={mode}
+        changes={isConfirming ? pendingChanges() : []}
+        onCancel={() => setIsConfirming(false)}
+        onConfirm={() => {
+          setIsConfirming(false);
+          void (mode === "roles" ? save() : savePeople());
+        }}
+      />
     </section>
   );
 }
 
 /* ---------- Kişi satırı ---------- */
+
+/** `to` listesinde olup `from` listesinde olmayanlar */
+function missingFrom(from: Permission[], to: Permission[]): Permission[] {
+  return to.filter((permission) => !from.includes(permission));
+}
 
 function toggled(list: Permission[], permission: Permission): Permission[] {
   return list.includes(permission)
