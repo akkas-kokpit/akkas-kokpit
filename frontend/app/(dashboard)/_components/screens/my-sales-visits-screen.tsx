@@ -212,11 +212,11 @@ export function MySalesVisitsScreen() {
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className="person-card-scale page-fit flex min-w-0 flex-col gap-5 lg:gap-2.5">
       {/* Başlık: dar ekranda düğmeler alta iner ve tam genişlik olur */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-4 sm:px-6">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-4 sm:px-6 lg:shrink-0 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0">
+        <div className="flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-baseline lg:gap-2">
+          <h1 className="text-xl font-semibold tracking-tight md:text-[18px]">
             Müşteri Ziyaret Kaydı
           </h1>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
@@ -292,14 +292,14 @@ export function MySalesVisitsScreen() {
       {otherUnsentDays.length > 0 && (
         <section
           aria-label="Gönderilmemiş günler"
-          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 lg:shrink-0 lg:py-1.5"
         >
           <p className="flex items-center gap-2 text-xs font-medium text-destructive">
             <CircleAlert className="size-4 shrink-0" aria-hidden />
             Ziyaretleriniz bize ulaşmadı. Bu günleri açıp &ldquo;Günü kapat ve
             gönder&rdquo;e tıklayın:
           </p>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5 lg:max-h-16 lg:overflow-y-auto">
             {otherUnsentDays.map((item) => (
               <button
                 key={item.date}
@@ -332,7 +332,7 @@ export function MySalesVisitsScreen() {
         <section
           aria-label="Rapor durumu"
           className={cn(
-            "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2",
+            "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2 lg:shrink-0 lg:py-1.5",
             isDraft
               ? "border-warning-border bg-warning-muted"
               : "border-emerald-500/30 bg-emerald-500/10",
@@ -385,7 +385,8 @@ export function MySalesVisitsScreen() {
         aria-label="Ziyaretler"
         aria-busy={isLoading}
         className={cn(
-          "flex min-w-0 flex-col gap-2 transition-opacity",
+          // Bilgisayarda yalnız ziyaret listesi kayar
+          "flex min-w-0 flex-col gap-2 transition-opacity lg:relative lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:p-px",
           isLoading && day && "pointer-events-none opacity-60",
         )}
       >
@@ -435,14 +436,17 @@ export function MySalesVisitsScreen() {
           label={panel.mode === "edit" ? "Ziyareti düzenle" : "Yeni ziyaret"}
           onClose={requestClosePanel}
         >
-          <VisitFormPanel
-            key={panel.mode === "edit" ? panel.visitId : "create"}
-            date={date}
-            visit={selected ?? null}
-            onCancel={requestClosePanel}
-            onDone={handleDone}
-            onDirtyChange={setIsFormDirty}
-          />
+          {/* Form da sayfayla aynı ölçüde */}
+          <div className="person-card-scale">
+            <VisitFormPanel
+              key={panel.mode === "edit" ? panel.visitId : "create"}
+              date={date}
+              visit={selected ?? null}
+              onCancel={requestClosePanel}
+              onDone={handleDone}
+              onDirtyChange={setIsFormDirty}
+            />
+          </div>
         </SidePanel>
       )}
 
@@ -520,11 +524,11 @@ function VisitCard({
   return (
     <article
       className={cn(
-        "overflow-hidden rounded-xl border bg-card transition-colors",
+        "overflow-hidden rounded-xl border bg-card transition-colors lg:shrink-0",
         isSelected ? "border-ring ring-1 ring-ring" : "border-border",
       )}
     >
-      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 sm:px-4">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 sm:px-4 lg:px-3 lg:py-1.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums">
             {formatClock(visit.visitedAt)}
@@ -587,7 +591,7 @@ function VisitCard({
         </div>
       </header>
 
-      <div id={detailsId} className="flex flex-col gap-2 px-3 py-2 text-xs sm:px-4">
+      <div id={detailsId} className="flex flex-col gap-2 px-3 py-2 text-xs sm:px-4 lg:gap-1.5 lg:px-3 lg:py-1.5">
         {isExpanded && <ContactLine visit={visit} />}
 
         {hasText && (
