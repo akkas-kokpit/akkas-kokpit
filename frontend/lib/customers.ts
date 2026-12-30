@@ -35,7 +35,31 @@ export type FirmPerson = {
   role: string | null;
   phone: string | null;
   email: string | null;
+  /** DİA cari kartından aktarılan kişi: telefon / e-posta birden çok olabilir ("0532… / 0212…") */
+  fromCari?: boolean;
 };
+
+/**
+ * Forma doldurulacak kişi: DİA kişisinde birden çok numara / e-posta olabilir, forma ilki yazılır.
+ * (Bütün numaralar kişi kaydında ve Cari Borçlar → İletişim'de durur.)
+ */
+export function formPerson<T extends FirmPerson>(person: T): T {
+  return {
+    ...person,
+    phone: person.phone?.split(/\s*[/;,]\s*/)[0]?.trim() || null,
+    email: person.email?.split(/[\s;,]+/)[0]?.trim() || null,
+  };
+}
+
+/** Check-Up gibi birden çok kişi dolan formlar: ziyaret / Check-Up kişileri; yoksa DİA'dan en fazla 3 kişi */
+export function formPersons(persons: FirmPerson[]): FirmPerson[] {
+  const known = persons.filter((p) => !p.fromCari);
+  if (known.length) return known.map(formPerson);
+  return persons
+    .filter((p) => p.fullName !== "Firma (genel)")
+    .slice(0, 3)
+    .map(formPerson);
+}
 
 /** GET /customers/firm-contact: seçilen firmanın bilinen bilgileri */
 export type FirmContact = {
@@ -50,7 +74,8 @@ export type FirmContact = {
   /** En yeni görüşülen önce */
   persons: FirmPerson[];
   /** Kişilerin geldiği kayıt */
-  personsFrom: { source: "visit" | "checkup"; date: string } | null;
+  /** cari: DİA cari kartından aktarılan kişiler (tarih anlamlı değil) */
+  personsFrom: { source: "visit" | "checkup" | "cari"; date: string } | null;
 };
 
 /** Kaydederken gönderilecek firma numarası (kendi kayıtlarından gelen firmada yok) */
@@ -87,7 +112,8 @@ export async function getFirmContact(customer: CustomerOption) {
 }
 
 /** "12.11.2026 tarihli müşteri ziyaretinden" gibi açıklama */
-export function describeSource(from: { source: "visit" | "checkup"; date: string }) {
+export function describeSource(from: { source: "visit" | "checkup" | "cari"; date: string }) {
+  if (from.source === "cari") return "DİA cari kartından";
   const day = new Date(from.date).toLocaleDateString("tr-TR");
   return `${day} tarihli ${from.source === "visit" ? "müşteri ziyaretinden" : "Check-Up formundan"}`;
 }

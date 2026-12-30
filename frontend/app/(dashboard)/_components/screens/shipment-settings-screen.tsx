@@ -58,11 +58,11 @@ export function ShipmentSettingsScreen() {
     );
 
     return (
-        <div className="flex flex-col gap-5">
+        <div className="compact-scale flex flex-col gap-5">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <header className="flex flex-col gap-0.5 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
-                <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Kargo Ayarları</h1>
+                <h1 className="text-xl font-semibold tracking-tight sm:text-2xl md:text-xl">Kargo Ayarları</h1>
                 <p className="text-sm text-muted-foreground">
                     Kargo formlarındaki firma ve paket türü seçenekleri. Kullanılmayanı silmek yerine pasife al; eski
                     kayıtlarda görünmeye devam eder. Lokasyonlar Ziyaretçi Ayarları&apos;ndan yönetilir.
@@ -298,7 +298,7 @@ function ItemRow({
                         maxLength={100}
                         value={value}
                         onChange={(e) => setValue(e.target.value)}
-                        className={cn(inputClass, "w-48")}
+                        className={cn(inputClass, "w-48 md:w-60")}
                     />
                     <input
                         aria-label={detailLabel}
@@ -393,7 +393,7 @@ function AddCarrierRow({ onAdd }: { onAdd: (name: string, trackingUrl: string | 
                     placeholder="Firma adı (örn. Kolay Gelsin)"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className={cn(inputClass, "w-48")}
+                    className={cn(inputClass, "w-48 md:w-60")}
                 />
                 <input
                     aria-label="Takip adresi"

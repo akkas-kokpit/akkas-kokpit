@@ -68,6 +68,11 @@ export const wageCardSchema = z.object({
       openingTaxBase: amount("Devreden matrah").default("0"),
       openingYear: z.coerce.number().int().min(2000).max(2100).nullish().transform((v) => v ?? null),
       openingMonth: z.coerce.number().int().min(1).max(12).nullish().transform((v) => v ?? null),
+      /** Demo maaş: yalnız bilgi, hesaba girmez */
+      demoSalary: z
+        .union([amount("Demo maaş"), z.literal(""), z.null()])
+        .optional()
+        .transform((v) => (v === "" || v == null ? null : v)),
       note: optionalNote,
       isActive: z.boolean().default(true),
       /** SGK kanun no; null = boş (hazine indiriminden), gönderilmezse değişmez */
@@ -581,6 +586,7 @@ const parameterBody = z.object({
     mealSgkDaily: dec("Yemek parası SSK muafiyeti"),
     mealGvDaily: dec("Yemek parası GV muafiyeti"),
     mealDvDaily: dec("Yemek parası DV muafiyeti"),
+    kresGvMonthly: dec("Kreş yardımı GV muafiyeti").default("16515"),
     childSgkMonthly: dec("Çocuk zammı SSK muafiyeti"),
     childGvUnderSix: dec("Çocuk zammı GV muafiyeti (0-6 yaş)"),
     childGvMonthly: dec("Çocuk zammı GV muafiyeti"),
@@ -615,10 +621,15 @@ const severanceCalc = z.object({
   exchangeRate: z.string().regex(/^\d{1,8}(\.\d{1,4})?$/, "Döviz kuru geçersiz.").default("1"),
   otherPayments: severanceAmount("Diğer ödemeler").default("0"),
   cumulativeTaxBase: severanceAmount("Kümülatif G.V. matrahı").default("0"),
+  /** Çıkış ayında kalan asgari ücret GV / DV istisnası (Bilgileri Al getirir) */
+  minWageIncomeTaxLeft: severanceAmount("Kalan asgari ücret GV istisnası").default("0"),
+  minWageStampLeft: severanceAmount("Kalan asgari ücret DV istisnası").default("0"),
   unpaidLeaveDays: z.coerce.number().int().min(0).max(20000).default(0),
   extraDays: z.coerce.number().int().min(0).max(20000).default(0),
   includeNotice: z.boolean(),
   includeSeverance: z.boolean(),
+  /** Hesaba esas ücret: ücret kartı ya da demo maaş (gerçek ücret); ikisinde de tamamı resmi fişte */
+  wageSource: z.enum(["CARD", "DEMO"]).default("CARD"),
 });
 export const severancePreviewSchema = z.object({ body: severanceCalc.extend({ userId: z.coerce.number().int().positive().nullish() }) });
 const severanceBody = severanceCalc.extend({

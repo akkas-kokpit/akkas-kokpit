@@ -1784,6 +1784,8 @@ enum ContactSourceType {
   VISIT
   CHECKUP
   MANUAL
+  /// DİA cari kartındaki iletişim bilgileri (bir kerelik aktarım, 29 Aralık 2026)
+  CARI
 }
 
 /// Firma kaydı: cari (muhasebe) firmaları ve yetkili kullanıcıların eklediği firmalar.
@@ -4968,6 +4970,8 @@ model PayrollWageCard {
   /// Devreden matrahın yılı ve son ayı; bu aydan sonraki ilk bordroda kullanılır
   openingYear      Int?
   openingMonth     Int?
+  /// Demo maaş: yalnız bilgi. Bordroya, SGK'ya, vergiye ve ödeme listelerine girmez
+  demoSalary       Decimal?                @db.Decimal(14, 2)
   note             String?
   isActive         Boolean                 @default(true)
   updatedById      Int?
@@ -6517,6 +6521,9 @@ model PayrollSeverancePayment {
   extraDays         Int       @default(0)
   includeNotice     Boolean
   includeSeverance  Boolean
+  /// Hesaba esas ücretin kaynağı: CARD (ücret kartı) | DEMO (Ücret Kartı'ndaki demo maaş = gerçek ücret).
+  /// DEMO'da da tutarın tamamı bu fişte resmi olarak hesaplanır ve vergilendirilir.
+  wageSource        String    @default("CARD")
   /// Cari fiş tarihi
   ledgerDate        DateTime? @db.Date
   /// Muhasebeleştirme tarihi
@@ -6535,6 +6542,13 @@ model PayrollSeverancePayment {
   noticeIncomeTax   Decimal   @db.Decimal(14, 2)
   noticeStampTax    Decimal   @db.Decimal(14, 2)
   noticeNet         Decimal   @db.Decimal(14, 2)
+  /// Çıkış ayı bordrosunda kullanılmayıp kalan asgari ücret GV / DV istisnası (girdi; Bilgileri Al getirir)
+  minWageIncomeTaxLeft     Decimal @default(0) @db.Decimal(14, 2)
+  minWageStampLeft         Decimal @default(0) @db.Decimal(14, 2)
+  /// Uygulanan istisnalar (sonuç): GV ihbara, DV önce ihbara sonra kıdeme
+  noticeIncomeTaxExemption Decimal @default(0) @db.Decimal(14, 2)
+  noticeStampExemption     Decimal @default(0) @db.Decimal(14, 2)
+  severanceStampExemption  Decimal @default(0) @db.Decimal(14, 2)
   createdById       Int?
   updatedById       Int?
   createdAt         DateTime  @default(now())

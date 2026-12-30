@@ -12,6 +12,7 @@ import {
   addIsgCheckNoteSchema,
   updateIsgCheckNoteSchema,
   assignIsgFirmsSchema,
+  restoreIsgFirmsSchema,
   setIsgNicknameSchema,
   setIsgPhysicianSchema,
   answerIsgFirmMatchSchema,
@@ -76,6 +77,8 @@ isgRouter.post(
   isgController.setVisitor,
 );
 isgRouter.post("/firms/physician", firms, validate(setIsgPhysicianSchema), isgController.setPhysician);
+// Son atama / giden uzman / hekim değişikliğini geri al; izin serviste alana göre bakılır
+isgRouter.post("/firms/restore", firms, validate(restoreIsgFirmsSchema), isgController.restoreFirms);
 isgRouter.get("/firms/osgb-import", requirePermission("isg:view-all"), isgController.osgbImportPreview);
 isgRouter.post("/firms/osgb-import", requirePermission("isg:view-all"), isgController.importOsgbFirms);
 isgRouter.post("/firms", firms, validate(createIsgFirmsSchema), isgController.createFirms);

@@ -105,6 +105,8 @@ export type WageCard = {
   openingTaxBase: string;
   openingYear: number | null;
   openingMonth: number | null;
+  /** Demo maaş: yalnız bilgi; hiçbir hesaba girmez */
+  demoSalary?: string | null;
   note: string | null;
   isActive: boolean;
   updatedAt: string;
@@ -792,6 +794,28 @@ export type BankExportResult = {
 
 export const fetchBankScreen = (year: number, month: number) => apiFetch<BankScreen>(`/payroll/bank?${q(year, month)}`);
 
+/** Demo maaş farkı (bilgi): demo maaşla hesaplanacak net − bordrodaki net (esas ücret) */
+export type DemoSalaryDifferences = {
+  year: number;
+  month: number;
+  rows: {
+    sicilNo: string;
+    name: string;
+    company: string | null;
+    method: PaymentMethod;
+    premiumDays: number;
+    wage: string;
+    demoSalary: string;
+    bordroNet: string;
+    demoNet: string;
+    difference: string;
+  }[];
+  totals: { bordroNet: string; demoNet: string; difference: string };
+};
+
+export const fetchDemoSalaryDifferences = (year: number, month: number) =>
+  apiFetch<DemoSalaryDifferences>(`/payroll/demo-diff?${q(year, month)}`);
+
 export const createBankExport = (body: {
   year: number;
   month: number;
@@ -1195,6 +1219,8 @@ export type SocialValues = {
   lifeInsuranceGvPercent: string;
   healthInsuranceGvPercent: string;
   employerHealthInsuranceGvPercent: string;
+  /** Kreş / gündüz bakımevi yardımı GV istisnası (çocuk başı aylık) */
+  kresGvMonthly?: string;
 };
 export type ParameterSetInput = {
   year: number;
@@ -1257,11 +1283,17 @@ export type SeveranceCalcInput = {
   exchangeRate: string;
   otherPayments: string;
   cumulativeTaxBase: string;
+  /** Çıkış ayı bordrosunda kullanılmayıp kalan asgari ücret GV / DV istisnası */
+  minWageIncomeTaxLeft: string;
+  minWageStampLeft: string;
   unpaidLeaveDays: number;
   extraDays: number;
   includeNotice: boolean;
   includeSeverance: boolean;
+  /** Hesaba esas ücret: ücret kartı ya da demo maaş (gerçek ücret); ikisinde de tamamı resmi fişte */
+  wageSource: SeveranceWageSource;
 };
+export type SeveranceWageSource = "CARD" | "DEMO";
 export type SeveranceInput = SeveranceCalcInput & {
   userId: number;
   ledgerDate: string | null;
@@ -1292,18 +1324,36 @@ export type SeverancePreview = {
   noticeStampTax: string;
   noticeNet: string;
   totalNet: string;
+  /** Uygulanan asgari ücret istisnaları (vergiler istisna düşülmüş, ödenecek tutar) */
+  noticeIncomeTaxExemption: string;
+  noticeStampExemption: string;
+  severanceStampExemption: string;
+  /** Ödenmeyen tazminatın bilgi amaçlı hesabı (ekranda kilitli gösterilir) */
+  noticeInfo: { gross: string; incomeTax: string; stampTax: string; net: string };
+  severanceInfo: { base: string; gross: string; stampTax: string; net: string };
 };
 export type SeveranceDefaults = {
   person: PayrollPerson;
   department: string | null;
   exitCode: string | null;
   rights: { severance: boolean; notice: boolean } | null;
+  /** Çıkış kodu yoksa hizmet süresine göre öneri */
+  entitled: { severance: boolean; notice: boolean };
   startDate: string | null;
   endDate: string;
   monthlyGross: string | null;
+  /** Net'ten brüte ücret kartında anlaşılan net; brüt bundan hesaplandı */
+  netWage: string | null;
+  /** Ücret Kartı'ndaki demo maaş (kartın biriminde) ve brüt karşılığı; yoksa null */
+  demo: { salary: string; method: "GROSS" | "NET"; gross: string | null } | null;
   otherPayments: string;
   otherPaymentTitles: string[];
   cumulativeTaxBase: string;
+  /** Matrahın geldiği bordro ayı (çıkış yılında); null: bordro yok, ücret kartı devri */
+  taxBaseMonth: number | null;
+  exitMonth: number;
+  minWageIncomeTaxLeft: string;
+  minWageStampLeft: string;
   unpaidLeaveDays: number;
   /** Kişinin daha önce açılmış kıdem-ihbar fişleri */
   existing: { id: number; endDate: string; totalNet: string }[];
@@ -1328,6 +1378,9 @@ export type Severance = Omit<SeveranceInput, "userId"> & {
   noticeStampTax: string;
   noticeNet: string;
   totalNet: string;
+  noticeIncomeTaxExemption: string;
+  noticeStampExemption: string;
+  severanceStampExemption: string;
   createdBy: string | null;
   updatedBy: string | null;
   createdAt: string;

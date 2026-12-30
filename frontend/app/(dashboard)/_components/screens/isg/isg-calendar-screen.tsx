@@ -33,6 +33,7 @@ import {
   LoaderCircle,
   Plus,
   Redo2,
+  Scissors,
   Search,
   Stethoscope,
   Undo2,
@@ -90,13 +91,13 @@ import { useIsgHistory, type IsgHistoryInput } from "./isg-history";
 import { IsgImportBulk } from "./isg-import-bulk";
 import { IsgImportPanel } from "./isg-import-panel";
 import {
-  ISG_ZOOM_CLASS,
+  ISG_CALENDAR_ZOOM_CLASS,
   SUGGEST_FIELD_CLASS,
   ExpertPicker,
   formatIsgDate,
   ISG_INPUT_CLASS,
   ISG_SELECT_CLASS,
-  ISG_PAGE_ZOOM,
+  isgCalendarZoom,
   useIsgExpert,
 } from "./isg-shared";
 import { SuggestInput, type SuggestOption } from "./isg-suggest-input";
@@ -173,8 +174,6 @@ type Payload =
   | { type: "day"; date: string; expertId: number; entryIds: number[] };
 
 const DRAG_TYPE = "application/x-isg";
-
-const PAGE_ZOOM = ISG_PAGE_ZOOM;
 
 function setPayload(event: DragEvent, payload: Payload) {
   event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(payload));
@@ -419,7 +418,10 @@ function computeFlags(
   return flags;
 }
 
-/** Yöneticinin kopyaladığı gün: başka uzmanın gününe yapıştırılınca oraya taşınır */
+/**
+ * Taşınacak gün (ya da günden seçilen firmalar): yapıştırılan güne geçer, eski
+ * günden kalkar. Yönetici başka uzmanın gününe de yapıştırabilir.
+ */
 type DayClip = {
   fromExpertId: number;
   fromExpertName: string;
@@ -508,7 +510,7 @@ export function IsgCalendarScreen() {
   const [view, setView] = useState<"month" | "week">("month");
   const [weekIndex, setWeekIndex] = useState(0);
   // Sağdaki firma listesi gizlenebilir; tercih tarayıcıda hatırlanır
-  // Yönetici: kopyalanan gün (başka uzmanın takvimine geçince de durur)
+  // Taşınacak gün (başka aya ya da uzmanın takvimine geçince de durur)
   const [clip, setClip] = useState<DayClip | null>(() => {
     try {
       const raw = window.sessionStorage.getItem(CLIP_KEY);
@@ -1121,9 +1123,14 @@ export function IsgCalendarScreen() {
     const name =
       expert.experts.find((item) => item.id === to.expertId)?.name ?? "uzman";
     const count = result.moved + result.merged;
+    // Aynı takvimde gün değişiyorsa uzman adı yazılmaz
+    const place =
+      from.expertId === to.expertId
+        ? dayShort(to.date)
+        : `${name} · ${dayShort(to.date)}`;
     rememberWithToast(
       {
-        label: `${count} kayıt taşındı, ${name} · ${dayShort(to.date)}`,
+        label: `${count} kayıt taşındı, ${place}`,
         months: monthsOf(
           from.expertId === expert.expertId ? from.date : to.date,
           to.expertId === expert.expertId ? to.date : from.date,
@@ -1148,7 +1155,7 @@ export function IsgCalendarScreen() {
         },
         redo: () => move(from, to, chosen),
       },
-      `${count} kayıt ${name} · ${dayShort(to.date)} gününe taşındı.`,
+      `${count} kayıt ${place} gününe taşındı.`,
       result.merged
         ? `${result.merged} firma hedef günde zaten vardı; kaynaktan silindi.`
         : undefined,
@@ -1601,7 +1608,7 @@ export function IsgCalendarScreen() {
     <ChoicesContext.Provider value={choices}>
       <div
         ref={scrollRef}
-        className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2")}
+        className={cn(ISG_CALENDAR_ZOOM_CLASS, "flex flex-col gap-2")}
       >
         <Toaster toasts={toasts} onDismiss={dismissToast} />
 
@@ -1931,12 +1938,13 @@ export function IsgCalendarScreen() {
 
         {clip && (
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-500/40 bg-teal-50 px-3 py-2 text-sm dark:bg-teal-950">
-            <Copy className="size-4 shrink-0 text-teal-700" aria-hidden />
+            <Scissors className="size-4 shrink-0 text-teal-700" aria-hidden />
             <span className="min-w-0 flex-1">
-              <b>Kopyalandı:</b> {clip.fromExpertName} ·{" "}
-              {fullDayTitle(clip.fromDate)} ({clip.labels.join(", ")}).
-              Yukarıdan uzmanı seçin, hedef günün tarihindeki <b>yapıştır</b>{" "}
-              simgesine basın.
+              <b>Taşınacak:</b>{" "}
+              {expert.canViewAll && `${clip.fromExpertName} · `}
+              {fullDayTitle(clip.fromDate)} ({clip.labels.join(", ")}). Hedef
+              günün <b>yapıştır</b> simgesine basın; kayıtlar oraya geçer, eski
+              günden kalkar.
             </span>
             {/* Bırakma düğmesi: Esc ya da kopyalanan günün ✕ simgesi de bırakır */}
             <Button
@@ -1944,10 +1952,10 @@ export function IsgCalendarScreen() {
               size="sm"
               className="shrink-0 border-teal-600 bg-white text-teal-800 hover:bg-teal-100"
               onClick={() => saveClip(null)}
-              title="Kopyalamayı bırak (Esc)"
+              title="Vazgeç (Esc)"
             >
               <X aria-hidden />
-              Kopyalamayı bırak
+              Vazgeç
             </Button>
           </div>
         )}
@@ -2083,7 +2091,6 @@ export function IsgCalendarScreen() {
                                 ),
                               )}
                               onCopy={
-                                expert.canViewAll &&
                                 !clip &&
                                 expert.expertId &&
                                 (entriesByDay.get(date)?.length ?? 0) > 0
@@ -2120,7 +2127,23 @@ export function IsgCalendarScreen() {
                                   clip.fromExpertId === expert.expertId &&
                                   clip.fromDate === date
                                 )
-                                  ? () => setPasteTo(date)
+                                  ? () => {
+                                      if (
+                                        clip.fromExpertId !== expert.expertId
+                                      ) {
+                                        setPasteTo(date);
+                                        return;
+                                      }
+                                      saveClip(null);
+                                      void moveOrWarn(
+                                        {
+                                          expertId: clip.fromExpertId,
+                                          date: clip.fromDate,
+                                        },
+                                        { expertId: clip.fromExpertId, date },
+                                        clip.entryIds,
+                                      );
+                                    }
                                   : undefined
                               }
                               onSaveCompanion={(text) =>
@@ -3188,8 +3211,8 @@ function isSolo(value: string) {
 }
 
 /**
- * Yönetici: tarih bandının sağında görünen kopyala / yapıştır simgesi.
- * Kopyalanan gün beklerken diğer günlerde yapıştır simgesi çıkar.
+ * Tarih bandının sağında görünen taşı / yapıştır simgesi.
+ * Taşınacak gün beklerken diğer günlerde yapıştır simgesi çıkar.
  */
 function DayMenu({
   copied,
@@ -3209,16 +3232,18 @@ function DayMenu({
   items: { id: number; label: string }[];
 }) {
   // Kopyalanacak kayıtları seçme listesi (gün bandının altında açılır)
-  const [picker, setPicker] = useState<{ top: number; left: number } | null>(
-    null,
-  );
+  const [picker, setPicker] = useState<{
+    top?: number;
+    bottom?: number;
+    right: number;
+  } | null>(null);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
   const label = onPaste
-    ? "Kopyalananları buraya yapıştır"
+    ? "Taşınacakları buraya yapıştır"
     : copied
-      ? "Kopyalandı. Bırakmak için basın"
-      : "Kopyala: firmaları seçin";
-  const Icon = onPaste ? ClipboardPaste : copied ? X : Copy;
+      ? "Taşınacak gün. Vazgeçmek için basın"
+      : "Günü taşı: firmaları seçin";
+  const Icon = onPaste ? ClipboardPaste : copied ? X : Scissors;
   const close = () => setPicker(null);
   return (
     <>
@@ -3233,17 +3258,15 @@ function DayMenu({
           else if (onCopy && items.length === 1) onCopy([items[0].id]);
           else if (onCopy) {
             const rect = event.currentTarget.getBoundingClientRect();
+            const zoom = isgCalendarZoom();
             setChosen(new Set(items.map((item) => item.id)));
             setPicker({
-              // Liste ölçekli çizildiği için konum da ölçeğe bölünür
-              top: (rect.bottom + 2) / PAGE_ZOOM,
-              left: Math.max(
-                8,
-                Math.min(
-                  rect.right / PAGE_ZOOM - 208,
-                  window.innerWidth / PAGE_ZOOM - 216,
-                ),
-              ),
+              // Liste ölçekli çizildiği için konum da ölçeğe bölünür. Gün ekranın
+              // altındaysa yukarı doğru açılır, ekranın dışında kalmaz.
+              ...(rect.bottom > window.innerHeight * 0.55
+                ? { bottom: (window.innerHeight - rect.top + 2) / zoom }
+                : { top: (rect.bottom + 2) / zoom }),
+              right: Math.max(8, (window.innerWidth - rect.right) / zoom),
             });
           }
         }}
@@ -3261,22 +3284,24 @@ function DayMenu({
       </button>
       {picker &&
         createPortal(
-          <div style={{ zoom: PAGE_ZOOM }}>
+          // Liste günün içinden açılır; dokunuş güne de gidip gün penceresini açmasın
+          <div
+            style={{ zoom: isgCalendarZoom() }}
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className="fixed inset-0 z-40" onClick={close} aria-hidden />
             <div
               role="dialog"
-              aria-label="Kopyalanacak firmalar"
-              style={{ top: picker.top, left: picker.left }}
-              className="fixed z-50 flex w-52 flex-col gap-0.5 rounded-md border border-border bg-card p-1.5 text-[12px] text-foreground shadow-lg"
+              aria-label="Taşınacak firmalar"
+              style={picker}
+              className="fixed z-50 flex w-52 flex-col gap-0.5 rounded-md border border-border bg-card p-1.5 text-[12px] text-foreground shadow-lg max-md:w-64 max-md:p-2.5"
               onKeyDown={(event) => event.key === "Escape" && close()}
             >
               <div className="flex items-center justify-between gap-2 px-1">
-                <span className="text-[12px] font-semibold">
-                  Kopyalanacaklar
-                </span>
+                <span className="text-[12px] font-semibold">Taşınacaklar</span>
                 <button
                   type="button"
-                  className="text-[12px] text-muted-foreground hover:text-foreground hover:underline"
+                  className="text-[12px] text-muted-foreground hover:text-foreground hover:underline pointer-coarse:py-2 max-md:text-sm"
                   onClick={() =>
                     setChosen(
                       chosen.size === items.length
@@ -3288,10 +3313,10 @@ function DayMenu({
                   {chosen.size === items.length ? "Hiçbiri" : "Tümü"}
                 </button>
               </div>
-              <ul className="flex max-h-52 flex-col overflow-y-auto">
+              <ul className="flex max-h-[min(13rem,30dvh)] flex-col overflow-y-auto">
                 {items.map((item) => (
                   <li key={item.id}>
-                    <label className="flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[12px] leading-4 hover:bg-muted">
+                    <label className="flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[12px] leading-4 hover:bg-muted pointer-coarse:py-2.5 max-md:text-sm">
                       <input
                         type="checkbox"
                         className="size-3.5 shrink-0 accent-teal-700"
@@ -3312,7 +3337,7 @@ function DayMenu({
                 <Button
                   type="button"
                   size="sm"
-                  className="h-6 flex-1 px-2 text-[12px]"
+                  className="h-6 flex-1 px-2 text-[12px] pointer-coarse:h-10 max-md:text-sm"
                   disabled={chosen.size === 0}
                   onClick={() => {
                     onCopy?.(
@@ -3323,13 +3348,13 @@ function DayMenu({
                     close();
                   }}
                 >
-                  Kopyala ({chosen.size})
+                  Taşı ({chosen.size})
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-6 px-2 text-[12px]"
+                  className="h-6 px-2 text-[12px] pointer-coarse:h-10 max-md:text-sm"
                   onClick={close}
                 >
                   Vazgeç

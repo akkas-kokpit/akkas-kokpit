@@ -104,6 +104,7 @@ type LoadedFirm = {
   /** Uzmanın listesinde ya da ona atalı: eşleşmede öne geçer */
   own: boolean;
   isPrivate: boolean;
+  createdById: number | null;
   status: "ACTIVE" | "ENDED";
   expertName: string | null;
   displayName: string;
@@ -213,6 +214,7 @@ export class IsgImportService {
         matchKey: true,
         expertId: true,
         isPrivate: true,
+        createdById: true,
         status: true,
         expert: { select: { firstName: true, lastName: true } },
         listedBy: { where: { expertId }, select: { firmId: true } },
@@ -359,7 +361,7 @@ export class IsgImportService {
   ): NameRow {
     const tier = (firm: LoadedFirm) => (firm.own ? 0 : firm.expertId === null ? 1 : 2);
     // Başka uzmanın kendi eklediği firma uzmana gösterilmez
-    const visible = (firm: LoadedFirm) => manager || !firm.isPrivate || firm.expertId === expertId;
+    const visible = (firm: LoadedFirm) => manager || !firm.isPrivate || firm.own || firm.createdById === expertId;
     const option = (firm: LoadedFirm): FirmOption => ({
       id: firm.id,
       displayName: firm.displayName,
@@ -508,7 +510,16 @@ export class IsgImportService {
           where: {
             id: { in: [...chosenIds] },
             ...(input.quick ? {} : { status: "ACTIVE" as const }),
-            ...(manager ? {} : { OR: [{ isPrivate: false }, { expertId }] }),
+            ...(manager
+              ? {}
+              : {
+                  OR: [
+                    { isPrivate: false },
+                    { expertId },
+                    { createdById: expertId },
+                    { listedBy: { some: { expertId } } },
+                  ],
+                }),
           },
           select: {
             id: true,
@@ -534,11 +545,11 @@ export class IsgImportService {
           const created = await tx.isgFirm.createManyAndReturn({
             data: [...newFirms.entries()].map(([matchKey, firm]) => ({
               // Eşleştirmeden yüklemede ad, uzmanın kendi listesine yazılır; ortak liste kalabalıklaşmaz
-              expertId: manager && !input.quick ? null : expertId,
               name: firm.name,
               matchKey,
               isPrivate: !manager || !!input.quick,
-              createdById: actor.id,
+              // Ekleyen uzmandır (yönetici onun adına yüklese de); bu atama değildir
+              createdById: !manager || input.quick ? expertId : actor.id,
             })),
             select: { id: true, matchKey: true },
           });
@@ -785,18 +796,24 @@ export class IsgImportService {
         },
       });
       await tx.isgFirm.deleteMany({
-        where: { createdById: actor.id, id: { in: undo.createdFirmIds }, customerId: null, entries: { none: {} } },
+        where: {
+          createdById: { in: [actor.id, expertId] },
+          id: { in: undo.createdFirmIds },
+          customerId: null,
+          entries: { none: {} },
+        },
       });
       // Toplu yüklemede iki uzmanın ortak firması ilkinin listesine açılır; ikisi de
       // geri alınınca orada boş kalmasın
       await tx.isgFirm.deleteMany({
         where: {
-          createdById: actor.id,
           id: { in: visited.map((entry) => entry.firmId!) },
           isPrivate: true,
-          expertId: { not: expertId },
+          createdById: { not: expertId },
+          expertId: null,
           customerId: null,
           entries: { none: {} },
+          listedBy: { none: {} },
         },
       });
       // Kısa ad sonradan elle değiştirildiyse kalır

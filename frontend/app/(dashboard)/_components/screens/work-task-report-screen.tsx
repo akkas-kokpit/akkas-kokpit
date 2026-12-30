@@ -7,6 +7,7 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  Download,
   Circle,
   CircleAlert,
   CircleCheck,
@@ -111,7 +112,7 @@ function sortTasks(tasks: WorkTaskBoardTask[]): WorkTaskBoardTask[] {
 }
 
 /**
- * Görev Raporları: kişi panosu. Sütun başlıklarında kişiler, altında
+ * Görev Dashboard: kişi panosu. Sütun başlıklarında kişiler, altında
  * kişinin işleri. Açık bir kart başka kişinin sütununa sürüklenince görev o
  * kişiye aktarılır (yalnızca izleyenin görev atayabildiği kişilere).
  * Ekip yöneticisi yalnız kendi ekiplerini, "Bütün görevleri yönet" izni
@@ -127,6 +128,7 @@ export function WorkTaskReportScreen() {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState<WorkTaskBoardTask | null>(null);
   const [dropTarget, setDropTarget] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
   const { toasts, showToast, dismissToast } = useToasts();
 
   const load = useCallback(async () => {
@@ -201,6 +203,30 @@ export function WorkTaskReportScreen() {
     }
   }
 
+  /** Ekranda görünenleri (ekip, durum, ay, arama süzgeçleriyle) Excel'e aktarır */
+  async function exportExcel() {
+    if (!board) return;
+    setExporting(true);
+    try {
+      const team = teamOptions.find((option) => option.value === teamKey)?.label ?? "Tümü";
+      const viewLabel = VIEWS.find((option) => option.value === view)?.label ?? "";
+      const filterText = [
+        monthLabel(month),
+        `Ekip: ${team}`,
+        `Görünüm: ${viewLabel}`,
+        query.trim() ? `Arama: “${query.trim()}”` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const { downloadWorkTaskBoardExcel } = await import("./work-tasks/work-task-board-excel");
+      await downloadWorkTaskBoardExcel(columns, `Görev Dashboard - ${monthLabel(month)}`, filterText);
+    } catch (err) {
+      showToast({ kind: "error", title: err instanceof Error ? err.message : "Excel indirilemedi." });
+    } finally {
+      setExporting(false);
+    }
+  }
+
   function canDropOn(column: WorkTaskBoardColumn): boolean {
     return Boolean(dragging && column.canReceive && column.person.id !== dragging.assigneeId);
   }
@@ -240,7 +266,7 @@ export function WorkTaskReportScreen() {
             <UsersRound className="size-[18px]" aria-hidden />
           </span>
           <div className="min-w-0">
-            <h1 className="text-base leading-tight font-semibold tracking-tight sm:text-lg">Görev Raporları</h1>
+            <h1 className="text-base leading-tight font-semibold tracking-tight sm:text-lg">Görev Dashboard</h1>
             <p className="flex items-center gap-1 text-xs text-muted-foreground">
               <span className="hidden sm:inline">Ekiplerin işleri, kişi kişi ·</span>
               <Link href={WORK_TASKS_PATH} className="inline-flex items-center gap-1 hover:text-foreground">
@@ -251,6 +277,17 @@ export function WorkTaskReportScreen() {
           </div>
         </div>
         <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="outline"
+            className="mr-1 h-9 px-3"
+            disabled={!board || columns.length === 0 || exporting}
+            onClick={() => void exportExcel()}
+            title="Ekranda görünen görevleri ve kişi özetini Excel'e aktarır"
+          >
+            <Download aria-hidden />
+            <span className="hidden sm:inline">{exporting ? "Hazırlanıyor…" : "Excel'e aktar"}</span>
+          </Button>
           {month !== thisMonth && (
             <Button type="button" variant="ghost" onClick={() => setMonth(thisMonth)} className="h-8 px-2.5">
               Bu ay

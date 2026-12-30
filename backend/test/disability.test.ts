@@ -72,10 +72,21 @@ test("yardım muafiyetleri Personel Parametreleri'nden", async () => {
   const meal = aidExemptions([{ kind: "MEAL", amount: m("10000") }], p, 30, 0);
   assert.equal(toFixed2(meal.sgkExcluded), "9000.00");
   assert.equal(toFixed2(meal.taxExcluded), "9000.00");
-  // Çocuk: 3 çocuk → en çok 2 × 660,60 SGK muaf; GV'ye tabi
+  // Çocuk: 3 çocuk (hepsi 6 yaş üstü) → en çok 2 × 660,60 SGK, 2 × 393,88 GV muaf
   const child = aidExemptions([{ kind: "CHILD", amount: m("2000") }], p, 30, 3);
   assert.equal(toFixed2(child.sgkExcluded), "1321.20");
-  assert.equal(toFixed2(child.taxExcluded), "0.00");
+  assert.equal(toFixed2(child.taxExcluded), "787.76");
+  assert.equal(toFixed2(child.stampExcluded), "0.00");
+  // Biri 0-6 yaş: 787,76 + 393,88
+  const young = aidExemptions([{ kind: "CHILD", amount: m("2000") }], p, 30, { count: 2, underSix: 1 });
+  assert.equal(toFixed2(young.taxExcluded), "1181.64");
+  // Kreş: 1 çocuk, 20.000 → SGK'ya tabi değil, GV 16.515'e kadar muaf
+  const kres = aidExemptions([{ kind: "KRES", amount: m("20000") }], p, 30, { count: 1, underSix: 1 });
+  assert.equal(toFixed2(kres.sgkExcluded), "20000.00");
+  assert.equal(toFixed2(kres.taxExcluded), "16515.00");
+  // Yemek fiilen çalışılan güne göre: 22 gün × 300 = 6.600
+  const meal22 = aidExemptions([{ kind: "MEAL", amount: m("9000") }], p, 22, 0);
+  assert.equal(toFixed2(meal22.taxExcluded), "6600.00");
   // Aile: 3.303 SGK muaf
   const family = aidExemptions([{ kind: "FAMILY", amount: m("2000") }], p, 30, 0);
   assert.equal(toFixed2(family.sgkExcluded), "2000.00");
@@ -102,4 +113,12 @@ test("14857 teşviki rapor bitince durur", async () => {
   assert.equal(incentiveFor("14857", false), null);
   assert.equal(incentiveFor("14857", true), "14857");
   assert.equal(incentiveFor("06111", false), "06111");
+});
+
+test("çocuk yaşı: ay başında 6 yaşını doldurmamış", async () => {
+  const { childInfoOf } = await import("../src/services/payroll/payroll.service.js");
+  const d = (v: string) => new Date(v);
+  assert.deepEqual(childInfoOf(0, [d("2021-03-10"), d("2018-01-01")], 2026, 5), { count: 2, underSix: 1 });
+  assert.deepEqual(childInfoOf(0, [d("2020-04-30")], 2026, 5), { count: 1, underSix: 0 }); // 6 yaşını doldurdu
+  assert.deepEqual(childInfoOf(3, [d("2025-01-01"), null], 2026, 5), { count: 3, underSix: 1 }); // doğum tarihi yoksa 6 üstü sayılır
 });

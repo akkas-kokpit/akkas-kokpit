@@ -482,6 +482,16 @@ export type ReceivableFirmDetail = {
   mobileOverride: boolean;
   /** İletişim kişileri; öncelikli olanın numarasına mesaj gider */
   contacts?: FirmContact[];
+  /** Firma kaydındaki kişiler (ziyaret, Check-Up, DİA cari kartı): yalnız gösterilir */
+  registryContacts?: {
+    id: number;
+    name: string;
+    role: string | null;
+    phone: string | null;
+    email: string | null;
+    source: "VISIT" | "CHECKUP" | "MANUAL" | "CARI";
+    seenAt: string | null;
+  }[];
   /** Firmaya özel sorumlu */
   assignee?: { id: number; name: string } | null;
   /** Firmaya yazılan notlar, en yeni önce */
