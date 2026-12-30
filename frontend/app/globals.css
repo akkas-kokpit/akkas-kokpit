@@ -425,7 +425,7 @@ input[type="time"] {
 }
 
 /**
- * Tek ekran sayfaları (Mail İmzası, Araç Kayıtları, İzinler, Müşteri Görüşme Kaydı): bilgisayarda sayfa kaymaz, kenar
+ * Tek ekran sayfaları (Mail İmzası, Araç Kayıtları, İzinler, Müşteri Görüşme Kaydı, Müşteri Ziyaret Raporları): bilgisayarda sayfa kaymaz, kenar
  * boşlukları dardır; uzun liste kendi kutusunda kayar. Yalnız `page-fit` kullanan
  * sayfaların <main> öğesi etkilenir.
  */
@@ -450,7 +450,7 @@ input[type="time"] {
 }
 
 /**
- * Kişi kartı, kişi ekle/düzenle paneli ve Mail İmzası, Araç Kayıtları, İzinler, Müşteri Görüşme Kaydı sayfaları: masaüstünde küçük ölçü. Boşluk, yükseklik ve
+ * Kişi kartı, kişi ekle/düzenle paneli ve Mail İmzası, Araç Kayıtları, İzinler, Müşteri Görüşme Kaydı, Müşteri Ziyaret Raporları sayfaları: masaüstünde küçük ölçü. Boşluk, yükseklik ve
  * ikonlar %80'e iner; yazılar okunsun diye 11 pikselin altına düşürülmez.
  * Aynı bölümleri kullanan Profilim etkilenmez, telefonda küçültme yok.
  */
