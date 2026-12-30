@@ -130,22 +130,23 @@ export function PermissionsScreen() {
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col gap-2 sm:gap-3",
-        // Yetki matrisi bilgisayarda tek ekrana sığar: sayfa kaymaz, tablo kendi içinde kayar.
+        // Bilgisayarda bütün sekmeler tek ekran: listeler ve formlar kendi içinde kayar
+        "person-card-scale page-fit flex min-w-0 flex-col gap-2 sm:gap-3 lg:gap-2",
+        // Yetki matrisi tablette de tek ekrana sığar (bilgisayarda yüksekliği page-fit verir).
         // 145px = üst çubuk (80px + 1px çizgi) + sayfanın üst ve alt boşluğu (2 × 32px)
-        tab === "matrix" && "md:h-[calc(100dvh-145px)]",
+        tab === "matrix" && "md:max-lg:h-[calc(100dvh-145px)]",
       )}
     >
       {/* Başlık: dar ekranda sekmeler alta iner, tam genişlik olur */}
       {/* Başlık tek satır: açıklama yalnız Yetki matrisi dışındaki sekmelerde (matriste tabloya yer kalsın) */}
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
-          <h1 className="text-lg font-semibold tracking-tight sm:text-xl">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5 lg:flex-row lg:items-baseline lg:gap-2">
+          <h1 className="text-lg font-semibold tracking-tight sm:text-xl md:text-[18px]">
             Yetkilendirme
           </h1>
           <p
             className={cn(
-              "hidden text-sm text-muted-foreground",
+              "hidden min-w-0 text-sm text-muted-foreground lg:truncate",
               tab !== "matrix" && "sm:block",
             )}
           >

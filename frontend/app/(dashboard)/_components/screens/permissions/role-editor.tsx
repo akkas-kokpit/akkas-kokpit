@@ -101,11 +101,11 @@ export function RoleEditor({
   }
 
   return (
-    <div className="flex flex-wrap items-start gap-3">
+    <div className="flex flex-wrap items-start gap-3 lg:min-h-0 lg:flex-1 lg:flex-nowrap lg:items-stretch lg:gap-2.5">
       {/* Rol listesi */}
       <section
         aria-label="Roller"
-        className="flex min-w-0 flex-[1_1_240px] flex-col gap-1 rounded-xl border border-border bg-card p-2.5 lg:max-w-[280px]"
+        className="flex min-w-0 flex-[1_1_240px] flex-col gap-1 rounded-xl border border-border bg-card p-2.5 lg:min-h-0 lg:max-w-[280px]"
       >
         <div className="flex items-center justify-between gap-2 px-1">
           <h2 className="text-xs font-semibold text-muted-foreground">
@@ -113,7 +113,7 @@ export function RoleEditor({
           </h2>
           <Button
             size="sm"
-            className="h-8 gap-1.5"
+            className="h-8 gap-1.5 md:text-xs"
             onClick={() => pick(NEW)}
             aria-pressed={selected === NEW}
           >
@@ -122,7 +122,7 @@ export function RoleEditor({
           </Button>
         </div>
 
-        <ul className="flex flex-col gap-0.5">
+        <ul className="flex flex-col gap-0.5 lg:relative lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
           {selected === NEW && (
             <li>
               <span className="flex min-h-10 w-full items-center rounded-lg bg-accent px-2.5 py-1.5 text-sm font-medium">
@@ -321,10 +321,10 @@ function RoleForm({
   return (
     <section
       aria-label={isNew ? "Yeni rol" : `${role.name} rolü`}
-      className="min-w-0 flex-[3_1_320px] overflow-hidden rounded-xl border border-border bg-card"
+      className="min-w-0 flex-[3_1_320px] overflow-hidden rounded-xl border border-border bg-card lg:relative lg:min-h-0 lg:overflow-y-auto"
     >
       {/* Üst: ad ve durum */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border px-4 sm:px-5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border px-4 sm:px-5 py-2.5 lg:sticky lg:top-0 lg:z-10 lg:bg-card lg:px-4 lg:py-1.5">
         <div className="flex min-w-0 flex-[1_1_240px] items-center gap-2.5">
           <label htmlFor="role-name" className="shrink-0 text-xs font-medium text-muted-foreground">
             Rol adı
@@ -359,7 +359,7 @@ function RoleForm({
             <Button
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 text-destructive"
+              className="h-8 gap-1.5 text-destructive md:text-xs"
               disabled={role.userCount > 0 || (role.teamCount ?? 0) > 0 || isSaving}
               title={
                 role.userCount > 0
@@ -405,7 +405,7 @@ function RoleForm({
 
       {/* İzinler */}
       {/* İzinler: sıkı aralıklı liste, sayfa çok uzamasın */}
-      <div className="px-4 sm:px-5 pt-0.5 pb-3">
+      <div className="px-4 sm:px-5 pt-0.5 pb-3 lg:px-4 lg:pb-2">
         {GROUPS.map((group) => (
           <fieldset key={group.title} className="border-0 p-0">
             <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
@@ -482,7 +482,7 @@ function RoleForm({
 
       {/* Alt: kaydet */}
       {(!locked || canEditAdmin) && (
-        <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-4 sm:px-5 py-3">
+        <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-4 sm:px-5 py-3 lg:z-10 lg:px-4 lg:py-1.5">
           <p
             aria-live="polite"
             className={cn(

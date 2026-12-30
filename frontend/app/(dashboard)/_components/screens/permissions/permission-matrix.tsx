@@ -776,7 +776,7 @@ export function PermissionMatrix({
                                 ? info.note
                                 : `Bu izni bütün rollerde aç / kapat${info.note ? `\n\n${info.note}` : ""}`
                             }
-                            className="flex h-full min-w-0 items-baseline gap-1.5 pl-2.5 text-left enabled:cursor-pointer"
+                            className="flex h-full min-w-0 items-center gap-1.5 pl-2.5 text-left enabled:cursor-pointer"
                           >
                             <span className="min-w-0 truncate text-xs font-medium" title={info.label}>
                               {info.label}
