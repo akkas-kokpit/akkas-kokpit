@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -18,19 +17,10 @@ import { FileChips, toChipItems } from "./visit-attachments";
 interface VisitDetailProps {
   visit: SalesVisit;
   onClose: () => void;
-  /** Firma geçmişi yalnız tüm raporları görebilenlere açıktır */
-  showFirmHistory?: boolean;
-  /** En alttaki düğmeler */
-  actions?: ReactNode;
 }
 
-/** Seçilen ziyaretin ayrıntısı (yönetici ekranı ve Önceki görüşmelerim) */
-export function VisitDetail({
-  visit,
-  onClose,
-  showFirmHistory = true,
-  actions,
-}: VisitDetailProps) {
+/** Yönetici ekranında seçilen ziyaretin ayrıntısı */
+export function VisitDetail({ visit, onClose }: VisitDetailProps) {
   const meta = [
     visit.contactName,
     visit.contactTitle,
@@ -94,11 +84,7 @@ export function VisitDetail({
         </section>
       )}
 
-      {actions}
-
-      {showFirmHistory && (
-        <FirmHistory firmName={visit.firmName} currentId={visit.id} />
-      )}
+      <FirmHistory firmName={visit.firmName} currentId={visit.id} />
     </article>
   );
 }

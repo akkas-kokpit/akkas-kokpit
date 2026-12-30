@@ -2,15 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
-  Loader2,
-  Pencil,
   Plus,
-  Send,
-  Trash2,
 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -19,27 +14,19 @@ import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
   deleteVisit,
-  deleteVisitAttachment,
   fetchMyDay,
   fetchUnsentDays,
-  formatClock,
   formatDayLabel,
   shiftDate,
   submitDay,
   todayIstanbul,
-  uploadVisitAttachment,
   type MyDay,
   type UnsentVisitDay,
   VISITS_CHANGED_EVENT,
   type SalesVisit,
 } from "@/lib/sales-visits";
-import { cn } from "@/lib/utils";
 
-import { ContactLine } from "./sales-visits/contact-line";
-import { MeetingTypeBadge } from "./sales-visits/meeting-type-badge";
-import { PastVisits } from "./sales-visits/past-visits";
-import { ServiceChips } from "./sales-visits/service-chips";
-import { VisitAttachments } from "./sales-visits/visit-attachments";
+import { VisitFeed } from "./sales-visits/visit-feed";
 import { VisitFormPanel } from "./sales-visits/visit-form-panel";
 import { DatePicker } from "./date-picker";
 
@@ -57,7 +44,7 @@ function pickerLabel(date: string, today: string): string {
   return pickerLabelFormatter.format(new Date(`${date}T12:00:00Z`));
 }
 
-type Panel = { mode: "create" } | { mode: "edit"; visitId: number } | null;
+type Panel = { mode: "create" } | { mode: "edit"; visit: SalesVisit } | null;
 
 export function MySalesVisitsScreen() {
   const [today] = useState(todayIstanbul);
@@ -66,10 +53,13 @@ export function MySalesVisitsScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
-  const [isSending, setIsSending] = useState(false);
+  /** Şu an gönderilen gün */
+  const [sendingDate, setSendingDate] = useState<string | null>(null);
+  /** Artınca alttaki önceki görüşmeler yenilenir */
+  const [feedKey, setFeedKey] = useState(0);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [confirmAction, setConfirmAction] = useState<
-    | { kind: "send" }
+    | { kind: "send"; date: string; count: number }
     | { kind: "delete"; visit: SalesVisit }
     | { kind: "discard" }
     | null
@@ -130,6 +120,9 @@ export function MySalesVisitsScreen() {
       window.removeEventListener(VISITS_CHANGED_EVENT, refresh);
     };
   }, []);
+  const unsentCounts = new Map(
+    unsentDays.map((item) => [item.date, item.visitCount]),
+  );
   /** Şu an açık olan gün hariç gönderilmemiş günler */
   const otherUnsentDays = unsentDays.filter((item) => item.date !== date);
 
@@ -137,10 +130,11 @@ export function MySalesVisitsScreen() {
   const isDraft = day?.status === "DRAFT";
   const isToday = date === today;
 
+  // Açık günün kaydı düzenlenirken her zaman güncel hâli kullanılır
   const selected =
     panel?.mode === "edit"
-      ? visits.find((visit) => visit.id === panel.visitId)
-      : undefined;
+      ? (visits.find((visit) => visit.id === panel.visit.id) ?? panel.visit)
+      : null;
 
   function closePanel() {
     setPanel(null);
@@ -166,6 +160,7 @@ export function MySalesVisitsScreen() {
   async function handleDone(message: string) {
     showToast({ kind: "success", title: message });
     closePanel();
+    setFeedKey((value) => value + 1);
     await load();
   }
 
@@ -174,7 +169,7 @@ export function MySalesVisitsScreen() {
 
     try {
       await deleteVisit(visit.id);
-      if (panel?.mode === "edit" && panel.visitId === visit.id) closePanel();
+      if (panel?.mode === "edit" && panel.visit.id === visit.id) closePanel();
       showToast({
         kind: "success",
         title: `${visit.firmName} ziyareti silindi.`,
@@ -191,15 +186,17 @@ export function MySalesVisitsScreen() {
     }
   }
 
-  async function handleSend() {
-    setIsSending(true);
+  async function handleSend(sentDate: string) {
+    setSendingDate(sentDate);
 
     try {
-      setDay(await submitDay(date));
+      const sent = await submitDay(sentDate);
+      // Önceki bir gün gönderildiyse açık olan gün değişmez
+      if (sentDate === date) setDay(sent);
       closePanel();
       showToast({
         kind: "success",
-        title: "Günlük ziyaret raporun gönderildi.",
+        title: `${formatDayLabel(sentDate)} ziyaret raporun gönderildi.`,
       });
     } catch (err) {
       showToast({
@@ -208,7 +205,7 @@ export function MySalesVisitsScreen() {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
-      setIsSending(false);
+      setSendingDate(null);
     }
   }
 
@@ -328,104 +325,22 @@ export function MySalesVisitsScreen() {
         </div>
       )}
 
-      {/* Rapor durumu */}
-      {day && isDraft && (
-        <section
-          aria-label="Rapor durumu"
-          className={cn(
-            "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2 lg:shrink-0 lg:py-1.5",
-            isDraft
-              ? "border-warning-border bg-warning-muted"
-              : "border-emerald-500/30 bg-emerald-500/10",
-          )}
-        >
-          <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-xs">
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                isDraft
-                  ? "bg-warning/10 text-warning"
-                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
-              )}
-            >
-              {isDraft ? "Taslak" : "Gönderildi"}
-            </span>
-            <span
-              className={
-                isDraft
-                  ? "text-warning"
-                  : "text-emerald-700 dark:text-emerald-400"
-              }
-            >
-              {isDraft
-                ? visits.length === 0
-                  ? isToday
-                    ? "Bugün için henüz ziyaret eklemedin."
-                    : "Bu gün için henüz ziyaret eklemedin."
-                  : "Ziyaretlerin henüz gönderilmedi. Gün sonunda raporu gönder."
-                : null}
-            </span>
-          </div>
-          {isDraft && (
-            <Button
-              variant="outline"
-              onClick={() => setConfirmAction({ kind: "send" })}
-              disabled={visits.length === 0 || isSending || isLoading}
-              className="h-8 w-full gap-2 text-xs sm:w-auto"
-            >
-              {isSending ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden />
-              ) : (
-                <Send className="size-4" aria-hidden />
-              )}
-              {isSending ? "Gönderiliyor…" : "Günü kapat ve gönder"}
-            </Button>
-          )}
-        </section>
-      )}
-
-      <section
-        aria-label="Ziyaretler"
-        aria-busy={isLoading}
-        className={cn(
-          // Bilgisayarda çok ziyaret varsa günün listesi kendi içinde kayar
-          "flex min-w-0 flex-col gap-2 transition-opacity lg:relative lg:max-h-[40dvh] lg:shrink-0 lg:overflow-y-auto lg:p-px",
-          // Boş taslak günde üstteki satır yeterli
-          day && isDraft && visits.length === 0 && "hidden",
-          isLoading && day && "pointer-events-none opacity-60",
-        )}
-      >
-        {isLoading && !day ? (
-          <div
-            role="status"
-            className="rounded-xl border border-border bg-card px-5 py-4 text-center text-sm text-muted-foreground"
-          >
-            <Loader2 className="mx-auto mb-2 size-5 animate-spin" aria-hidden />
-            Ziyaretler yükleniyor…
-          </div>
-        ) : visits.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-input bg-card px-5 py-3 text-center">
-            <p className="text-sm text-muted-foreground">
-              Bu gün için kayıtlı ziyaret yok.
-            </p>
-          </div>
-        ) : (
-          visits.map((visit) => (
-            <VisitCard
-              key={visit.id}
-              visit={visit}
-              isSelected={selected?.id === visit.id}
-              canEdit={isDraft}
-              isDeleting={deletingId === visit.id}
-              onEdit={() => setPanel({ mode: "edit", visitId: visit.id })}
-              onDelete={() => setConfirmAction({ kind: "delete", visit })}
-              onFilesChanged={load}
-            />
-          ))
-        )}
-      </section>
-
-      <PastVisits openDate={date} onOpenDay={changeDate} />
+      <VisitFeed
+        date={date}
+        day={day}
+        today={today}
+        isDayLoading={isLoading}
+        unsentCounts={unsentCounts}
+        deletingId={deletingId}
+        sendingDate={sendingDate}
+        refreshKey={feedKey}
+        onEdit={(visit) => setPanel({ mode: "edit", visit })}
+        onDelete={(visit) => setConfirmAction({ kind: "delete", visit })}
+        onSend={(sendDate, count) =>
+          setConfirmAction({ kind: "send", date: sendDate, count })
+        }
+        onDayFilesChanged={load}
+      />
 
       {panel && (
         <SidePanel
@@ -436,9 +351,9 @@ export function MySalesVisitsScreen() {
           {/* Form da sayfayla aynı ölçüde */}
           <div className="person-card-scale">
             <VisitFormPanel
-              key={panel.mode === "edit" ? panel.visitId : "create"}
-              date={date}
-              visit={selected ?? null}
+              key={panel.mode === "edit" ? panel.visit.id : "create"}
+              date={selected?.date ?? date}
+              visit={selected}
               onCancel={requestClosePanel}
               onDone={handleDone}
               onDirtyChange={setIsFormDirty}
@@ -461,7 +376,9 @@ export function MySalesVisitsScreen() {
             ? `${confirmAction.visit.firmName} ziyareti kalıcı olarak silinecek.`
             : confirmAction?.kind === "discard"
               ? "Bu formda kaydetmediğin bilgiler var. Çıkarsan yazdıkların kaybolacak."
-              : `${visits.length} ziyaret yöneticine gönderilecek. Gönderdikten sonra bu günün ziyaretlerini değiştiremezsin.`
+              : confirmAction?.kind === "send"
+                ? `${formatDayLabel(confirmAction.date)}: ${confirmAction.count} ziyaret yöneticine gönderilecek. Gönderdikten sonra bu günün ziyaretlerini değiştiremezsin.`
+                : ""
         }
         confirmLabel={
           confirmAction?.kind === "delete"
@@ -481,183 +398,10 @@ export function MySalesVisitsScreen() {
           const action = confirmAction;
           setConfirmAction(null);
           if (action?.kind === "delete") void handleDelete(action.visit);
-          if (action?.kind === "send") void handleSend();
+          if (action?.kind === "send") void handleSend(action.date);
           if (action?.kind === "discard") closePanel();
         }}
       />
     </div>
   );
 }
-
-interface VisitCardProps {
-  visit: SalesVisit;
-  isSelected: boolean;
-  canEdit: boolean;
-  isDeleting: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
-  /** Dosya eklenince / silinince listeyi yenilemek için */
-  onFilesChanged: () => void | Promise<void>;
-}
-
-function VisitCard({
-  visit,
-  isSelected,
-  canEdit,
-  isDeleting,
-  onEdit,
-  onDelete,
-  onFilesChanged,
-}: VisitCardProps) {
-  const meta = [
-    visit.contactName,
-    visit.contactTitle,
-    visit.employeeCount !== null ? `${visit.employeeCount} çalışan` : null,
-  ].filter(Boolean);
-  const hasText = Boolean(visit.notes || visit.potentialJobs);
-  const [isExpanded, setIsExpanded] = useState(false);
-  const detailsId = `visit-details-${visit.id}`;
-
-  return (
-    <article
-      className={cn(
-        "overflow-hidden rounded-xl border bg-card transition-colors lg:shrink-0",
-        isSelected ? "border-ring ring-1 ring-ring" : "border-border",
-      )}
-    >
-      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 sm:px-4 lg:px-3 lg:py-1.5">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums">
-            {formatClock(visit.visitedAt)}
-          </span>
-          <MeetingTypeBadge meetingType={visit.meetingType} />
-          <div className="flex min-w-0 basis-full flex-col sm:flex-1 sm:basis-auto">
-            <h2 className="truncate text-[13px] font-medium">
-              {visit.firmName}
-            </h2>
-            {meta.length > 0 && (
-              <p className="truncate text-[11px] text-subtle">
-                {meta.join(" · ")}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <Button
-            variant="ghost"
-            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => setIsExpanded((v) => !v)}
-            aria-expanded={isExpanded}
-            aria-controls={detailsId}
-          >
-            {isExpanded ? "Daralt" : "Ayrıntılar"}
-            <ChevronDown
-              className={cn(
-                "size-3.5 transition-transform",
-                isExpanded && "rotate-180",
-              )}
-              aria-hidden
-            />
-          </Button>
-          {canEdit && (
-            <>
-              <Button
-                variant="ghost"
-                className="size-7 p-0"
-                onClick={onEdit}
-                aria-label={`${visit.firmName} ziyaretini düzenle`}
-              >
-                <Pencil className="size-3.5" aria-hidden />
-              </Button>
-              <Button
-                variant="ghost"
-                className="size-7 p-0 text-muted-foreground hover:text-destructive"
-                onClick={onDelete}
-                disabled={isDeleting}
-                aria-label={`${visit.firmName} ziyaretini sil`}
-              >
-                {isDeleting ? (
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                ) : (
-                  <Trash2 className="size-3.5" aria-hidden />
-                )}
-              </Button>
-            </>
-          )}
-        </div>
-      </header>
-
-      <div id={detailsId} className="flex flex-col gap-2 px-3 py-2 text-xs sm:px-4 lg:gap-1.5 lg:px-3 lg:py-1.5">
-        {isExpanded && <ContactLine visit={visit} />}
-
-        {hasText && (
-          <div
-            className={cn(
-              "grid gap-2 sm:grid-cols-2",
-              !isExpanded && "cursor-pointer",
-            )}
-            onClick={!isExpanded ? () => setIsExpanded(true) : undefined}
-          >
-            <TextBlock
-              title="Ziyaret notları"
-              text={visit.notes}
-              clamped={!isExpanded}
-            />
-            <TextBlock
-              title="Çıkabilecek işler"
-              text={visit.potentialJobs}
-              clamped={!isExpanded}
-            />
-          </div>
-        )}
-
-        <ServiceChips
-          services={visit.services}
-          otherService={visit.otherService}
-        />
-
-        {/* Dosya her zaman eklenebilir (teklif sonradan hazırlanabilir); silme yalnızca taslakta */}
-        <VisitAttachments
-          attachments={visit.attachments ?? []}
-          onUpload={async (file) => {
-            await uploadVisitAttachment(visit.id, file);
-          }}
-          onDelete={
-            canEdit
-              ? async (id) => {
-                  await deleteVisitAttachment(id);
-                }
-              : undefined
-          }
-          onChanged={onFilesChanged}
-        />
-      </div>
-    </article>
-  );
-}
-
-function TextBlock({
-  title,
-  text,
-  clamped = false,
-}: {
-  title: string;
-  text: string | null;
-  clamped?: boolean;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5 rounded-md bg-secondary/40 px-2.5 py-1.5">
-      <h3 className="text-[11px] font-medium text-subtle">{title}</h3>
-      <p
-        className={cn(
-          "break-words text-xs leading-normal",
-          clamped ? "line-clamp-1" : "whitespace-pre-line",
-        )}
-      >
-        {text || "—"}
-      </p>
-    </div>
-  );
-}
-
