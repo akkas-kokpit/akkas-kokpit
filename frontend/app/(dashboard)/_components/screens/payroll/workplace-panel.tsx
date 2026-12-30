@@ -177,7 +177,7 @@ export function WorkplacePanel({ onClose, onSaved }: { onClose: () => void; onSa
                 {field("bankIban", "Firma hesabı IBAN", "TR ile başlayan 26 karakter")}
               </div>
               <div className="grid grid-cols-3 gap-3">
-                {field("bankCorporateCode", "Kurum kodu", "Bankanın firmaya verdiği kod (Garanti dosyası)")}
+                {field("bankCorporateCode", "Kurum kodu / Firma müşteri no", "Garanti: kurum kodu · Halkbank: firma müşteri no")}
                 {field("bankBranchCode", "Şube kodu", "Ödeme yapılan şube")}
                 {field("bankAccountNo", "Hesap no", "Ödeme hesabı")}
               </div>

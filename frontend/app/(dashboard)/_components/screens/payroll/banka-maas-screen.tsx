@@ -196,10 +196,7 @@ async function downloadGaranti(result: BankExportResult) {
 
 /** Banka dosyası: şimdilik Garanti BBVA; diğer bankalar eklendikçe bu listeye girer */
 type BankFileFormat = "GARANTI" | "GENERAL";
-const BANK_FORMATS: { value: BankFileFormat; label: string }[] = [
-  { value: "GARANTI", label: "Garanti BBVA" },
-  { value: "GENERAL", label: "Diğer banka (genel ödeme listesi)" },
-];
+const BANK_FORMATS: { value: BankFileFormat; label: string }[] = [{ value: "GARANTI", label: "Garanti BBVA" }];
 const FORMAT_KEY = "kokpit.payroll.bankFormat";
 const downloadAs = (format: BankFileFormat, result: BankExportResult) =>
   format === "GARANTI" ? downloadGaranti(result) : downloadResult(result);
@@ -289,7 +286,8 @@ export function BankaMaasScreen() {
   // Banka dosyası biçimi: bu tarayıcıda hatırlanır
   const [format, setFormat] = useState<BankFileFormat>(() => {
     try {
-      return typeof window !== "undefined" && window.localStorage.getItem(FORMAT_KEY) === "GENERAL" ? "GENERAL" : "GARANTI";
+      const saved = typeof window !== "undefined" ? window.localStorage.getItem(FORMAT_KEY) : null;
+      return BANK_FORMATS.some((item) => item.value === saved) ? (saved as BankFileFormat) : "GARANTI";
     } catch {
       return "GARANTI";
     }
