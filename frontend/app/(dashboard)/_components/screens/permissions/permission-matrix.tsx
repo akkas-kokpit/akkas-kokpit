@@ -54,6 +54,17 @@ const GROUPS = groupedPermissions();
 /** assign: Kişiler × Roller (kişiye rol verme) */
 type Mode = "roles" | "people" | "assign";
 
+/** Kişiler × İzinler'de kimler listelensin */
+type HolderFilter = "all" | "with" | "without";
+
+/** Kişide bu izin açık mı (nereden geldiği önemli değil; kapatılmış olan sayılmaz) */
+function isOpenCell(cell: PersonCell): boolean {
+  return cell === "role" || cell === "extra" || cell === "implied" || cell === "inbox";
+}
+
+/** Bu kadar sütuna kadar başlıklar yatay ve tam yazılır; fazlasında dik */
+const WIDE_COLUMN_LIMIT = 9;
+
 /** Kişi görünümünde bir hücrenin durumu */
 type PersonCell =
   | "role" // rolünden geliyor
@@ -99,6 +110,8 @@ export function PermissionMatrix({
   const query = mode === "roles" ? sections.query : personQuery;
   const setQuery = mode === "roles" ? sections.setQuery : setPersonQuery;
   const [roleFilter, setRoleFilter] = useState<number | "all">("all");
+  const [permissionFilter, setPermissionFilter] = useState<Permission | "all">("all");
+  const [holderFilter, setHolderFilter] = useState<HolderFilter>("all");
   const [groupFilter, setGroupFilter] = useState<string>("all");
   const [isSaving, setIsSaving] = useState(false);
   /** "Kaydet"e basıldı: onay penceresi açık */
@@ -400,20 +413,19 @@ export function PermissionMatrix({
 
   // Grup filtresi yalnız Kişiler görünümünde; Roller'de gruplar açılıp kapanır
   const groups = useMemo(
-    () => GROUPS.filter((g) => groupFilter === "all" || g.title === groupFilter),
-    [groupFilter],
-  );
-  const rowCount = mode === "roles" ? sections.sections.length : groups.length;
-
-  const visiblePeople = useMemo(
     () =>
-      people
-        .filter((p) => p.isActive)
-        .filter((p) => roleFilter === "all" || effectiveRoleIds(p).includes(roleFilter))
-        .filter((p) => mode === "roles" || !personQuery.trim() || normalize(fullName(p)).includes(normalize(personQuery)))
-        .sort((a, b) => fullName(a).localeCompare(fullName(b), "tr")),
-    [people, roleFilter, mode, personQuery],
+      GROUPS.filter((g) => groupFilter === "all" || g.title === groupFilter)
+        .map((g) =>
+          permissionFilter === "all"
+            ? g
+            : { ...g, permissions: g.permissions.filter((p) => p === permissionFilter) },
+        )
+        .filter((g) => g.permissions.length > 0),
+    [groupFilter, permissionFilter],
   );
+  const wideColumns =
+    groups.reduce((sum, group) => sum + group.permissions.length, 0) <= WIDE_COLUMN_LIMIT;
+  const rowCount = mode === "roles" ? sections.sections.length : groups.length;
 
   // Kişilerin etkin izinleri (rollerden + kişiye özel), kaydedilmiş rollere göre
   const personCells = useMemo(() => {
@@ -423,6 +435,35 @@ export function PermissionMatrix({
     }
     return map;
   }, [people, roles]);
+
+  /** Kaydedilmemiş değişikliği olan kişiler: filtreye uymasa da listeden kaybolmaz */
+  const draftIds = useMemo(
+    () => new Set([...Object.keys(extraDraft), ...Object.keys(deniedDraft), ...Object.keys(roleDraft)].map(Number)),
+    [extraDraft, deniedDraft, roleDraft],
+  );
+
+  const visiblePeople = useMemo(
+    () =>
+      people
+        .filter((p) => p.isActive)
+        .filter((p) => roleFilter === "all" || effectiveRoleIds(p).includes(roleFilter))
+        .filter((p) => mode === "roles" || !personQuery.trim() || normalize(fullName(p)).includes(normalize(personQuery)))
+        .filter((p) => {
+          if (mode !== "people" || holderFilter === "all" || draftIds.has(p.id)) return true;
+          const cellOf = personCells.get(p.id);
+          // Herkese açık izinler (ör. Ana sayfa) sayılmaz, yoksa herkes "yetkili" çıkar
+          const has = groups.some((g) =>
+            g.permissions.some(
+              (permission) =>
+                (permissionFilter !== "all" || !BASE_PERMISSIONS.includes(permission)) &&
+                isOpenCell(cellOf?.(permission) ?? null),
+            ),
+          );
+          return has === (holderFilter === "with");
+        })
+        .sort((a, b) => fullName(a).localeCompare(fullName(b), "tr")),
+    [people, roleFilter, mode, personQuery, holderFilter, permissionFilter, groups, personCells, draftIds],
+  );
 
   const mobileRole = roles.find((r) => r.id === mobileRoleId) ?? roles[0];
   const mobilePerson =
@@ -450,8 +491,9 @@ export function PermissionMatrix({
       className="min-w-0 overflow-clip rounded-xl border border-border bg-card md:flex md:min-h-0 md:flex-1 md:flex-col"
     >
       {/* Araç çubuğu */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5 sm:px-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5 sm:px-3 lg:justify-start">
+        {/* Bilgisayarda filtreler ve Excel aynı sırada akar: dar ekranda üçüncü satır açılmaz */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2 lg:contents">
           <div
             role="group"
             aria-label="Sütunlar"
@@ -488,8 +530,8 @@ export function PermissionMatrix({
           {/* Telefonda Kişiler görünümünde gizli: kişi zaten aşağıdaki "Kişi" listesinden seçiliyor */}
           <label
             className={cn(
-              "h-8 min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 sm:flex sm:w-52 sm:flex-none",
-              mode === "people" ? "hidden" : "flex",
+              "h-8 min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 sm:flex sm:flex-none",
+              mode === "people" ? "hidden sm:w-36 sm:min-w-0" : "flex sm:w-52",
             )}
           >
             <Search className="size-4 shrink-0 text-subtle" aria-hidden />
@@ -511,8 +553,12 @@ export function PermissionMatrix({
                 <span className="text-xs text-muted-foreground">Grup</span>
                 <select
                   value={groupFilter}
-                  onChange={(event) => setGroupFilter(event.target.value)}
-                  className="h-full max-w-[180px] bg-transparent text-sm outline-none"
+                  onChange={(event) => {
+                    setGroupFilter(event.target.value);
+                    // Seçili izin başka gruptaysa tablo boş kalmasın
+                    setPermissionFilter("all");
+                  }}
+                  className="h-full max-w-[180px] bg-transparent text-sm outline-none lg:w-[92px] 2xl:w-auto 2xl:max-w-[150px]"
                 >
                   <option value="all">Hepsi</option>
                   {GROUPS.map((group) => (
@@ -522,6 +568,47 @@ export function PermissionMatrix({
                   ))}
                 </select>
               </label>
+              )}
+              {mode === "people" && (
+                <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
+                  <span className="text-xs text-muted-foreground">İzin</span>
+                  <select
+                    value={permissionFilter}
+                    onChange={(event) => setPermissionFilter(event.target.value as Permission | "all")}
+                    className="h-full max-w-[180px] bg-transparent text-sm outline-none lg:w-[92px] 2xl:w-auto 2xl:max-w-[150px]"
+                  >
+                    <option value="all">Hepsi</option>
+                    {GROUPS.filter((g) => groupFilter === "all" || g.title === groupFilter).map((group) => (
+                      <optgroup key={group.title} label={group.title}>
+                        {group.permissions.map((permission) => (
+                          <option key={permission} value={permission}>
+                            {PERMISSION_CATALOG[permission].label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {mode === "people" && (
+                <label
+                  className={cn(
+                    "flex h-8 items-center gap-2 rounded-lg border px-2.5 text-sm",
+                    holderFilter === "all" ? "border-input bg-popover" : "border-chart-4 bg-accent",
+                  )}
+                >
+                  <span className="text-xs text-muted-foreground">Göster</span>
+                  <select
+                    value={holderFilter}
+                    onChange={(event) => setHolderFilter(event.target.value as HolderFilter)}
+                    title="Seçili grup ya da izne göre listeler. Herkese açık izinler (ör. Ana sayfa) sayılmaz."
+                    className="h-full bg-transparent text-sm outline-none"
+                  >
+                    <option value="all">Tüm kişiler</option>
+                    <option value="with">Yetkisi olanlar</option>
+                    <option value="without">Yetkisi olmayanlar</option>
+                  </select>
+                </label>
               )}
               <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
                 <span className="text-xs text-muted-foreground">Rol</span>
@@ -803,8 +890,7 @@ export function PermissionMatrix({
                         const isExtra = extras.includes(permission);
                         // Rolden gelen izin buradan kaldırılamaz (rolü değiştirmek gerekir)
                         // Kişiye özel kapalı izin Kullanıcı rolleri'nden açılır
-                        const fromRole =
-                          cell === "role" || cell === "denied" || (cell === "blocked" && !isExtra);
+                        const fromRole = cell === "implied" || (cell === "role" || cell === "denied" || (cell === "blocked" && !isExtra));
                         const changed = isExtra !== mobilePerson.extraPermissions.includes(permission);
                         const toggle = !fromRole && !mobileReadOnly && !isSaving;
                         return (
@@ -1136,7 +1222,7 @@ export function PermissionMatrix({
               [data-people-matrix] tr:hover td[data-col="${hoverCol}"][data-plain] { background-color: var(--accent); }
             `}</style>
           )}
-          <table data-people-matrix className="w-max min-w-full border-separate border-spacing-0 text-sm">
+          <table data-people-matrix className="w-max border-separate border-spacing-0 text-sm">
             <thead>
               <tr>
                 <th
@@ -1145,6 +1231,7 @@ export function PermissionMatrix({
                   className="sticky top-0 left-0 z-30 w-[240px] min-w-[240px] border-r border-b border-border bg-secondary px-2.5 py-1 text-left align-bottom text-xs font-semibold text-muted-foreground"
                 >
                   Kişi · {visiblePeople.length}
+                  {visiblePeople.length !== people.length && ` / ${people.length}`}
                 </th>
                 {groups.map((group) => (
                   <th
@@ -1170,14 +1257,22 @@ export function PermissionMatrix({
                         scope="col"
                         title={`${info.label}${info.note ? `\n\n${info.note}` : ""}`}
                         className={cn(
-                          "sticky top-5 z-20 h-[118px] w-7 min-w-7 border-b border-border p-0 align-bottom",
+                          "sticky top-5 z-20 border-b border-border p-0 align-bottom",
+                          wideColumns ? "w-[120px] min-w-[120px]" : "h-[118px] w-7 min-w-7",
                           last ? "border-r-2" : "border-r",
                           hoverCol === permission
                             ? "bg-accent font-semibold"
                             : "bg-secondary font-medium",
                         )}
                       >
-                        <span className="mx-auto block max-h-[114px] overflow-hidden py-1 text-left text-[11px] leading-tight text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] rotate-180">
+                        <span
+                          className={cn(
+                            "text-[11px] leading-tight",
+                            wideColumns
+                              ? "block px-1.5 py-1.5 text-center"
+                              : "mx-auto block max-h-[114px] overflow-hidden py-1 text-left text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] rotate-180",
+                          )}
+                        >
                           {info.label}
                         </span>
                       </th>
