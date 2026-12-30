@@ -13,6 +13,7 @@ import {
   LEAVE_BLOCK_LABELS,
   LEAVE_MODULE_PERMISSIONS,
   effectiveRoleIds,
+  fetchRoles,
   permissionsFromAllRoles,
   sameSet,
   UNDENIABLE_PERMISSIONS,
@@ -36,6 +37,7 @@ import {
   type Permission,
 } from "../../../_lib/permissions";
 
+import { RoleAssignmentTable } from "./role-assignment-table";
 import { AccessConfirmDialog, type AccessChange } from "./access-confirm-dialog";
 import {
   PermissionCheckbox,
@@ -47,7 +49,8 @@ import {
 
 const GROUPS = groupedPermissions();
 
-type Mode = "roles" | "people";
+/** assign: Kişiler × Roller (kişiye rol verme) */
+type Mode = "roles" | "people" | "assign";
 
 /** Kişi görünümünde bir hücrenin durumu */
 type PersonCell =
@@ -117,6 +120,8 @@ export function PermissionMatrix({
 
   /** Kişiye özel kapatma taslakları: rolünden gelse de bu kişide kapalı olacaklar */
   const [deniedDraft, setDeniedDraft] = useState<Record<number, Permission[]>>({});
+  /** Rol verme taslakları: kişi id → kişinin KENDİ rolleri (ekipten gelenler hariç) */
+  const [roleDraft, setRoleDraft] = useState<Record<number, number[]>>({});
 
   // Rollerin taslak izinleri: kaydedilene kadar burada tutulur
   const [draft, setDraft] = useState<Record<number, Permission[]>>(() =>
@@ -171,8 +176,24 @@ export function PermissionMatrix({
   function deniedOf(person: UserAccess): Permission[] {
     return deniedDraft[person.id] ?? person.deniedPermissions ?? [];
   }
+  function roleIdsOf(person: UserAccess): number[] {
+    return roleDraft[person.id] ?? person.roleIds;
+  }
+  function toggleRole(person: UserAccess, roleId: number) {
+    if (isPersonReadOnly(person) || (adminRoleIds.includes(roleId) && !iAmAdmin)) return;
+    setRoleDraft((current) => {
+      const list = current[person.id] ?? person.roleIds;
+      return {
+        ...current,
+        [person.id]: list.includes(roleId)
+          ? list.filter((id) => id !== roleId)
+          : [...list, roleId],
+      };
+    });
+  }
   const dirtyPeople = people.filter(
     (person) =>
+      !sameSet(roleIdsOf(person), person.roleIds) ||
       !sameSet(extrasOf(person), person.extraPermissions) ||
       !sameSet(deniedOf(person), person.deniedPermissions ?? []),
   );
@@ -243,7 +264,18 @@ export function PermissionMatrix({
     }
     return dirtyPeople.map((person) => {
       const denied = person.deniedPermissions ?? [];
+      const nextRoles = roleIdsOf(person);
+      const namesOf = (ids: number[]) =>
+        roles.filter((role) => ids.includes(role.id)).map((role) => role.name);
       return {
+        addedRoles: namesOf(nextRoles.filter((id) => !person.roleIds.includes(id))),
+        removedRoles: namesOf(person.roleIds.filter((id) => !nextRoles.includes(id))),
+        becomesAdmin: adminRoleIds.some(
+          (id) => nextRoles.includes(id) && !person.roleIds.includes(id),
+        ),
+        leftWithoutRole:
+          effectiveRoleIds(person).length > 0 &&
+          effectiveRoleIds({ ...person, roleIds: nextRoles }).length === 0,
         id: person.id,
         name: fullName(person),
         detail: roleNames(person, roles),
@@ -263,6 +295,7 @@ export function PermissionMatrix({
   function resetPeople() {
     setExtraDraft({});
     setDeniedDraft({});
+    setRoleDraft({});
   }
 
   async function savePeople() {
@@ -272,7 +305,7 @@ export function PermissionMatrix({
       for (const person of dirtyPeople) {
         saved.push(
           await updateUserAccess(person.id, {
-            roleIds: person.roleIds,
+            roleIds: roleIdsOf(person),
             extraPermissions: extrasOf(person),
             // Dokunulmadıysa gönderilmez: sunucu mevcut kapatmaları olduğu gibi bırakır
             ...(deniedDraft[person.id] ? { deniedPermissions: deniedOf(person) } : {}),
@@ -297,8 +330,14 @@ export function PermissionMatrix({
       // Kaydedilenler listeye yazılır ve taslaktan çıkar; hata olursa kalanlar taslakta durur
       if (saved.length > 0) {
         const savedIds = new Set(saved.map((person) => String(person.id)));
-        const keepUnsaved = (draft: Record<number, Permission[]>) =>
+        const keepUnsaved = <T,>(draft: Record<number, T>): Record<number, T> =>
           Object.fromEntries(Object.entries(draft).filter(([id]) => !savedIds.has(id)));
+        // Rollerdeki kişi sayıları değişti. Roller görünümünde kaydedilmemiş
+        // değişiklik varsa yenilenmez: yenilemek o taslağı silerdi.
+        if (!rolesDirty && saved.some((person) => roleDraft[person.id])) {
+          void fetchRoles().then(onRolesChange).catch(() => {});
+        }
+        setRoleDraft(keepUnsaved);
         setExtraDraft(keepUnsaved);
         setDeniedDraft(keepUnsaved);
         onPeopleChange?.(saved);
@@ -405,6 +444,7 @@ export function PermissionMatrix({
               [
                 ["roles", "Roller × İzinler"],
                 ["people", "Kişiler × İzinler"],
+                ["assign", "Kişiler × Roller"],
               ] as const
             ).map(([value, label]) => (
               <button
@@ -417,7 +457,7 @@ export function PermissionMatrix({
                   setPersonQuery("");
                 }}
                 className={cn(
-                  "h-8 whitespace-nowrap rounded-md px-3 text-[13px] transition-colors",
+                  "h-8 whitespace-nowrap rounded-md px-2 text-[13px] transition-colors sm:px-3",
                   mode === value
                     ? "bg-card font-medium shadow-sm"
                     : "text-muted-foreground hover:text-foreground",
@@ -447,8 +487,9 @@ export function PermissionMatrix({
 
           {mode === "roles" && <ToggleAllButton state={sections} />}
 
-          {mode === "people" && (
+          {mode !== "roles" && (
             <>
+              {mode === "people" && (
               <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
                 <span className="text-xs text-muted-foreground">Grup</span>
                 <select
@@ -464,6 +505,7 @@ export function PermissionMatrix({
                   ))}
                 </select>
               </label>
+              )}
               <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
                 <span className="text-xs text-muted-foreground">Rol</span>
                 <select
@@ -489,7 +531,11 @@ export function PermissionMatrix({
 
         <span
           title={
-            mode === "people"
+            mode === "assign"
+              ? "Kutuya tıkla: rolü o kişiye ver ya da al. Bir kişinin birden fazla rolü olabilir.\n" +
+                "E: rol ekibinden geliyor, Ekipler sekmesinden değişir.\n" +
+                "Kaydet'e basıp onaylayana kadar hiçbir şey değişmez."
+            : mode === "people"
               ? "Boş kutuya tıkla: izni yalnız o kişiye verir (K).\n" +
                 "Rolünden gelen işarete tıkla: rol değişmez, izin yalnız o kişide kapanır (×).\n" +
                 "Tekrar tıklayınca geri alınır. Kaydet'e basana kadar hiçbir şey değişmez.\n" +
@@ -526,7 +572,7 @@ export function PermissionMatrix({
           mode === "people" && "sm:flex",
         )}
       >
-        {mode === "roles" ? null : (
+        {mode !== "people" ? null : (
           <>
             <Legend cell="role" text="Rolünden geliyor" />
             <Legend cell="extra" text="Kişiye özel" />
@@ -538,8 +584,29 @@ export function PermissionMatrix({
         )}
       </div>
 
+      {/* Kişiler × Roller: telefonda da aynı tablo, yana kayar */}
+      {mode === "assign" && (
+        <div className="relative max-h-[calc(100dvh-300px)] min-h-[320px] overflow-auto overscroll-contain md:max-h-none md:min-h-[200px] md:flex-1">
+          <RoleAssignmentTable
+            people={visiblePeople}
+            roles={roles}
+            roleIdsOf={roleIdsOf}
+            readOnlyReason={(person) =>
+              !isPersonReadOnly(person)
+                ? null
+                : person.id === currentUserId
+                  ? "Kendi rolünü değiştiremezsin; bunu başka bir yetkili yapmalı"
+                  : "Admin olan birinin rollerini yalnızca Admin değiştirir"
+            }
+            canGiveAdmin={iAmAdmin}
+            isSaving={isSaving}
+            onToggle={toggleRole}
+          />
+        </div>
+      )}
+
       {/* Telefon: tablo yerine liste. Üstten rol (ya da kişi) seçilir, altında izinler. */}
-      <div className="sm:hidden">
+      <div className={cn("sm:hidden", mode === "assign" && "hidden")}>
         {rowCount === 0 || (mode === "people" && !mobilePerson) ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
             {rowCount === 0 ? "Bu filtreye uyan izin yok." : "Bu filtreye uyan kişi yok."}
@@ -691,7 +758,12 @@ export function PermissionMatrix({
               {groups.map((group) => {
                 const extras = extrasOf(mobilePerson);
                 const resolve = cellResolver(
-                  withDrafts(mobilePerson, extraDraft[mobilePerson.id], deniedDraft[mobilePerson.id]),
+                  withDrafts(
+                    mobilePerson,
+                    extraDraft[mobilePerson.id],
+                    deniedDraft[mobilePerson.id],
+                    roleDraft[mobilePerson.id],
+                  ),
                   roles,
                 );
                 return (
@@ -775,7 +847,10 @@ export function PermissionMatrix({
       {/* relative: hücrelerdeki ekran okuyucu yazıları (sr-only, absolute) tablonun dışına taşıp sayfayı uzatmasın */}
       <div
         ref={attachContainer}
-        className="relative hidden max-h-[calc(100vh-300px)] min-h-[320px] overflow-auto overscroll-contain sm:block md:max-h-none md:min-h-[200px] md:flex-1"
+        className={cn(
+          "relative hidden max-h-[calc(100vh-300px)] min-h-[320px] overflow-auto overscroll-contain md:max-h-none md:min-h-[200px] md:flex-1",
+          mode !== "assign" && "sm:block",
+        )}
       >
         {rowCount === 0 || (mode === "people" && visiblePeople.length === 0) ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
@@ -1024,7 +1099,7 @@ export function PermissionMatrix({
               );
             })}
           </table>
-        ) : (
+        ) : mode === "assign" ? null : (
           /* Kişiler: satırlar kişiler, sütunlar izinler (dik başlık, dar sütun) */
           <>
           {/* Sütun vurgusu tek CSS kuralıyla: fare gezdikçe binlerce hücre yeniden çizilmez */}
@@ -1100,6 +1175,7 @@ export function PermissionMatrix({
                   savedCell={personCells.get(person.id)}
                   extraDraft={extraDraft[person.id]}
                   deniedDraft={deniedDraft[person.id]}
+                  roleDraft={roleDraft[person.id]}
                   pinned={pinnedId === person.id}
                   readOnly={isPersonReadOnly(person)}
                   isSelf={person.id === currentUserId}
@@ -1132,7 +1208,7 @@ export function PermissionMatrix({
             viewDirty ? "font-medium text-warning" : "hidden text-muted-foreground sm:block",
           )}
         >
-          {mode === "people"
+          {mode !== "roles"
             ? peopleDirty
               ? `${dirtyPeople.length} kişide kaydedilmemiş değişiklik var: ${dirtyPeople.map(fullName).join(", ")}`
               : `${visiblePeople.length} kişi. Değişiklik yok.`
@@ -1166,7 +1242,7 @@ export function PermissionMatrix({
 
       <AccessConfirmDialog
         open={isConfirming}
-        kind={mode}
+        kind={mode === "roles" ? "roles" : "people"}
         changes={isConfirming ? pendingChanges() : []}
         onCancel={() => setIsConfirming(false)}
         onConfirm={() => {
@@ -1196,10 +1272,12 @@ function withDrafts(
   person: UserAccess,
   extra: Permission[] | undefined,
   denied: Permission[] | undefined,
+  roleIds: number[] | undefined,
 ): UserAccess {
-  if (!extra && !denied) return person;
+  if (!extra && !denied && !roleIds) return person;
   return {
     ...person,
+    roleIds: roleIds ?? person.roleIds,
     extraPermissions: extra ?? person.extraPermissions,
     deniedPermissions: denied ?? person.deniedPermissions,
   };
@@ -1239,6 +1317,7 @@ const PersonRow = memo(function PersonRow({
   savedCell,
   extraDraft,
   deniedDraft,
+  roleDraft,
   pinned,
   readOnly,
   isSelf,
@@ -1255,6 +1334,7 @@ const PersonRow = memo(function PersonRow({
   savedCell: ((permission: Permission) => PersonCell) | undefined;
   extraDraft: Permission[] | undefined;
   deniedDraft: Permission[] | undefined;
+  roleDraft: number[] | undefined;
   pinned: boolean;
   /** Kendisi ya da Admin olmayanın dokunamayacağı bir Admin */
   readOnly: boolean;
@@ -1265,7 +1345,7 @@ const PersonRow = memo(function PersonRow({
   onToggleExtra: (person: UserAccess, permission: Permission) => void;
   onToggleDenied: (person: UserAccess, permission: Permission) => void;
 }) {
-  const drafted = withDrafts(person, extraDraft, deniedDraft);
+  const drafted = withDrafts(person, extraDraft, deniedDraft, roleDraft);
   const resolve = drafted === person ? savedCell : cellResolver(drafted, roles);
 
   return (
@@ -1296,7 +1376,7 @@ const PersonRow = memo(function PersonRow({
             {fullName(person)}
           </span>
           <span className="min-w-0 truncate text-[10px] text-subtle">
-            {person.isActive ? roleNames(person, roles) : "Pasif"}
+            {person.isActive ? roleNames(drafted, roles) : "Pasif"}
           </span>
         </button>
         {readOnly && (

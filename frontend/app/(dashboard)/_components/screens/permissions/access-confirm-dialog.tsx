@@ -17,6 +17,13 @@ export type AccessChange = {
   detail?: string;
   added: Permission[];
   removed: Permission[];
+  /** Kişiye verilecek / kişiden alınacak rollerin adları */
+  addedRoles?: string[];
+  removedRoles?: string[];
+  /** Admin rolü veriliyor: ayrıca uyarılır */
+  becomesAdmin?: boolean;
+  /** Bu değişiklikten sonra hiç rolü kalmıyor */
+  leftWithoutRole?: boolean;
 };
 
 /**
@@ -48,11 +55,20 @@ export function AccessConfirmDialog({
   const who = kind === "people" ? "kişi" : "rol";
   const added = changes.reduce((sum, change) => sum + change.added.length, 0);
   const removed = changes.reduce((sum, change) => sum + change.removed.length, 0);
-  const summary = [added > 0 && `${added} izin verilecek`, removed > 0 && `${removed} izin kapatılacak`]
+  const addedRoles = changes.reduce((sum, c) => sum + (c.addedRoles?.length ?? 0), 0);
+  const removedRoles = changes.reduce((sum, c) => sum + (c.removedRoles?.length ?? 0), 0);
+  const summary = [
+    addedRoles > 0 && `${addedRoles} rol verilecek`,
+    removedRoles > 0 && `${removedRoles} rol alınacak`,
+    added > 0 && `${added} izin verilecek`,
+    removed > 0 && `${removed} izin kapatılacak`,
+  ]
     .filter(Boolean)
     .join(", ");
   // Bu izni alan başkalarının yetkisini de değiştirebilir: ayrıca uyarılır
   const givesManage = changes.some((change) => change.added.includes("permissions:manage"));
+
+  const newAdmins = changes.filter((change) => change.becomesAdmin).map((change) => change.name);
 
   return (
     <dialog
@@ -87,18 +103,37 @@ export function AccessConfirmDialog({
                     <span className="ml-1.5 text-xs font-normal text-subtle">{change.detail}</span>
                   )}
                 </p>
-                <PermissionLines title="Verilecek" permissions={change.added} />
-                <PermissionLines title="Kapatılacak" permissions={change.removed} removed />
+                <ChangeLines
+                  title="Verilecek rol"
+                  items={(change.addedRoles ?? []).map((name) => ({ label: name }))}
+                />
+                <ChangeLines
+                  title="Alınacak rol"
+                  items={(change.removedRoles ?? []).map((name) => ({ label: name }))}
+                  removed
+                />
+                <ChangeLines title="Verilecek" items={change.added.map(permissionLine)} />
+                <ChangeLines title="Kapatılacak" items={change.removed.map(permissionLine)} removed />
+                {change.leftWithoutRole && (
+                  <p className="text-xs text-warning">
+                    Hiç rolü kalmıyor: yalnız herkese açık sayfaları ve kişiye özel izinlerini görür.
+                  </p>
+                )}
               </li>
             ))}
           </ul>
 
+          {newAdmins.length > 0 && (
+            <DialogWarning>
+              {newAdmins.join(", ")} Admin oluyor: Admin rolündeki bütün izinleri alır ve başkalarının
+              yetkilerini değiştirebilir.
+            </DialogWarning>
+          )}
           {givesManage && (
-            <p className="flex items-start gap-2 border-t border-warning-border bg-warning-muted px-5 py-2.5 text-xs leading-relaxed text-warning">
-              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <DialogWarning>
               “{PERMISSION_CATALOG["permissions:manage"].label}” iznini alan, başkalarının
               yetkilerini de değiştirebilir.
-            </p>
+            </DialogWarning>
           )}
 
           <div className="flex justify-end gap-2.5 border-t border-border px-5 py-3">
@@ -115,16 +150,30 @@ export function AccessConfirmDialog({
   );
 }
 
-function PermissionLines({
+function DialogWarning({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="flex items-start gap-2 border-t border-warning-border bg-warning-muted px-5 py-2.5 text-xs leading-relaxed text-warning">
+      <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+function permissionLine(permission: Permission): { label: string; group: string } {
+  const { label, group } = PERMISSION_CATALOG[permission];
+  return { label, group };
+}
+
+function ChangeLines({
   title,
-  permissions,
+  items,
   removed = false,
 }: {
   title: string;
-  permissions: Permission[];
+  items: { label: string; group?: string }[];
   removed?: boolean;
 }) {
-  if (permissions.length === 0) return null;
+  if (items.length === 0) return null;
   const Icon = removed ? Minus : Plus;
 
   return (
@@ -138,8 +187,8 @@ function PermissionLines({
         {title}
       </span>
       <ul className="flex flex-col gap-0.5">
-        {permissions.map((permission) => (
-          <li key={permission} className="flex items-start gap-1.5 text-sm">
+        {items.map((item) => (
+          <li key={item.label} className="flex items-start gap-1.5 text-sm">
             <Icon
               className={cn(
                 "mt-[3px] size-3.5 shrink-0",
@@ -148,10 +197,8 @@ function PermissionLines({
               aria-hidden
             />
             <span className="min-w-0">
-              {PERMISSION_CATALOG[permission].label}
-              <span className="ml-1.5 text-xs text-subtle">
-                {PERMISSION_CATALOG[permission].group}
-              </span>
+              {item.label}
+              {item.group && <span className="ml-1.5 text-xs text-subtle">{item.group}</span>}
             </span>
           </li>
         ))}
