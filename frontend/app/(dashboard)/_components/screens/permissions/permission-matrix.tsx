@@ -16,6 +16,7 @@ import {
   fetchRoles,
   permissionsFromAllRoles,
   sameSet,
+  teamsGivingRole,
   UNDENIABLE_PERMISSIONS,
   updateRole,
   updateUserAccess,
@@ -256,7 +257,17 @@ export function PermissionMatrix({
         return {
           id: role.id,
           name: role.name,
-          detail: `${role.userCount} kişi`,
+          // Rolü ekibinden alanlar da etkilenir
+          people: people
+            .filter((person) => person.isActive && effectiveRoleIds(person).includes(role.id))
+            .map((person) => ({
+              id: person.id,
+              name: fullName(person),
+              team: person.roleIds.includes(role.id)
+                ? undefined
+                : teamsGivingRole(person, role.id).join(", "),
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name, "tr")),
           added: missingFrom(role.permissions, next),
           removed: missingFrom(next, role.permissions),
         };

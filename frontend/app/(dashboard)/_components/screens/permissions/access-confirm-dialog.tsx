@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { Minus, Plus, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronRight, Minus, Plus, Search, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -9,14 +9,23 @@ import { cn } from "@/lib/utils";
 import { PERMISSION_CATALOG } from "../../../_lib/permission-catalog";
 import type { Permission } from "../../../_lib/permissions";
 
+export type AffectedPerson = {
+  id: number;
+  name: string;
+  /** Rol kişiye yalnız ekibinden geliyorsa ekibin adı */
+  team?: string;
+};
+
 /** Bir kişide / rolde değişecek izinler */
 export type AccessChange = {
   id: number;
   name: string;
-  /** Adın yanında: kişinin rolü ya da rolün kişi sayısı */
+  /** Adın yanında: kişinin rolleri */
   detail?: string;
   added: Permission[];
   removed: Permission[];
+  /** Rol değişikliğinden etkilenecek kişiler (ada göre sıralı) */
+  people?: AffectedPerson[];
   /** Kişiye verilecek / kişiden alınacak rollerin adları */
   addedRoles?: string[];
   removedRoles?: string[];
@@ -103,6 +112,7 @@ export function AccessConfirmDialog({
                     <span className="ml-1.5 text-xs font-normal text-subtle">{change.detail}</span>
                   )}
                 </p>
+                {change.people && <AffectedPeople role={change.name} people={change.people} />}
                 <ChangeLines
                   title="Verilecek rol"
                   items={(change.addedRoles ?? []).map((name) => ({ label: name }))}
@@ -147,6 +157,89 @@ export function AccessConfirmDialog({
         </div>
       )}
     </dialog>
+  );
+}
+
+/** Bu kadar kişiye kadar arama kutusu gerekmez */
+const SEARCH_FROM = 10;
+
+/**
+ * "78 kişi etkilenecek: Alişen, Aslı, Aytuğ ve 75 kişi daha". Basınca isimlerin
+ * tamamı açılır. Kalabalık rollerde (yüzlerce kişi) pencere uzamasın diye liste
+ * kendi içinde kayar ve aranabilir.
+ */
+function AffectedPeople({ role, people }: { role: string; people: AffectedPerson[] }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  if (people.length === 0) {
+    return <p className="text-xs text-subtle">Bu rolde kimse yok; şu an kimse etkilenmez.</p>;
+  }
+
+  const normalize = (text: string) => text.toLocaleLowerCase("tr-TR").trim();
+  const found = people.filter((person) => normalize(person.name).includes(normalize(query)));
+  const preview = people.slice(0, 3).map((person) => person.name).join(", ");
+  const rest = people.length - 3;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen((value) => !value)}
+        className="-mx-1.5 flex min-h-9 items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:min-h-0"
+      >
+        <ChevronRight
+          className={cn(
+            "mt-0.5 size-3.5 shrink-0 text-chart-4 transition-transform",
+            isOpen && "rotate-90",
+          )}
+          aria-hidden
+        />
+        <span className="min-w-0">
+          <span className="font-medium text-chart-4">{people.length} kişi etkilenecek</span>
+          {!isOpen && (
+            <span className="text-muted-foreground">
+              : {preview}
+              {rest > 0 && ` ve ${rest} kişi daha`}
+            </span>
+          )}
+        </span>
+      </button>
+
+      {isOpen && (
+        <div className="overflow-hidden rounded-lg border border-border">
+          {people.length > SEARCH_FROM && (
+            <label className="flex h-10 items-center gap-2 border-b border-border bg-popover px-2.5 md:h-8">
+              <Search className="size-3.5 shrink-0 text-subtle" aria-hidden />
+              <span className="sr-only">{role} rolündeki kişilerde ara</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Kişi ara"
+                className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-subtle md:text-xs"
+              />
+            </label>
+          )}
+          <ul
+            tabIndex={0}
+            aria-label={`${role} rolündeki kişiler`}
+            className="grid max-h-40 gap-x-4 overflow-y-auto overscroll-contain px-2.5 py-1.5 sm:grid-cols-2"
+          >
+            {found.map((person) => (
+              <li key={person.id} className="truncate py-0.5 text-xs" title={person.name}>
+                {person.name}
+                {person.team && <span className="ml-1 text-subtle">· {person.team} ekibinden</span>}
+              </li>
+            ))}
+            {found.length === 0 && (
+              <li className="py-0.5 text-xs text-muted-foreground">Bu isimde kişi yok.</li>
+            )}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 
