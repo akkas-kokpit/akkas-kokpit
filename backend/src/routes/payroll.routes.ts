@@ -47,6 +47,7 @@ import {
   fisUpdateSchema,
   bankExportSchema,
   bankPaymentStatusSchema,
+  demoSalariesSchema,
   accountingAccountsSchema,
   accountingVoucherSchema,
   bulkCreateSchema,
@@ -226,6 +227,7 @@ import {
   type TimesheetInput,
   type WageCardInput,
   getDemoSalaryDifferences,
+  saveDemoSalaries,
 } from "../services/payroll/payroll.service.js";
 
 /**
@@ -412,6 +414,9 @@ payrollRouter.get("/demo-diff", manage, validate(periodQuerySchema), handle((req
   const { year, month } = period(req);
   return getDemoSalaryDifferences(year, month);
 }));
+payrollRouter.put("/demo-salaries", manage, validate(demoSalariesSchema), handle((req) =>
+  saveDemoSalaries((req.body as { items: { userId: number; demoSalary: string | null }[] }).items, req.user!.id),
+));
 
 // Muhasebe fişi
 payrollRouter.get("/accounting/accounts", manage, handle(() => getAccountingAccounts()));
