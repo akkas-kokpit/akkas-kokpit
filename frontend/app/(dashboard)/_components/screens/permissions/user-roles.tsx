@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Ban, Check, ChevronDown, Loader2, Search } from "lucide-react";
+import { ArrowLeft, Ban, Check, ChevronDown, Info, Loader2, Search } from "lucide-react";
 
 
 import type { ToastInput } from "@/components/toaster";
@@ -27,14 +27,18 @@ import { cn } from "@/lib/utils";
 import { groupNavigation, navigationItems } from "../../../_lib/navigation";
 import {
   ALL_PERMISSIONS,
-  groupedPermissions,
   PAGE_OPENED_BY,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
 import { BASE_PERMISSIONS, type Permission } from "../../../_lib/permissions";
 
-/** İzinler Roller sekmesindeki gibi başlıklar altında, aynı sırayla görünür */
-const GROUPS = groupedPermissions();
+import {
+  PermissionListTools,
+  PermissionNote,
+  PermissionSectionList,
+  usePermissionSections,
+  type PermissionSectionsState,
+} from "./permission-sections";
 
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
@@ -73,6 +77,8 @@ export function UserRoles({
   );
   /** Seçili kişide kaydedilmemiş değişiklik var mı */
   const [isDirty, setIsDirty] = useState(false);
+  /** Açık gruplar burada tutulur: başka kişiye geçince aynı gruplar açık kalır */
+  const sections = usePermissionSections();
   /**
    * Telefon / tablet: liste ile kişi paneli aynı anda sığmaz, biri gösterilir.
    * Yetki matrisinden bir kişi için gelindiyse doğrudan o kişi açılır.
@@ -248,6 +254,7 @@ export function UserRoles({
         <PersonAccess
           key={selected.id}
           person={selected}
+          sections={sections}
           roles={roles}
           isSelf={selected.id === currentUserId}
           iAmAdmin={iAmAdmin}
@@ -268,6 +275,7 @@ export function UserRoles({
 
 function PersonAccess({
   person,
+  sections,
   roles,
   isSelf,
   iAmAdmin,
@@ -277,6 +285,7 @@ function PersonAccess({
   onDirtyChange,
 }: {
   person: UserAccess;
+  sections: PermissionSectionsState;
   roles: Role[];
   isSelf: boolean;
   iAmAdmin: boolean;
@@ -365,6 +374,11 @@ function PersonAccess({
     !sameSet(roleIds, person.roleIds) ||
     !sameSet(effectiveExtras, savedExtras) ||
     !sameSet(effectiveDenied, savedDenied);
+
+  /** Kişiye özel açma / kapatma kaydedilmeyi bekliyor mu */
+  const isChanged = (permission: Permission) =>
+    effectiveExtras.includes(permission) !== savedExtras.includes(permission) ||
+    effectiveDenied.includes(permission) !== savedDenied.includes(permission);
 
   useEffect(() => {
     onDirtyChange(dirty);
@@ -543,46 +557,49 @@ function PersonAccess({
           <h3 className="text-xs font-semibold text-muted-foreground">
             İzinleri · {granted.size} / {ALL_PERMISSIONS.length}
           </h3>
-          <span className="text-xs text-subtle">
-            Rolden gelmeyen bir izni bu kişiye özel açabilir, rolden ya da ekipten geleni
-            yalnız bu kişide kapatabilirsin
+          <span
+            title="Rolden gelmeyen bir izni bu kişiye özel açabilir, rolden ya da ekipten geleni yalnız bu kişide kapatabilirsin."
+            className="hidden cursor-help items-center gap-1 text-xs text-muted-foreground sm:inline-flex"
+          >
+            <Info className="size-3.5" aria-hidden />
+            Nasıl kullanılır?
           </span>
         </div>
-        <div className="px-5 pb-4 lg:px-4 lg:pb-2">
-          {GROUPS.map((group) => (
-            <fieldset key={group.title} className="border-0 p-0">
-              <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
-                {group.title}
-              </legend>
-              <ul className="flex flex-col">
-                {group.permissions.map((permission) => {
-                  // Kişiye özel kapalı: rolünden / ekibinden gelse de bu kişide kapalı
-                  const isDenied = effectiveDenied.includes(permission);
-                  const canDeny =
-                    !readOnly &&
-                    !willBeAdmin &&
-                    !UNDENIABLE_PERMISSIONS.includes(permission);
-                  const viaRole = fromRoles.has(permission) && !isDenied;
-                  const extra = !viaRole && !isDenied && extras.includes(permission);
-                  const on = viaRole || extra;
-                  // Yarı zamanlı / danışman: izin modülü işaretli olsa bile kapalı
-                  const blocked = LEAVE_MODULE_PERMISSIONS.includes(permission) && !!leaveBlock;
-                  const sources = roles
-                    .filter(
-                      (r) =>
-                        (roleIds.includes(r.id) || teamRoleIds.includes(r.id)) &&
-                        r.permissions.includes(permission),
-                    )
-                    .map((r) =>
-                      roleIds.includes(r.id) ? r.name : `${r.name} (ekip)`,
-                    );
-                  const id = `extra-${permission}`;
+        <div className="flex flex-col gap-1.5 px-3 pt-1.5 pb-4 sm:px-5 lg:px-3 lg:pb-2">
+          <PermissionListTools state={sections} />
+          <PermissionSectionList
+            state={sections}
+            countOf={(permission) => granted.has(permission)}
+            changedIn={isChanged}
+            renderRow={(permission) => {
+              // Kişiye özel kapalı: rolünden / ekibinden gelse de bu kişide kapalı
+              const isDenied = effectiveDenied.includes(permission);
+              const canDeny =
+                !readOnly &&
+                !willBeAdmin &&
+                !UNDENIABLE_PERMISSIONS.includes(permission);
+              const viaRole = fromRoles.has(permission) && !isDenied;
+              const extra = !viaRole && !isDenied && extras.includes(permission);
+              const on = viaRole || extra;
+              // Yarı zamanlı / danışman: izin modülü işaretli olsa bile kapalı
+              const blocked = LEAVE_MODULE_PERMISSIONS.includes(permission) && !!leaveBlock;
+              const sources = roles
+                .filter(
+                  (r) =>
+                    (roleIds.includes(r.id) || teamRoleIds.includes(r.id)) &&
+                    r.permissions.includes(permission),
+                )
+                .map((r) =>
+                  roleIds.includes(r.id) ? r.name : `${r.name} (ekip)`,
+                );
+              const id = `extra-${permission}`;
 
-                  return (
-                    <li
-                      key={permission}
+              return (
+                <PermissionNote key={permission} permission={permission}>
+                  {(infoButton) => (
+                    <div
                       className={cn(
-                        "flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-secondary py-2 last:border-b-0 lg:py-1",
+                        "flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1 lg:py-0.5",
                         (!on || blocked) && "text-muted-foreground",
                       )}
                     >
@@ -619,7 +636,6 @@ function PersonAccess({
                       )}
                       <label
                         htmlFor={viaRole || blocked || isDenied ? undefined : id}
-                        title={PERMISSION_CATALOG[permission].note}
                         className={cn(
                           "flex-[1_1_180px] text-sm",
                           (blocked || isDenied) && "line-through",
@@ -685,12 +701,13 @@ function PersonAccess({
                           {LEAVE_BLOCK_LABELS[leaveBlock].label}
                         </span>
                       )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </fieldset>
-          ))}
+                      {infoButton}
+                    </div>
+                  )}
+                </PermissionNote>
+              );
+            }}
+          />
         </div>
 
         {!readOnly && (

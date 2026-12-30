@@ -16,7 +16,6 @@ import { cn } from "@/lib/utils";
 
 import {
   ALL_PERMISSIONS,
-  groupedPermissions,
   pagesForPermission,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
@@ -24,8 +23,13 @@ import {
   BASE_PERMISSIONS,
   type Permission,
 } from "../../../_lib/permissions";
-
-const GROUPS = groupedPermissions();
+import {
+  PermissionListTools,
+  PermissionNote,
+  PermissionSectionList,
+  usePermissionSections,
+  type PermissionSectionsState,
+} from "./permission-sections";
 
 // Herkese açık işler artık ayrı satır olarak yazılmaz: BASE_PERMISSIONS'taki
 // izinler (Ana sayfa, Günlük Raporum) kendi satırlarında
@@ -53,6 +57,8 @@ export function RoleEditor({
     () => roles.find((r) => !r.isSystem)?.id ?? roles[0]?.id ?? NEW,
   );
   const [isDirty, setIsDirty] = useState(false);
+  /** Açık gruplar burada tutulur: başka role geçince aynı gruplar açık kalır */
+  const sections = usePermissionSections();
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -176,6 +182,7 @@ export function RoleEditor({
       <RoleForm
         key={String(selected)}
         role={role ?? null}
+        sections={sections}
         isMine={role ? myRoleIds.includes(role.id) : false}
         canEditAdmin={iAmAdmin}
         onDirtyChange={setIsDirty}
@@ -189,6 +196,7 @@ export function RoleEditor({
 
 function RoleForm({
   role,
+  sections,
   isMine,
   canEditAdmin,
   onDirtyChange,
@@ -198,6 +206,7 @@ function RoleForm({
 }: {
   /** null: yeni rol */
   role: Role | null;
+  sections: PermissionSectionsState;
   isMine: boolean;
   /** Admin rolündeki çalışan sayfalarını sadece Admin açıp kapatabilir */
   canEditAdmin: boolean;
@@ -223,6 +232,16 @@ function RoleForm({
     if (!canEditPermissions) return true;
     return locked && permission === "permissions:manage";
   };
+
+  // Herkese açık izinler her rolde işaretli ve kilitli görünür
+  const isBasePermission = (permission: Permission) =>
+    !locked && BASE_PERMISSIONS.includes(permission);
+  const isChecked = (permission: Permission) =>
+    isBasePermission(permission) || permissions.includes(permission);
+  const isChanged = (permission: Permission) =>
+    !isNew &&
+    !isBasePermission(permission) &&
+    permissions.includes(permission) !== initialPermissions.includes(permission);
 
   const nameChanged = name.trim() !== initialName;
   const permissionsChanged = !sameSet(permissions, initialPermissions);
@@ -403,81 +422,70 @@ function RoleForm({
         </div>
       )}
 
-      {/* İzinler */}
-      {/* İzinler: sıkı aralıklı liste, sayfa çok uzamasın */}
-      <div className="px-4 sm:px-5 pt-0.5 pb-3 lg:px-4 lg:pb-2">
-        {GROUPS.map((group) => (
-          <fieldset key={group.title} className="border-0 p-0">
-            <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
-              {group.title}
-            </legend>
-            {group.permissions.map((permission) => {
-              const info = PERMISSION_CATALOG[permission];
-              const pages = pagesForPermission(permission);
-              // Herkese açık izinler her rolde işaretli ve kilitli görünür
-              const isBase = !locked && BASE_PERMISSIONS.includes(permission);
-              const checked = isBase || permissions.includes(permission);
-              const disabled = isBase || isLockedPermission(permission) || isSaving;
-              const changed = !isNew && checked !== initialPermissions.includes(permission);
-              const id = `perm-${permission}`;
+      {/* İzinler: sol menüdeki gibi gruplu, kapalı gelir; açıklamalar ⓘ ile açılır */}
+      <div className="flex flex-col gap-1.5 px-3 py-2.5 sm:px-5 lg:px-3 lg:py-2">
+        <PermissionListTools state={sections} />
+        <PermissionSectionList
+          state={sections}
+          countOf={isChecked}
+          changedIn={isChanged}
+          renderRow={(permission) => {
+            const info = PERMISSION_CATALOG[permission];
+            // Sayfa adı izin adında zaten geçiyorsa ikinci kez yazılmaz
+            const pages = pagesForPermission(permission).filter(
+              (page) => !info.label.toLocaleLowerCase("tr-TR").includes(page.toLocaleLowerCase("tr-TR")),
+            );
+            const isBase = isBasePermission(permission);
+            const checked = isChecked(permission);
+            const disabled = isBase || isLockedPermission(permission) || isSaving;
+            const id = `perm-${permission}`;
 
-              return (
-                <label
-                  key={permission}
-                  htmlFor={id}
-                  className={cn(
-                    "-mx-2 flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-md px-2 py-1 transition-colors",
-                    disabled ? "cursor-default" : "cursor-pointer hover:bg-secondary/40",
-                    !checked && "text-muted-foreground",
-                  )}
-                >
-                  <input
-                    id={id}
-                    type="checkbox"
-                    checked={checked}
-                    disabled={disabled}
-                    onChange={() => toggle(permission)}
-                    className="size-4 shrink-0 cursor-pointer accent-chart-4 disabled:cursor-default"
-                  />
-                  <span className="flex min-w-0 flex-[1_1_200px] flex-col">
-                    <span className="text-sm font-medium">{info.label}</span>
-                    {/* Sayfa izinlerinde açıklama sağdaki sayfa adının yerine burada görünür */}
-                    {pages.length > 0 && info.note && (
-                      <span className="text-xs text-subtle">{info.note}</span>
-                    )}
-                  </span>
-                  <span className="flex flex-wrap gap-1">
-                    {isBase && (
-                      <span className="rounded-full border border-border px-2 text-xs leading-5 font-medium text-muted-foreground">
-                        Herkese açık
-                      </span>
-                    )}
-                    {pages.length > 0 ? (
-                      pages.map((page) => (
-                        <span
-                          key={page}
-                          className="rounded-full bg-accent px-2 text-xs leading-5 font-medium text-accent-foreground"
-                        >
-                          {page}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-xs text-subtle">{"note" in info ? info.note : "Sayfa yok"}</span>
-                    )}
-                  </span>
-                  <span
-                    aria-hidden
-                    title={changed ? "Kaydedilmedi" : undefined}
+            return (
+              <PermissionNote key={permission} permission={permission}>
+                {(infoButton) => (
+                  <div
                     className={cn(
-                      "size-1.5 shrink-0 rounded-full",
-                      changed ? "bg-warning" : "bg-transparent",
+                      "-mx-1.5 flex items-center gap-1.5 rounded-md px-1.5",
+                      !disabled && "hover:bg-secondary/40",
                     )}
-                  />
-                </label>
-              );
-            })}
-          </fieldset>
-        ))}
+                  >
+                    <label
+                      htmlFor={id}
+                      className={cn(
+                        "flex min-h-10 min-w-0 flex-1 items-center gap-2.5 py-1 md:min-h-7 md:py-0.5",
+                        disabled ? "cursor-default" : "cursor-pointer",
+                        !checked && "text-muted-foreground",
+                      )}
+                    >
+                      <input
+                        id={id}
+                        type="checkbox"
+                        checked={checked}
+                        disabled={disabled}
+                        onChange={() => toggle(permission)}
+                        className="size-4 shrink-0 cursor-pointer accent-chart-4 disabled:cursor-default"
+                      />
+                      <span className="min-w-0 text-sm">
+                        <span className={cn(checked && "font-medium")}>{info.label}</span>
+                        {pages.length > 0 && (
+                          <span className="ml-2 text-xs text-subtle">{pages.join(", ")}</span>
+                        )}
+                      </span>
+                      {isChanged(permission) && (
+                        <span
+                          title="Kaydedilmedi"
+                          className="size-1.5 shrink-0 rounded-full bg-warning"
+                        />
+                      )}
+                    </label>
+                    {isBase && <span className="shrink-0 text-xs text-subtle">Herkese açık</span>}
+                    {infoButton}
+                  </div>
+                )}
+              </PermissionNote>
+            );
+          }}
+        />
       </div>
 
       {/* Alt: kaydet */}

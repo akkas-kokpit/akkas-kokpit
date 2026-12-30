@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   Info, Check, FileSpreadsheet, Loader2, Lock, Pencil, Search } from "lucide-react";
 
@@ -28,12 +28,17 @@ import {
   NEW_PERMISSIONS,
   pagesForPermission,
   PERMISSION_CATALOG,
-  type CatalogGroup,
 } from "../../../_lib/permission-catalog";
 import {
   BASE_PERMISSIONS,
   type Permission,
 } from "../../../_lib/permissions";
+
+import {
+  SectionToggle,
+  ToggleAllButton,
+  usePermissionSections,
+} from "./permission-sections";
 
 const GROUPS = groupedPermissions();
 
@@ -74,7 +79,11 @@ export function PermissionMatrix({
   onPeopleChange?: (updated: UserAccess[]) => void;
 }) {
   const [mode, setMode] = useState<Mode>("roles");
-  const [query, setQuery] = useState("");
+  /** Roller görünümü: sol menüdeki gibi açılır kapanır gruplar ve izin araması */
+  const sections = usePermissionSections();
+  const [personQuery, setPersonQuery] = useState("");
+  const query = mode === "roles" ? sections.query : personQuery;
+  const setQuery = mode === "roles" ? sections.setQuery : setPersonQuery;
   const [roleFilter, setRoleFilter] = useState<number | "all">("all");
   const [groupFilter, setGroupFilter] = useState<string>("all");
   const [isSaving, setIsSaving] = useState(false);
@@ -170,6 +179,14 @@ export function PermissionMatrix({
     return (draft[role.id] ?? role.permissions).includes(permission);
   }
 
+  /** Hücrede kaydedilmemiş değişiklik var mı */
+  function isCellChanged(role: Role, permission: Permission): boolean {
+    const saved =
+      (!role.isSystem && BASE_PERMISSIONS.includes(permission)) ||
+      role.permissions.includes(permission);
+    return isOn(role, permission) !== saved;
+  }
+
   function setCell(roleId: number, permission: Permission, on: boolean) {
     setDraft((current) => {
       const list = current[roleId] ?? [];
@@ -258,24 +275,21 @@ export function PermissionMatrix({
     }
   }
 
-  // Rollerde arama izinlerde, kişilerde kişi adında yapılır; grup filtresi ikisinde de
+  // Grup filtresi yalnız Kişiler görünümünde; Roller'de gruplar açılıp kapanır
   const groups = useMemo(
-    () =>
-      filterGroups(mode === "roles" ? query : "").filter(
-        (g) => groupFilter === "all" || g.title === groupFilter,
-      ),
-    [query, mode, groupFilter],
+    () => GROUPS.filter((g) => groupFilter === "all" || g.title === groupFilter),
+    [groupFilter],
   );
-  const rowCount = groups.reduce((sum, g) => sum + g.permissions.length, 0);
+  const rowCount = mode === "roles" ? sections.sections.length : groups.length;
 
   const visiblePeople = useMemo(
     () =>
       people
         .filter((p) => p.isActive)
         .filter((p) => roleFilter === "all" || effectiveRoleIds(p).includes(roleFilter))
-        .filter((p) => mode === "roles" || !query.trim() || normalize(fullName(p)).includes(normalize(query)))
+        .filter((p) => mode === "roles" || !personQuery.trim() || normalize(fullName(p)).includes(normalize(personQuery)))
         .sort((a, b) => fullName(a).localeCompare(fullName(b), "tr")),
-    [people, roleFilter, mode, query],
+    [people, roleFilter, mode, personQuery],
   );
 
   // Kişilerin etkin izinleri (rollerden + kişiye özel), kaydedilmiş rollere göre
@@ -332,7 +346,8 @@ export function PermissionMatrix({
                 aria-pressed={mode === value}
                 onClick={() => {
                   setMode(value);
-                  setQuery("");
+                  sections.setQuery("");
+                  setPersonQuery("");
                 }}
                 className={cn(
                   "h-8 whitespace-nowrap rounded-md px-3 text-[13px] transition-colors",
@@ -363,24 +378,25 @@ export function PermissionMatrix({
             />
           </label>
 
-          <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
-            <span className="text-xs text-muted-foreground">Grup</span>
-            <select
-              value={groupFilter}
-              onChange={(event) => setGroupFilter(event.target.value)}
-              className="h-full max-w-[180px] bg-transparent text-sm outline-none"
-            >
-              <option value="all">Hepsi</option>
-              {GROUPS.map((group) => (
-                <option key={group.title} value={group.title}>
-                  {group.title}
-                </option>
-              ))}
-            </select>
-          </label>
+          {mode === "roles" && <ToggleAllButton state={sections} />}
 
           {mode === "people" && (
             <>
+              <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
+                <span className="text-xs text-muted-foreground">Grup</span>
+                <select
+                  value={groupFilter}
+                  onChange={(event) => setGroupFilter(event.target.value)}
+                  className="h-full max-w-[180px] bg-transparent text-sm outline-none"
+                >
+                  <option value="all">Hepsi</option>
+                  {GROUPS.map((group) => (
+                    <option key={group.title} value={group.title}>
+                      {group.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
                 <span className="text-xs text-muted-foreground">Rol</span>
                 <select
@@ -407,7 +423,7 @@ export function PermissionMatrix({
         {mode === "roles" && (
           <span
             title={
-              "Kutuya tıkla: izni aç / kapat. İzin adına tıkla: o izni bütün rollerde aç / kapat.\n" +
+              "Gruba tıkla: izinleri açılır. Kutuya tıkla: izni aç / kapat. İzin adına tıkla: o izni bütün rollerde aç / kapat.\n" +
               "Değiştiremediğin hücreler soluk görünür (Admin, kendi rolün, herkese açık izinler)."
             }
             className="ml-auto hidden cursor-help items-center gap-1 text-xs text-muted-foreground sm:inline-flex"
@@ -496,21 +512,24 @@ export function PermissionMatrix({
                 })}
               </div>
 
-              {groups.map((group) => (
-                <section key={group.title}>
-                  <h3 className="sticky top-14 z-10 border-b border-border bg-muted px-3 py-1.5 text-[11px] font-bold tracking-wide text-chart-4 uppercase">
-                    {group.title}
-                  </h3>
+              {sections.sections.map((section) => (
+                <section key={section.title} aria-label={section.title}>
+                  <SectionToggle
+                    section={section}
+                    isOpen={sections.isOpen(section.title)}
+                    onToggle={() => sections.toggle(section.title)}
+                    count={section.permissions.filter((p) => isOn(mobileRole, p)).length}
+                    changed={section.permissions.some((p) => isCellChanged(mobileRole, p))}
+                    className="min-h-12 border-b border-border bg-card px-3"
+                  />
+                  {sections.isOpen(section.title) && (
                   <ul>
-                    {group.permissions.map((permission) => {
+                    {section.permissions.map((permission) => {
                       const info = PERMISSION_CATALOG[permission];
                       const pages = pagesForPermission(permission);
                       const on = isOn(mobileRole, permission);
                       const editable = canEdit(mobileRole, permission);
-                      const changed =
-                        on !==
-                        ((!mobileRole.isSystem && BASE_PERMISSIONS.includes(permission)) ||
-                          mobileRole.permissions.includes(permission));
+                      const changed = isCellChanged(mobileRole, permission);
                       return (
                         <li key={permission}>
                           <label
@@ -526,7 +545,7 @@ export function PermissionMatrix({
                                 <PermissionLabelExtras permission={permission} />
                               </span>
                               <span className="truncate text-[11px] text-subtle">
-                                {pages.length > 0 ? pages.join(", ") : "Sayfa içi işlem"}
+                                {pages.join(", ")}
                               </span>
                             </span>
                             <input
@@ -542,6 +561,7 @@ export function PermissionMatrix({
                       );
                     })}
                   </ul>
+                  )}
                 </section>
               ))}
             </>
@@ -741,22 +761,61 @@ export function PermissionMatrix({
               </tr>
             </thead>
 
-            {groups.map((group) => (
-              <tbody key={group.title} onMouseLeave={() => setHoverCol(null)}>
-                <tr>
+            {sections.sections.map((section) => {
+              const isOpen = sections.isOpen(section.title);
+              return (
+              <tbody key={section.title} onMouseLeave={() => setHoverCol(null)}>
+                {/* Grup satırı: kapalıyken de her rolde kaç iznin açık olduğu görünür */}
+                <tr className="group">
                   <th
-                    scope="colgroup"
-                    className="sticky left-0 z-10 border-r border-b border-border bg-muted px-2.5 py-0 text-left text-[10px] leading-5 font-bold tracking-wide text-chart-4 uppercase"
+                    scope="rowgroup"
+                    style={{ width: nameWidth, minWidth: nameWidth, maxWidth: nameWidth }}
+                    className="sticky left-0 z-10 border-r border-b border-border bg-muted p-0 text-left group-hover:bg-accent"
                   >
-                    {group.title}
+                    <SectionToggle
+                      section={section}
+                      isOpen={isOpen}
+                      onToggle={() => sections.toggle(section.title)}
+                      changed={roles.some((r) => section.permissions.some((p) => isCellChanged(r, p)))}
+                      className="h-[30px] px-2 text-xs font-semibold"
+                    />
                   </th>
-                  <td colSpan={roles.length + 1} className="border-b border-border bg-muted" />
+                  {roles.map((role) => {
+                    const count = section.permissions.filter((p) => isOn(role, p)).length;
+                    return (
+                      <td
+                        key={role.id}
+                        title={`${role.name}: ${section.title} içinde ${count} / ${section.permissions.length} izin açık`}
+                        className={cn(
+                          "border-r border-b border-border bg-muted px-1 text-center text-[11px] tabular-nums group-hover:bg-accent",
+                          count > 0 ? "font-semibold text-chart-4" : "text-subtle",
+                        )}
+                      >
+                        {count > 0 ? `${count} / ${section.permissions.length}` : "–"}
+                      </td>
+                    );
+                  })}
+                  <td className="border-b border-border bg-muted group-hover:bg-accent" />
                 </tr>
 
+                {isOpen && section.groups.map((group) => (
+                  <Fragment key={group.title}>
+                {/* Tek alt grubu olan başlıkta aynı ad ikinci kez yazılmaz */}
+                {section.groups.length > 1 && (
+                  <tr>
+                    <th
+                      scope="colgroup"
+                      className="sticky left-0 z-10 border-r border-b border-border bg-card px-2.5 pt-1.5 pb-0.5 pl-8 text-left text-[11px] font-semibold text-muted-foreground"
+                    >
+                      {group.title}
+                    </th>
+                    <td colSpan={roles.length + 1} className="border-b border-border bg-card" />
+                  </tr>
+                )}
                 {group.permissions.map((permission) => {
                   const info = PERMISSION_CATALOG[permission];
                   const pages = pagesForPermission(permission);
-                  const sub = pages.length > 0 ? pages.join(", ") : "Sayfa içi işlem";
+                  const sub = pages.join(", ");
                   const editableCount = roles.filter((r) => canEdit(r, permission)).length;
                   const count = roles.filter((r) => isOn(r, permission)).length;
                   return (
@@ -766,7 +825,8 @@ export function PermissionMatrix({
                         style={{ width: nameWidth, minWidth: nameWidth, maxWidth: nameWidth }}
                         className="sticky left-0 z-10 border-r border-b border-border bg-card p-0 text-left font-normal group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent"
                       >
-                        <span className="flex h-[26px] w-full min-w-0 items-center gap-1 pr-2">
+                        {/* overflow-hidden: uzun sayfa adları hücreden taşarsa tablonun sağında boş alan oluşur */}
+                        <span className="flex h-[26px] w-full min-w-0 items-center gap-1 overflow-hidden pr-2">
                           <button
                             type="button"
                             onClick={() => toggleRow(permission)}
@@ -776,12 +836,14 @@ export function PermissionMatrix({
                                 ? info.note
                                 : `Bu izni bütün rollerde aç / kapat${info.note ? `\n\n${info.note}` : ""}`
                             }
-                            className="flex h-full min-w-0 items-center gap-1.5 pl-2.5 text-left enabled:cursor-pointer"
+                            className="flex h-full min-w-0 items-center gap-1.5 pl-8 text-left enabled:cursor-pointer"
                           >
                             <span className="min-w-0 truncate text-xs font-medium" title={info.label}>
                               {info.label}
                             </span>
-                            <span className="shrink-0 text-[10px] text-subtle">{sub}</span>
+                            <span className="min-w-0 shrink-[4] truncate text-[10px] text-subtle" title={sub}>
+                              {sub}
+                            </span>
                           </button>
                           <PermissionLabelExtras permission={permission} />
                         </span>
@@ -789,10 +851,7 @@ export function PermissionMatrix({
                       {roles.map((role) => {
                         const on = isOn(role, permission);
                         const editable = canEdit(role, permission);
-                        const changed =
-                          on !==
-                          ((!role.isSystem && BASE_PERMISSIONS.includes(permission)) ||
-                            role.permissions.includes(permission));
+                        const changed = isCellChanged(role, permission);
                         // Başka bir izinden kendiliğinden açık (ör. "Bütün görevleri yönet")
                         const implied = on ? null : impliedFrom(role.permissions, permission);
                         return (
@@ -849,8 +908,11 @@ export function PermissionMatrix({
                     </tr>
                   );
                 })}
+                  </Fragment>
+                ))}
               </tbody>
-            ))}
+              );
+            })}
           </table>
         ) : (
           /* Kişiler: satırlar kişiler, sütunlar izinler (dik başlık, dar sütun) */
@@ -1135,27 +1197,6 @@ function initialDraft(roles: Role[]): Record<number, Permission[]> {
 
 function normalize(text: string): string {
   return text.toLocaleLowerCase("tr-TR").trim();
-}
-
-function filterGroups(query: string): CatalogGroup[] {
-  const q = normalize(query);
-  if (!q) return GROUPS;
-  return GROUPS.map((group) => ({
-    ...group,
-    permissions: group.permissions.filter((permission) => {
-      const info = PERMISSION_CATALOG[permission];
-      const haystack = [
-        permission,
-        info.label,
-        info.note ?? "",
-        group.title,
-        ...pagesForPermission(permission),
-      ]
-        .map(normalize)
-        .join(" ");
-      return haystack.includes(q);
-    }),
-  })).filter((group) => group.permissions.length > 0);
 }
 
 /** Kişinin rolleri; ekipten gelenlerin yanında "(ekip)" yazar */
