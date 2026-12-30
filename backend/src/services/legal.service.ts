@@ -44,6 +44,7 @@ import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
 import { companyKey } from "./customer-registry.js";
 import { toDebtDetail } from "./legal-debt.service.js";
+import { LegalReportActivityService } from "./legal-report-activity.service.js";
 
 /* ------------------------------ Yardımcılar ------------------------------ */
 
@@ -113,6 +114,7 @@ function toCase(row: LegalCaseRow | LegalCaseDetailRow, today = todayString()): 
         id: row.id,
         company: row.company,
         clientName: row.clientName,
+        customerId: row.customerId,
         isPrivate: row.isPrivate,
         person: row.person && { id: row.person.id, name: fullName(row.person) },
         lawyer: row.lawyer
@@ -144,7 +146,7 @@ function toCase(row: LegalCaseRow | LegalCaseDetailRow, today = todayString()): 
     };
 }
 
-function toCaseDetail(row: LegalCaseDetailRow): LegalCaseDetail {
+export function toCaseDetail(row: LegalCaseDetailRow): LegalCaseDetail {
     return {
         ...toCase(row),
         debt: row.debt && toDebtDetail(row.debt),
@@ -209,8 +211,13 @@ function guessOwners(sheets: string[], companies: { id: number; name: string }[]
 
 /* --------------------------------- Servis -------------------------------- */
 
+const PERSON_MESSAGE = "Dosya muhatabını firmalarımızdan ya da müşterilerden seçin.";
+
 export class LegalService {
-    constructor(private readonly repository: LegalRepository) {}
+    constructor(
+        private readonly repository: LegalRepository,
+        private readonly reportActivity = new LegalReportActivityService(),
+    ) {}
 
     /* ------------------------------- Firmalar ------------------------------- */
 
@@ -290,15 +297,15 @@ export class LegalService {
             .sort((a, b) => a.name.localeCompare(b.name, "tr"));
     }
 
-    /** Özel dosya formu: avukatlar ve muhatap olabilecek çalışanlar */
+    /** Özel dosya formu: seçilebilecek avukatlar ve muhatap olabilecek grup firmaları */
     async privateOptions(actor: LegalActor): Promise<LegalPrivateOptions> {
-        const [lawyers, people] = await Promise.all([
+        const [lawyers, companies] = await Promise.all([
             this.listLawyers({ ...actor, viewAll: true }),
-            this.repository.listActiveUsers(),
+            this.repository.listCompanies(actor, true),
         ]);
         return {
+            companies: companies.map(({ id, name }) => ({ id, name })),
             lawyers: lawyers.map(({ id, name, selectable }) => ({ id, name, selectable })),
-            people: people.map((user) => ({ id: user.id, name: fullName(user) })),
             ownLawyerId: lawyers.find((lawyer) => lawyer.userId === actor.id && lawyer.selectable)?.id ?? null,
             canChooseLawyer: actor.viewAll,
         };
@@ -377,17 +384,18 @@ export class LegalService {
         return toCaseDetail(row);
     }
 
-    async createCase(actor: LegalActor, input: CreateLegalCaseInput): Promise<LegalCaseDetail> {
+    async createCase(actor: LegalActor, values: CreateLegalCaseInput): Promise<LegalCaseDetail> {
+        const input = await this.withCustomer(values);
         const companyId = input.companyId ?? null;
         const personId = input.personId ?? null;
         this.assertOwner(actor, companyId, text(input.clientName) ?? null, personId);
-        await this.assertPerson(personId);
+        if (personId !== null) throw invalid(PERSON_MESSAGE, "LEGAL_CASE_PERSON");
         const lawyerId = actor.isPrivate
             ? await this.privateLawyerId(actor, input.lawyerId)
             : actor.viewAll
               ? (input.lawyerId ?? null)
               : await this.ownLawyerId(actor);
-        await this.assertAssignable(companyId, lawyerId);
+        await this.assertAssignable(companyId, lawyerId, actor.isPrivate);
         this.assertOutcome(input.status, input.outcome ?? null);
 
         const id = await this.repository.createCase({
@@ -397,18 +405,22 @@ export class LegalService {
             isPrivate: actor.isPrivate ?? false,
             createdById: actor.id,
         });
-        return this.getCase(actor, id);
+        const created = await this.getCase(actor, id);
+        await this.reportActivity.record(actor, null, created);
+        return created;
     }
 
-    async updateCase(actor: LegalActor, id: number, input: UpdateLegalCaseInput): Promise<LegalCaseDetail> {
+    async updateCase(actor: LegalActor, id: number, values: UpdateLegalCaseInput): Promise<LegalCaseDetail> {
         const current = await this.repository.findCase(actor, id);
         if (!current) throw notFound("Dosya bulunamadı.");
+        const input = await this.withCustomer(values, current);
 
         const companyId = input.companyId !== undefined ? input.companyId : current.companyId;
         const clientName = input.clientName !== undefined ? (text(input.clientName) ?? null) : current.clientName;
         const personId = input.personId !== undefined ? input.personId : current.personId;
         this.assertOwner(actor, companyId, clientName, personId);
-        if (personId !== current.personId) await this.assertPerson(personId);
+        // Muhatabı çalışan olan eski dosya düzenlenebilir, yeni çalışan seçilemez
+        if (personId !== null && personId !== current.personId) throw invalid(PERSON_MESSAGE, "LEGAL_CASE_PERSON");
         const lawyerId = input.lawyerId !== undefined ? input.lawyerId : current.lawyerId;
         if (actor.isPrivate) this.assertPrivateChange(actor, current, { lawyerId, personId });
         else if (!actor.viewAll && lawyerId !== current.lawyerId) {
@@ -416,7 +428,7 @@ export class LegalService {
         }
         // Avukat ve firma aynı kaldıysa bakılmaz: ayrılan avukatın eski davası yine düzenlenebilsin
         if (companyId !== current.companyId || lawyerId !== current.lawyerId) {
-            await this.assertAssignable(companyId, lawyerId);
+            await this.assertAssignable(companyId, lawyerId, actor.isPrivate);
         }
         this.assertOutcome(
             input.status ?? current.status,
@@ -431,19 +443,23 @@ export class LegalService {
             ...(input.isPassive === (current.passiveAt !== null) && { passiveAt: undefined }),
             updatedById: actor.id,
         });
-        return this.getCase(actor, id);
+        const updated = await this.getCase(actor, id);
+        await this.reportActivity.record(actor, toCaseDetail(current), updated);
+        return updated;
     }
 
     /** Kayıt silinmez, listeden kalkar (deletedAt) */
     async deleteCase(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const current = await this.getCase(actor, id);
         await this.repository.updateCase(id, { deletedAt: new Date(), deletedById: actor.id });
+        await this.reportActivity.record(actor, current, null);
         return current;
     }
 
     private caseData(input: UpdateLegalCaseInput) {
         return {
             companyId: input.companyId,
+            customerId: input.customerId,
             clientName: text(input.clientName),
             personId: input.personId,
             subject: text(input.subject),
@@ -466,7 +482,23 @@ export class LegalService {
         };
     }
 
-    /** Dosya ya grup firmasının ya da müşterinindir; özel dosyada yalnızca muhatap olur */
+    /**
+     * Listeden seçilen müşterinin adı kayıttan alınır, sahibi değişen dosyada eski müşteri bağı kalkar.
+     * Müşterisi aynı kalan dosya, müşteri sonradan pasife alınsa da düzenlenebilir.
+     */
+    private async withCustomer<T extends UpdateLegalCaseInput>(input: T, current?: LegalCaseDetailRow): Promise<T> {
+        const { customerId = null, companyId, clientName, personId } = input;
+        if (customerId === null) {
+            const ownerSent = [input.customerId, companyId, clientName, personId].some((value) => value !== undefined);
+            return ownerSent ? { ...input, customerId: null } : input;
+        }
+        if (customerId === current?.customerId) return { ...input, clientName: current.clientName };
+        const [customer] = await this.repository.findCustomers([customerId]);
+        if (!customer) throw invalid("Müşteri bulunamadı ya da pasif. Listeden yeniden seçin.", "LEGAL_CASE_CUSTOMER");
+        return { ...input, clientName: customer.name };
+    }
+
+    /** Dosya ya grup firmasının ya da müşterinindir; özel dosyanın muhatabı da öyle (eski dosyada çalışan olabilir) */
     private assertOwner(
         actor: LegalActor,
         companyId: number | null,
@@ -474,7 +506,7 @@ export class LegalService {
         personId: number | null,
     ): void {
         if (actor.isPrivate) {
-            if (personId === null || companyId !== null || clientName !== null) {
+            if ([companyId, clientName, personId].filter((owner) => owner !== null).length !== 1) {
                 throw invalid("Dosya muhatabını seçin.", "LEGAL_CASE_PERSON");
             }
             return;
@@ -487,9 +519,10 @@ export class LegalService {
 
     /**
      * Alacak Takibi de kullanır. Firma aktif mi, avukat seçilebilir mi ve bu firmaya bakıyor mu.
-     * companyId boşsa dosya bir müşterinindir: seçilebilir her avukat olur.
+     * companyId boşsa dosya bir müşterinindir: seçilebilir her avukat olur. Özel dosyada da
+     * avukatın baktığı firmalar aranmaz (anyCompany).
      */
-    async assertAssignable(companyId: number | null, lawyerId: number | null): Promise<void> {
+    async assertAssignable(companyId: number | null, lawyerId: number | null, anyCompany = false): Promise<void> {
         if (companyId !== null && !(await this.repository.findCompany(companyId))?.isActive) {
             throw notFound("Firma bulunamadı.");
         }
@@ -500,7 +533,8 @@ export class LegalService {
         const lawyer = toLawyer(row);
         if (!lawyer.selectable) throw invalid(`${lawyer.name} artık avukat listesinde değil.`, "LEGAL_LAWYER_INACTIVE");
 
-        const covers = companyId === null || lawyer.companyIds.length === 0 || lawyer.companyIds.includes(companyId);
+        const covers =
+            anyCompany || companyId === null || lawyer.companyIds.length === 0 || lawyer.companyIds.includes(companyId);
         if (!covers) throw invalid(`${lawyer.name} bu firmaya bakmıyor.`, "LEGAL_LAWYER_COMPANY");
     }
 
@@ -572,11 +606,6 @@ export class LegalService {
         }
     }
 
-    private async assertPerson(personId: number | null): Promise<void> {
-        if (personId !== null && !(await this.repository.findActiveUser(personId))) {
-            throw notFound("Dosya muhatabı bulunamadı ya da pasif.");
-        }
-    }
 
     private assertOutcome(status: LegalCaseStatus, outcome: string | null): void {
         if (outcome && !STATUSES_WITH_OUTCOME.includes(status)) {
@@ -591,52 +620,56 @@ export class LegalService {
     /* Ekleme davayı döndürür; düzenleme ve kaldırma da öyle: ekran tek yanıtla yenilenir. */
 
     async addNote(actor: LegalActor, caseId: number, input: LegalNoteInput): Promise<LegalCaseDetail> {
-        await this.getCase(actor, caseId);
+        const before = await this.getCase(actor, caseId);
         await this.repository.createNote({
             caseId,
             date: toDbDate(input.date),
             text: input.text.trim(),
             createdById: actor.id,
         });
-        return this.touched(actor, caseId);
+        return this.touched(actor, before);
     }
 
     async updateNote(actor: LegalActor, id: number, input: LegalNoteInput): Promise<LegalCaseDetail> {
         const row = await this.repository.findNote(actor, id);
         if (!row) throw notFound("Not bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateNote(id, {
             date: toDbDate(input.date),
             text: input.text.trim(),
             updatedById: actor.id,
         });
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async deleteNote(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const row = await this.repository.findNote(actor, id);
         if (!row) throw notFound("Not bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateNote(id, this.removed(actor));
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async addHearing(actor: LegalActor, caseId: number, input: LegalHearingInput): Promise<LegalCaseDetail> {
-        await this.getCase(actor, caseId);
+        const before = await this.getCase(actor, caseId);
         await this.repository.createHearing({ caseId, ...this.hearingData(input), createdById: actor.id });
-        return this.touched(actor, caseId);
+        return this.touched(actor, before);
     }
 
     async updateHearing(actor: LegalActor, id: number, input: LegalHearingInput): Promise<LegalCaseDetail> {
         const row = await this.repository.findHearing(actor, id);
         if (!row) throw notFound("Duruşma bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateHearing(id, { ...this.hearingData(input), updatedById: actor.id });
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async deleteHearing(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const row = await this.repository.findHearing(actor, id);
         if (!row) throw notFound("Duruşma bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateHearing(id, this.removed(actor));
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     private hearingData(input: LegalHearingInput) {
@@ -649,23 +682,25 @@ export class LegalService {
     }
 
     async addDeadline(actor: LegalActor, caseId: number, input: LegalDeadlineInput): Promise<LegalCaseDetail> {
-        await this.getCase(actor, caseId);
+        const before = await this.getCase(actor, caseId);
         await this.repository.createDeadline({ caseId, ...this.deadlineData(input), createdById: actor.id });
-        return this.touched(actor, caseId);
+        return this.touched(actor, before);
     }
 
     async updateDeadline(actor: LegalActor, id: number, input: LegalDeadlineInput): Promise<LegalCaseDetail> {
         const row = await this.repository.findDeadline(actor, id);
         if (!row) throw notFound("Son tarih bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateDeadline(id, { ...this.deadlineData(input), updatedById: actor.id });
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async deleteDeadline(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const row = await this.repository.findDeadline(actor, id);
         if (!row) throw notFound("Son tarih bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateDeadline(id, this.removed(actor));
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     private deadlineData(input: LegalDeadlineInput) {
@@ -678,23 +713,25 @@ export class LegalService {
     }
 
     async addExpense(actor: LegalActor, caseId: number, input: LegalExpenseInput): Promise<LegalCaseDetail> {
-        await this.getCase(actor, caseId);
+        const before = await this.getCase(actor, caseId);
         await this.repository.createExpense({ caseId, ...this.expenseData(input), createdById: actor.id });
-        return this.touched(actor, caseId);
+        return this.touched(actor, before);
     }
 
     async updateExpense(actor: LegalActor, id: number, input: LegalExpenseInput): Promise<LegalCaseDetail> {
         const row = await this.repository.findExpense(actor, id);
         if (!row) throw notFound("Masraf bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateExpense(id, { ...this.expenseData(input), updatedById: actor.id });
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async deleteExpense(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const row = await this.repository.findExpense(actor, id);
         if (!row) throw notFound("Masraf bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateExpense(id, this.removed(actor));
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     private expenseData(input: LegalExpenseInput) {
@@ -711,10 +748,12 @@ export class LegalService {
         return { deletedAt: new Date(), deletedById: actor.id };
     }
 
-    /** Alt kayıt değişince dava listenin üstüne çıksın (liste son güncellenene göre sıralı) */
-    private async touched(actor: LegalActor, caseId: number): Promise<LegalCaseDetail> {
-        await this.repository.updateCase(caseId, { updatedById: actor.id, updatedAt: new Date() });
-        return this.getCase(actor, caseId);
+    /** Alt kayıt değişince dava listenin üstüne çıksın (liste son güncellenene göre sıralı); avukatın günlük raporuna yazılır */
+    private async touched(actor: LegalActor, before: LegalCaseDetail): Promise<LegalCaseDetail> {
+        await this.repository.updateCase(before.id, { updatedById: actor.id, updatedAt: new Date() });
+        const after = await this.getCase(actor, before.id);
+        await this.reportActivity.record(actor, before, after);
+        return after;
     }
 
     /* -------------------------------- Belgeler ------------------------------- */
@@ -727,8 +766,9 @@ export class LegalService {
         file: Express.Multer.File | undefined,
     ): Promise<LegalCaseDetail> {
         if (!file) throw invalid("Yüklenecek dosya seçilmedi.", "FILE_REQUIRED");
+        let before: LegalCaseDetail;
         try {
-            await this.getCase(actor, caseId);
+            before = await this.getCase(actor, caseId);
             await this.repository.createDocument({
                 caseId,
                 type,
@@ -742,15 +782,16 @@ export class LegalService {
             await removeLegalFile(file.filename);
             throw error;
         }
-        return this.touched(actor, caseId);
+        return this.touched(actor, before);
     }
 
     /** Belge listeden kalkar, dosyası saklanır */
     async deleteDocument(actor: LegalActor, id: number): Promise<LegalCaseDetail> {
         const row = await this.repository.findDocument(actor, id);
         if (!row) throw notFound("Belge bulunamadı.");
+        const before = await this.getCase(actor, row.caseId);
         await this.repository.updateDocument(id, this.removed(actor));
-        return this.touched(actor, row.caseId);
+        return this.touched(actor, before);
     }
 
     async getFile(actor: LegalActor, id: number): Promise<LegalFile> {
@@ -803,6 +844,11 @@ export class LegalService {
     async importCases(actor: LegalActor, rows: LegalCaseImportRow[]): Promise<{ count: number; skipped: number }> {
         const pairs = new Map(rows.map((row) => [`${row.companyId}/${row.lawyerId}`, row]));
         for (const row of pairs.values()) await this.assertAssignable(row.companyId, row.lawyerId);
+        const customerIds = [...new Set(rows.flatMap((row) => row.customerId ?? []))];
+        const customers = new Map((await this.repository.findCustomers(customerIds)).map((item) => [item.id, item.name]));
+        if (customers.size !== customerIds.length) {
+            throw invalid("Seçilen müşterilerden biri bulunamadı ya da pasif.", "LEGAL_CASE_CUSTOMER");
+        }
 
         const seen = new Set((await this.repository.listCaseNumbers()).map(caseKey));
         const fresh = rows.filter((row) => {
@@ -818,7 +864,10 @@ export class LegalService {
             fresh.reverse().map(({ notes, type, status, ...row }) => ({
                 type,
                 status,
-                ...this.caseData(row),
+                ...this.caseData({
+                    ...row,
+                    clientName: row.customerId === null ? row.clientName : customers.get(row.customerId),
+                }),
                 createdById: actor.id,
                 notes: { create: notes.map((note) => ({ date: today, text: note.trim(), createdById: actor.id })) },
             })),

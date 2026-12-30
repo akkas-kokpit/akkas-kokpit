@@ -63,8 +63,10 @@ export type LegalCaseItem = {
     /** Grup firması; müşteri adına takip edilen dosyada boş */
     company: { id: number; name: string } | null;
     clientName: string | null;
+    /** Müşteri listesindeki kaydı; adı elle yazıldıysa boş */
+    customerId: number | null;
     isPrivate: boolean;
-    /** Özel dosyanın muhatabı */
+    /** Özel dosyanın muhatabı çalışansa; müşteriyse clientName */
     person: { id: number; name: string } | null;
     lawyer: { id: number; name: string } | null;
     type: LegalCaseType;
@@ -173,8 +175,8 @@ export type LegalCasePreview = {
 
 /** Özel dosya formundaki seçenekler */
 export type LegalPrivateOptions = {
+    companies: { id: number; name: string }[];
     lawyers: { id: number; name: string; selectable: boolean }[];
-    people: { id: number; name: string }[];
     /** Formu açan avukatsa kendi kaydı: eklediği dosyanın avukatı odur */
     ownLawyerId: number | null;
     /** Yalnızca "herkesinkini gör ve yönet" izni olan avukatı seçer */

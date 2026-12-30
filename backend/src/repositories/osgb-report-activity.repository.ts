@@ -5,6 +5,9 @@ import { AppError } from "../errors/app-error.js";
 /** OSGB Akkaş'tan gelen olayların kaynağı (ExternalReportActivity.source) */
 export const OSGB_SOURCE = "OSGB_AKKAS";
 
+/** Avukatların Hukuk Takip'teki dosya işlemleri (legal-report-activity.service.ts) */
+export const LEGAL_REPORT_SOURCE = "HUKUK_TAKIP";
+
 const pendingSelect = {
   id: true,
   sourceId: true,
@@ -18,10 +21,12 @@ const pendingSelect = {
 
 /**
  * OSGB olaylarının günlük rapora aktarımı. Teşvik notlarıyla aynı tabloyu
- * (ExternalReportActivity) kullanır ama yalnızca OSGB_AKKAS kayıtlarına
- * dokunur; Teşvik kodu daily-report.repository.ts içinde ayrı durur.
+ * (ExternalReportActivity) kullanır ama yalnızca kendi kaynağının (source)
+ * kayıtlarına dokunur; hukuki dosya hareketleri de bu sınıfı kullanır. Teşvik kodu daily-report.repository.ts içinde ayrı durur.
  */
 export class OsgbReportActivityRepository {
+  constructor(private readonly source: string = OSGB_SOURCE) {}
+
   /**
    * OSGB aksiyon raporundan çekilen hareketleri yazar. Aynı kayıt
    * (source + sourceId) ikinci kez gelirse atlanır; rapora bağlanmış
@@ -44,7 +49,7 @@ export class OsgbReportActivityRepository {
   findPending(userId: number, reportDate: Date) {
     return prisma.externalReportActivity.findMany({
       where: {
-        source: OSGB_SOURCE,
+        source: this.source,
         userId,
         reportDate: { lte: reportDate },
         reportId: null,
@@ -66,7 +71,7 @@ export class OsgbReportActivityRepository {
     const locked = await tx.$queryRaw<{ id: number }[]>`
       SELECT id
       FROM "ExternalReportActivity"
-      WHERE source = ${OSGB_SOURCE}
+      WHERE source = ${this.source}
         AND "userId" = ${userId}
         AND "reportDate" <= ${reportDate}::date
         AND "reportId" IS NULL
@@ -80,7 +85,7 @@ export class OsgbReportActivityRepository {
       where: {
         id: { in: locked.map((row) => row.id) },
         userId,
-        source: OSGB_SOURCE,
+        source: this.source,
         reportId: null,
       },
       orderBy: [{ activityAt: "asc" }, { id: "asc" }],
@@ -101,14 +106,14 @@ export class OsgbReportActivityRepository {
       where: {
         id: { in: activityIds },
         userId,
-        source: OSGB_SOURCE,
+        source: this.source,
         reportId: null,
       },
       data: { reportId },
     });
 
     if (linked.count !== activityIds.length) {
-      throw new AppError("OSGB hareketlerinin rapora aktarımı tamamlanamadı.", {
+      throw new AppError("Otomatik kayıtların rapora aktarımı tamamlanamadı.", {
         statusCode: 409,
         code: "OSGB_ACTIVITY_CONFLICT",
       });

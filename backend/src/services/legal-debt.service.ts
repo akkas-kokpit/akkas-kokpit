@@ -199,7 +199,8 @@ export class LegalDebtService {
             .map(toCustomer);
     }
 
-    async create(actor: LegalActor, input: CreateLegalDebtInput): Promise<LegalDebtDetail> {
+    async create(actor: LegalActor, values: CreateLegalDebtInput): Promise<LegalDebtDetail> {
+        const input = await this.withCustomer(values);
         await this.assertRelations(input);
         // İhtar aşamasıyla açılan kayıtta gönderildiği tarih, aşamanın tarihidir
         const noticeSentAt = input.stage === "NOTICE" ? input.date : (input.noticeSentAt ?? null);
@@ -214,8 +215,9 @@ export class LegalDebtService {
         return this.get(actor, id);
     }
 
-    async update(actor: LegalActor, id: number, input: UpdateLegalDebtInput): Promise<LegalDebtDetail> {
+    async update(actor: LegalActor, id: number, values: UpdateLegalDebtInput): Promise<LegalDebtDetail> {
         const current = await this.row(actor, id);
+        const input = await this.withCustomer(values, current);
         await this.assertRelations(input, current);
         const sentAt = input.noticeSentAt === undefined ? toDateStringOrNull(current.noticeSentAt) : input.noticeSentAt;
         this.assertNoticeDates(sentAt, input.noticeDeliveredAt ?? null);
@@ -242,6 +244,25 @@ export class LegalDebtService {
         }
         await this.repository.update(id, this.removed(actor));
         return current;
+    }
+
+    /**
+     * Borçlu yalnızca müşteri listesinden seçilir, adı kayıttan alınır. Borçlusu değişmeyen
+     * kayıt (Excel'den gelen, listede olmayan firma dahil) olduğu gibi düzenlenebilir.
+     */
+    private async withCustomer<T extends UpdateLegalDebtInput>(
+        input: T,
+        current?: { customerId: number | null; debtorName: string },
+    ): Promise<T> {
+        const customerId = input.customerId === undefined ? (current?.customerId ?? null) : input.customerId;
+        if (current && customerId === current.customerId) {
+            if (customerId !== null || input.debtorName.trim() === current.debtorName) {
+                return { ...input, customerId, debtorName: current.debtorName };
+            }
+        }
+        const customer = customerId === null ? null : await this.repository.findCustomer(customerId);
+        if (!customer) throw invalid("Borçlu müşteriyi müşteri listesinden seçin.", "LEGAL_DEBT_CUSTOMER");
+        return { ...input, customerId, debtorName: customer.name };
     }
 
     private data(input: UpdateLegalDebtInput) {
@@ -275,7 +296,7 @@ export class LegalDebtService {
     /** Değişmeyen avukat ve sorumluya bakılmaz: ayrılan kişinin dosyası yine düzenlenebilsin */
     private async assertRelations(
         input: UpdateLegalDebtInput,
-        current?: { companyId: number; lawyerId: number | null; collectorId: number | null; customerId: number | null },
+        current?: { companyId: number; lawyerId: number | null; collectorId: number | null },
     ): Promise<void> {
         const lawyerId = input.lawyerId === undefined ? (current?.lawyerId ?? null) : input.lawyerId;
         if (input.companyId !== current?.companyId || lawyerId !== current.lawyerId) {
@@ -287,13 +308,6 @@ export class LegalDebtService {
             !(await this.repository.countActiveUser(input.collectorId))
         ) {
             throw notFound("Tahsilat sorumlusu bulunamadı ya da pasif.");
-        }
-        if (
-            input.customerId &&
-            input.customerId !== current?.customerId &&
-            !(await this.repository.countCustomer(input.customerId))
-        ) {
-            throw notFound("Müşteri bulunamadı.");
         }
     }
 
