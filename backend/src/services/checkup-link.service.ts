@@ -78,7 +78,7 @@ export class CheckupLinkService {
     return link;
   }
 
-  async submit(token: string, payload: CheckupInput): Promise<void> {
+  async submit(token: string, payload: CheckupInput): Promise<number> {
     // Önce link "kullanıldı" yapılır: aynı anda iki gönderimden sadece biri geçer
     const { count } = await prisma.checkupFormLink.updateMany({
       where: usable(token),
@@ -101,6 +101,7 @@ export class CheckupLinkService {
         where: { tokenHash },
         data: { checkupId },
       });
+      return checkupId;
     } catch (error) {
       // Kayıt oluşmadıysa müşteri aynı linkle tekrar deneyebilsin
       await prisma.checkupFormLink.updateMany({

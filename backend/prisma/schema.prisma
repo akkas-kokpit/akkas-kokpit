@@ -2405,6 +2405,10 @@ enum AuditModule {
   ISG_TRACKING // İSG Takip: eğitim, makine, bakım ve kalibrasyon kayıtları
   LEGAL // Hukuk Takip: dava, avukat ve firma kayıtları
   PAYROLL // Bordro: Personel Parametreleri
+  ISG // Akkaş İSG: Firmalar, Ziyaret Takvimi, Plan Takibi
+  CHECKUP // Check-Up kayıtları, form linkleri ve raporları
+  REQUEST // Talepler
+  CHAT // KİS grupları (mesaj içeriği yazılmaz)
 }
 
 model AuditLog {
