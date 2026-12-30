@@ -185,6 +185,15 @@ function toEntryDto(entry: EntryRow) {
   };
 }
 
+/** Geri alma için: firmada ne, neyden neye değişti; giden uzmanda listelerin önceki hali */
+type IsgFirmChange = {
+  firmId: number;
+  field: "expert" | "visitor" | "physician";
+  from: number | string | null;
+  to: number | string | null;
+  lists?: { expertId: number; listed: boolean }[];
+};
+
 export class IsgService {
   /* ---------- Yetki ---------- */
 
@@ -1066,11 +1075,16 @@ export class IsgService {
       const firms = await prisma.isgFirm.findMany({ where: { id: { in: ids } }, select: ownerSelect });
       for (const firm of firms) this.assertFirmEditor(actor, firm);
     }
-    const { count } = await prisma.isgFirm.updateMany({
+    const physicianName = cleanText(input.physicianName);
+    const before = await prisma.isgFirm.findMany({
       where: { id: { in: ids } },
-      data: { physicianName: cleanText(input.physicianName) },
+      select: { id: true, physicianName: true },
     });
-    return { updated: count };
+    const { count } = await prisma.isgFirm.updateMany({ where: { id: { in: ids } }, data: { physicianName } });
+    const changes: IsgFirmChange[] = before
+      .filter((firm) => firm.physicianName !== physicianName)
+      .map((firm) => ({ firmId: firm.id, field: "physician", from: firm.physicianName, to: physicianName }));
+    return { updated: count, changes };
   }
 
   /**
@@ -1079,12 +1093,22 @@ export class IsgService {
    */
   async setVisitor(actor: IsgActor, input: { firmIds: number[]; expertId: number | null }) {
     const visitorId = await this.resolveAssignee(actor, input.expertId);
-    const updated = await prisma.$transaction(async (tx) => {
+    return prisma.$transaction(async (tx) => {
       const firms = await tx.isgFirm.findMany({
         where: { id: { in: [...new Set(input.firmIds)] } },
-        select: { id: true, visitorId: true },
+        select: { id: true, visitorId: true, listedBy: { select: { expertId: true } } },
       });
       const changed = firms.filter((firm) => firm.visitorId !== visitorId);
+      // Geri almada iki uzmanın listesi de önceki haline dönsün
+      const changes: IsgFirmChange[] = changed.map((firm) => ({
+        firmId: firm.id,
+        field: "visitor",
+        from: firm.visitorId,
+        to: visitorId,
+        lists: [firm.visitorId, visitorId]
+          .filter((id): id is number => id !== null)
+          .map((id) => ({ expertId: id, listed: firm.listedBy.some((row) => row.expertId === id) })),
+      }));
       const previous = changed.filter((firm) => firm.visitorId);
       if (previous.length) {
         await tx.isgListedFirm.deleteMany({
@@ -1098,9 +1122,8 @@ export class IsgService {
           skipDuplicates: true,
         });
       }
-      return firms.length;
+      return { updated: firms.length, changes };
     });
-    return { updated };
   }
 
   /**
@@ -1109,12 +1132,71 @@ export class IsgService {
    */
   async assignFirms(actor: IsgActor, input: { firmIds: number[]; expertId: number | null; alsoVisitor?: boolean }) {
     const expertId = await this.resolveAssignee(actor, input.expertId);
-    const { count } = await prisma.isgFirm.updateMany({
-      where: { id: { in: [...new Set(input.firmIds)] } },
-      data: { expertId },
-    });
-    if (input.alsoVisitor && expertId) await this.setVisitor(actor, { firmIds: input.firmIds, expertId });
-    return { updated: count };
+    const where = { id: { in: [...new Set(input.firmIds)] } };
+    const before = await prisma.isgFirm.findMany({ where, select: { id: true, expertId: true } });
+    const { count } = await prisma.isgFirm.updateMany({ where, data: { expertId } });
+    const changes: IsgFirmChange[] = before
+      .filter((firm) => firm.expertId !== expertId)
+      .map((firm) => ({ firmId: firm.id, field: "expert", from: firm.expertId, to: expertId }));
+    if (input.alsoVisitor && expertId) {
+      const visitor = await this.setVisitor(actor, { firmIds: input.firmIds, expertId });
+      changes.push(...visitor.changes);
+    }
+    return { updated: count, changes };
+  }
+
+  /**
+   * Atama, giden uzman ya da hekim değişikliğini geri alır. Firma o arada
+   * yeniden değiştirildiyse (başka biri) dokunulmaz, "skipped" olarak döner.
+   */
+  async restoreFirms(actor: IsgActor, input: { changes: IsgFirmChange[] }) {
+    const ids = [...new Set(input.changes.map((change) => change.firmId))];
+    if (!this.canAssign(actor)) {
+      if (input.changes.some((change) => change.field !== "physician")) {
+        throw new AppError("Firma atama yetkiniz yok.", {
+          statusCode: HTTP_STATUS.FORBIDDEN,
+          code: "ISG_ASSIGN_FORBIDDEN",
+        });
+      }
+      const firms = await prisma.isgFirm.findMany({ where: { id: { in: ids } }, select: ownerSelect });
+      for (const firm of firms) this.assertFirmEditor(actor, firm);
+    }
+
+    return prisma.$transaction(
+      async (tx) => {
+        const restored = new Set<number>();
+        for (const change of input.changes) {
+          const person = (value: number | string | null) => (typeof value === "number" ? value : null);
+          const text = (value: number | string | null) => (typeof value === "string" ? value : null);
+          const { firmId, from, to } = change;
+          const { count } =
+            change.field === "expert"
+              ? await tx.isgFirm.updateMany({
+                  where: { id: firmId, expertId: person(to) },
+                  data: { expertId: person(from) },
+                })
+              : change.field === "visitor"
+                ? await tx.isgFirm.updateMany({
+                    where: { id: firmId, visitorId: person(to) },
+                    data: { visitorId: person(from) },
+                  })
+                : await tx.isgFirm.updateMany({
+                    where: { id: firmId, physicianName: text(to) },
+                    data: { physicianName: text(from) },
+                  });
+          if (!count) continue;
+          restored.add(firmId);
+          if (change.field !== "visitor") continue;
+          for (const { expertId, listed } of change.lists ?? []) {
+            if (expertId !== person(from) && expertId !== person(to)) continue;
+            if (listed) await tx.isgListedFirm.createMany({ data: [{ expertId, firmId }], skipDuplicates: true });
+            else await tx.isgListedFirm.deleteMany({ where: { expertId, firmId } });
+          }
+        }
+        return { updated: restored.size, skipped: ids.length - restored.size };
+      },
+      { timeout: 60_000 },
+    );
   }
 
   /** Ziyareti olmayan firma silinir; olan firma "Hizmet bitti" yapılmalı */
