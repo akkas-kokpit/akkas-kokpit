@@ -5,19 +5,24 @@
 
 export type {
     CreateIsgCalibrationInput,
+    CreateIsgInsuranceInput,
     CreateIsgMachineInput,
     CreateIsgMaintenanceInput,
+    CreateIsgPeriodicControlInput,
     CreateIsgTrainingInput,
     CreateIsgTrainingTypeInput,
     UpdateIsgCalibrationInput,
+    UpdateIsgInsuranceInput,
     UpdateIsgMachineInput,
     UpdateIsgMaintenanceInput,
+    UpdateIsgPeriodicControlInput,
     UpdateIsgTrainingInput,
     UpdateIsgTrainingTypeInput,
 } from "../schemas/isg-tracking.schema.js";
 
-export type IsgMaintenanceType = "MONTHLY" | "ANNUAL" | "PERIODIC_CHECK" | "BREAKDOWN";
+export type IsgMaintenanceType = "MONTHLY" | "ANNUAL" | "BREAKDOWN";
 export type IsgCalibrationResult = "PASSED" | "FAILED";
+export type IsgPeriodicControlResult = "PASSED" | "FAILED";
 
 /** Yüklenmiş dosyanın özeti (dosyanın kendisi ayrı uçtan açılır) */
 export type IsgFileInfo = {
@@ -76,6 +81,31 @@ export type IsgCalibrationItem = {
     file: IsgFileInfo | null;
 };
 
+/** Periyodik kontrol (yasal muayene) */
+export type IsgPeriodicControlItem = {
+    id: number;
+    machineId: number;
+    controlDate: string;
+    result: IsgPeriodicControlResult;
+    nextDate: string | null;
+    performedBy: string | null;
+    reportNo: string | null;
+    note: string | null;
+    file: IsgFileInfo | null;
+};
+
+/** Sigorta poliçesi */
+export type IsgInsurancePolicyItem = {
+    id: number;
+    machineId: number;
+    insurer: string;
+    policyNo: string | null;
+    startDate: string;
+    endDate: string;
+    note: string | null;
+    file: IsgFileInfo | null;
+};
+
 /** Makine; bakım ve kalibrasyonlar tarihe göre yeniden eskiye sıralı */
 export type IsgMachineItem = {
     id: number;
@@ -89,11 +119,16 @@ export type IsgMachineItem = {
     warrantyMonths: number | null;
     warrantyEndDate: string | null;
     requiresCalibration: boolean;
+    requiresPeriodicControl: boolean;
     note: string | null;
     contract: IsgFileInfo | null;
     isActive: boolean;
     maintenances: IsgMaintenanceItem[];
     calibrations: IsgCalibrationItem[];
+    /** Yeniden eskiye */
+    periodicControls: IsgPeriodicControlItem[];
+    /** Başlangıcı yeniden eskiye; ilki geçerli poliçe */
+    insurancePolicies: IsgInsurancePolicyItem[];
 };
 
 /** Dosya açmak için gerekenler (controller dosyayı gönderir) */

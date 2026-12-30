@@ -91,6 +91,7 @@ const machineFields = {
     /** Garanti süresi (ay). Bitiş tarihi satın alma tarihinden hesaplanır. */
     warrantyMonths: months.nullable().optional(),
     requiresCalibration: z.boolean().optional(),
+    requiresPeriodicControl: z.boolean().optional(),
     note: optionalText(2000),
 };
 
@@ -116,7 +117,8 @@ export const updateIsgMachineSchema = z.object({
 
 /* ---------------------------------- Bakım ---------------------------------- */
 
-const maintenanceType = z.enum(["MONTHLY", "ANNUAL", "PERIODIC_CHECK", "BREAKDOWN"], {
+/** Periyodik kontrol bakım tipi değil; aşağıda ayrı uçları var */
+const maintenanceType = z.enum(["MONTHLY", "ANNUAL", "BREAKDOWN"], {
     message: "Bakım tipi seçiniz.",
 });
 
@@ -178,10 +180,80 @@ export const updateIsgCalibrationSchema = z.object({
         .strict(),
 });
 
+/* ----------------------------- Periyodik kontrol ----------------------------- */
+
+const controlResult = z.enum(["PASSED", "FAILED"], { message: "Sonuç seçiniz." });
+
+export const createIsgPeriodicControlSchema = z.object({
+    params: idParams,
+    body: z
+        .object({
+            controlDate: dateString,
+            result: controlResult,
+            nextDate: dateString.nullable().optional(),
+            performedBy: optionalText(200),
+            reportNo: optionalText(100),
+            note: optionalText(2000),
+        })
+        .strict(),
+});
+
+export const updateIsgPeriodicControlSchema = z.object({
+    params: idParams,
+    body: z
+        .object({
+            controlDate: dateString.optional(),
+            result: controlResult.optional(),
+            nextDate: dateString.nullable().optional(),
+            performedBy: optionalText(200),
+            reportNo: optionalText(100),
+            note: optionalText(2000),
+        })
+        .strict(),
+});
+
+/* ---------------------------------- Sigorta ---------------------------------- */
+
+export const createIsgInsuranceSchema = z.object({
+    params: idParams,
+    body: z
+        .object({
+            insurer: z.string().trim().min(1, "Sigorta şirketi zorunludur.").max(200),
+            policyNo: optionalText(100),
+            startDate: dateString,
+            endDate: dateString,
+            note: optionalText(2000),
+        })
+        .strict(),
+});
+
+export const updateIsgInsuranceSchema = z.object({
+    params: idParams,
+    body: z
+        .object({
+            insurer: z.string().trim().min(1, "Sigorta şirketi boş bırakılamaz.").max(200).optional(),
+            policyNo: optionalText(100),
+            startDate: dateString.optional(),
+            endDate: dateString.optional(),
+            note: optionalText(2000),
+        })
+        .strict(),
+});
+
 /* -------------------------------- Dosyalar -------------------------------- */
 
-/** trainings: sertifika, machines: satın alma sözleşmesi, maintenances / calibrations: form, sertifika */
-export const ISG_TRACKING_FILE_KINDS = ["trainings", "machines", "maintenances", "calibrations"] as const;
+/**
+ * trainings: sertifika, machines: satın alma sözleşmesi, maintenances: bakım formu,
+ * calibrations: kalibrasyon sertifikası, periodic-controls: kontrol raporu, insurances: poliçe
+ */
+export const ISG_TRACKING_FILE_KINDS = [
+    "trainings",
+    "machines",
+    "maintenances",
+    "calibrations",
+    "periodic-controls",
+    "insurances",
+] as const;
 export type IsgTrackingFileKind = (typeof ISG_TRACKING_FILE_KINDS)[number];
 
 export const isgTrackingFileSchema = z.object({
@@ -190,7 +262,8 @@ export const isgTrackingFileSchema = z.object({
 
 /* ---------------------------------- Excel ---------------------------------- */
 
-export const ISG_TRACKING_EXPORT_SHEETS = ["trainings", "machines", "maintenance"] as const;
+/** trainings: Personel Eğitimleri sekmesi, maintenance: Bakım ve Kalibrasyon sekmesi (makineler dahil) */
+export const ISG_TRACKING_EXPORT_SHEETS = ["trainings", "maintenance"] as const;
 export type IsgTrackingExportSheet = (typeof ISG_TRACKING_EXPORT_SHEETS)[number];
 
 export const exportIsgTrackingSchema = z.object({
@@ -207,3 +280,7 @@ export type CreateIsgMaintenanceInput = z.infer<typeof createIsgMaintenanceSchem
 export type UpdateIsgMaintenanceInput = z.infer<typeof updateIsgMaintenanceSchema>["body"];
 export type CreateIsgCalibrationInput = z.infer<typeof createIsgCalibrationSchema>["body"];
 export type UpdateIsgCalibrationInput = z.infer<typeof updateIsgCalibrationSchema>["body"];
+export type CreateIsgPeriodicControlInput = z.infer<typeof createIsgPeriodicControlSchema>["body"];
+export type UpdateIsgPeriodicControlInput = z.infer<typeof updateIsgPeriodicControlSchema>["body"];
+export type CreateIsgInsuranceInput = z.infer<typeof createIsgInsuranceSchema>["body"];
+export type UpdateIsgInsuranceInput = z.infer<typeof updateIsgInsuranceSchema>["body"];

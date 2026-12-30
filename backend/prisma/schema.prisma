@@ -5741,11 +5741,17 @@ model WorkTaskView {
 enum IsgMaintenanceType {
   MONTHLY // Aylık bakım
   ANNUAL // Yıllık bakım
-  PERIODIC_CHECK // Periyodik kontrol
   BREAKDOWN // Arıza bakımı
+  // Periyodik kontrol bakım tipi değil; ayrı takip edilir (IsgPeriodicControl)
 }
 
 enum IsgCalibrationResult {
+  PASSED // Uygun
+  FAILED // Uygun değil
+}
+
+/// Periyodik kontrol (yasal muayene) sonucu
+enum IsgPeriodicControlResult {
   PASSED // Uygun
   FAILED // Uygun değil
 }
@@ -5810,6 +5816,8 @@ model IsgMachine {
   warrantyEndDate     DateTime? @db.Date
   /// Kalibrasyon gerektiren makinelerde kayıt yoksa "Yapılmadı" görünür
   requiresCalibration Boolean   @default(false)
+  /// Periyodik kontrol gerektiren makinelerde kayıt yoksa "Yapılmadı" görünür
+  requiresPeriodicControl Boolean @default(false)
   note                String?   @db.Text
 
   /// Satın alma sözleşmesi
@@ -5824,8 +5832,10 @@ model IsgMachine {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  maintenances IsgMaintenance[]
-  calibrations IsgCalibration[]
+  maintenances      IsgMaintenance[]
+  calibrations      IsgCalibration[]
+  periodicControls  IsgPeriodicControl[]
+  insurancePolicies IsgInsurancePolicy[]
 
   @@index([isActive])
   @@index([warrantyEndDate])
@@ -6630,4 +6640,65 @@ model IsgFirmNickname {
 
   @@id([expertId, firmId])
   @@index([firmId])
+}
+
+/// Periyodik kontrol: İş Ekipmanları Yönetmeliği'ne göre yetkili kişi /
+/// akredite kuruluşça yapılan muayene. Durum son kayda göre hesaplanır.
+model IsgPeriodicControl {
+  id          Int                      @id @default(autoincrement())
+  machineId   Int
+  controlDate DateTime                 @db.Date
+  result      IsgPeriodicControlResult @default(PASSED)
+  /// Sonraki kontrol tarihi (+1 yıl önerilir; değiştirilebilir)
+  nextDate    DateTime?                @db.Date
+  /// Kontrolü yapan kişi / kuruluş
+  performedBy String?
+  reportNo    String?
+  note        String?                  @db.Text
+
+  fileName   String?
+  storedName String? @unique
+  mimeType   String?
+  size       Int?
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  machine IsgMachine @relation(fields: [machineId], references: [id], onDelete: Restrict)
+
+  @@index([machineId, deletedAt])
+  @@index([nextDate])
+}
+
+/// Sigorta poliçesi. Her yenilemede yeni kayıt girilir; makinenin sigorta
+/// durumu başlangıç tarihi en yeni poliçenin bitişine göre hesaplanır.
+model IsgInsurancePolicy {
+  id        Int      @id @default(autoincrement())
+  machineId Int
+  insurer   String
+  policyNo  String?
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  note      String?  @db.Text
+
+  fileName   String?
+  storedName String? @unique
+  mimeType   String?
+  size       Int?
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  machine IsgMachine @relation(fields: [machineId], references: [id], onDelete: Restrict)
+
+  @@index([machineId, deletedAt])
+  @@index([endDate])
 }
