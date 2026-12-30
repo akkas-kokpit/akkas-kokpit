@@ -105,7 +105,7 @@ export function RecipientPicker({
 
       <div
         className={cn(
-          "relative rounded-xl border border-input bg-background px-2 py-1.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40",
+          "relative rounded-xl border border-input bg-background px-2 py-1.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 lg:rounded-lg lg:py-px",
           invalid && "border-warning",
         )}
       >

@@ -115,7 +115,7 @@ export function RecentReports({
   return (
     <section
       aria-labelledby="recent-reports-title"
-      className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5"
+      className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 lg:relative lg:min-h-0 lg:flex-1 lg:gap-2 lg:overflow-y-auto lg:rounded-xl lg:p-3 lg:[&>*]:shrink-0"
     >
       <h2 id="recent-reports-title" className="text-base font-semibold">
         {isSearching ? "Arama sonuçları" : "Son raporların"}
@@ -172,7 +172,7 @@ export function RecentReports({
                   onClick={() => onSelect(report.reportDate, report.id)}
                   aria-current={isSelected ? "date" : undefined}
                   className={cn(
-                    "flex w-full flex-col gap-1 rounded-xl px-3 py-3 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    "flex w-full flex-col gap-1 rounded-xl px-3 py-3 text-left transition-colors lg:gap-0.5 lg:rounded-lg lg:py-1.5 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                     isSelected && "bg-secondary",
                   )}
                 >

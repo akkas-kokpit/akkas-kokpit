@@ -106,7 +106,8 @@ export function ReportEditor({
         "aria-multiline": "true",
         "aria-invalid": String(invalid),
         ...(labelledBy ? { "aria-labelledby": labelledBy } : {}),
-        class: "min-h-[180px] px-4 py-3 outline-none",
+        class:
+          "min-h-[180px] px-4 py-3 outline-none lg:min-h-full lg:px-3 lg:py-2",
         // Tarayıcının Türkçe yazım denetimi: hatalı kelimenin altı çizilir
         spellcheck: "true",
         lang: "tr",
@@ -136,7 +137,7 @@ export function ReportEditor({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-xl border border-input bg-background transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40",
+        "overflow-hidden rounded-xl border border-input bg-background transition-colors lg:flex lg:flex-[1_0_auto] lg:flex-col lg:rounded-lg focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40",
         invalid && "border-warning",
       )}
     >
@@ -165,9 +166,13 @@ export function ReportEditor({
         </>
       )}
 
+      {/*
+        Bilgisayarda yazı alanı ekranda kalan boşluk kadardır; uzun raporda
+        yalnız burası kayar, "Gönder" düğmesi hep görünür.
+      */}
       <EditorContent
         editor={editor}
-        className="report-content text-base leading-relaxed sm:text-[15px]"
+        className="report-content text-base leading-relaxed sm:text-[15px] md:text-[13px] lg:relative lg:min-h-[160px] lg:flex-[1_1_160px] lg:overflow-y-auto"
       />
     </div>
   );
