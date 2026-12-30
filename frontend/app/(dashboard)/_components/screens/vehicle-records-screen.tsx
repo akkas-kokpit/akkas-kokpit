@@ -219,20 +219,20 @@ export function VehicleRecordsScreen({ vehicleId, initialVehicleId, upcoming = f
     catch (err) { setNotice(err instanceof Error ? err.message : "Kayıt silinemedi."); }
     finally { operation.current = false; setBusy(false); }
   }
-  if (loading) return <p role="status" className="text-sm text-muted-foreground">Araç bilgileri yükleniyor…</p>;
+  if (loading) return <p role="status" className="page-fit text-sm text-muted-foreground">Araç bilgileri yükleniyor…</p>;
   if (error) return <div role="alert" className="rounded-xl border border-warning-border bg-warning-muted p-5">{error}</div>;
-  return <div className="flex w-full min-w-0 max-w-none flex-col gap-2">
+  return <div className="person-card-scale page-fit flex w-full min-w-0 max-w-none flex-col gap-2">
     {notice && <p role="status" className="rounded-lg bg-secondary p-3 text-sm">{notice}</p>}
     <header className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <Link href="/araclar" aria-label="Araçlara dön" className="inline-flex size-9 items-center justify-center rounded-md border border-border bg-card"><ArrowLeft className="size-4" /></Link>
-        <h1 className="text-lg font-semibold tracking-tight">{upcoming ? "Yaklaşanlar" : vehicle?.plate ?? "Araç bulunamadı"}</h1>
+        <h1 className="text-lg font-semibold tracking-tight md:text-[18px]">{upcoming ? "Yaklaşanlar" : vehicle?.plate ?? "Araç bulunamadı"}</h1>
         <span className={cn("text-xs text-muted-foreground", !upcoming && "hidden sm:inline")}>{upcoming ? "Filo takvimi" : [vehicle?.brandModel, firmOf(vehicle)].filter(Boolean).join(" · ")}</span>
       </div>
       <div className="flex items-center gap-2">{!upcoming && <VehicleAlertsBell entries={bellEntries} vehicles={vehicles} scope={vehicle?.plate ?? ""} />}{vehicleId !== undefined && <Link href="/arac-yaklasanlar" aria-label="Yaklaşanlar" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs"><CalendarClock className="size-3.5" /><span className="hidden sm:inline">Yaklaşanlar</span></Link>}{!upcoming && vehicle && canManage && <Button className="h-9 px-2.5 text-xs" onClick={() => open(tab === "Genel" ? "Poliçeler" : tab)}><Plus className="size-3.5" />Kayıt ekle</Button>}</div>
     </header>
     {upcoming ? <>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{counts.map(c => <button key={c.id} type="button" aria-pressed={filter === c.id} onClick={() => setFilter(c.id)} className={cn("rounded-lg border bg-card px-3 py-1.5 text-left transition-colors", filter === c.id ? "border-ring ring-1 ring-ring" : "border-border hover:bg-secondary/40")}><span className="block truncate text-xs text-muted-foreground">{c.label}</span><strong className={cn("block text-lg font-semibold tabular-nums", c.count > 0 && c.tone === "late" && "text-destructive", c.count > 0 && c.tone === "warn" && "text-warning")}>{c.count}</strong></button>)}</div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{counts.map(c => <button key={c.id} type="button" aria-pressed={filter === c.id} onClick={() => setFilter(c.id)} className={cn("rounded-lg border bg-card px-3 py-1.5 text-left transition-colors lg:flex lg:items-center lg:justify-between lg:gap-2", filter === c.id ? "border-ring ring-1 ring-ring" : "border-border hover:bg-secondary/40")}><span className="block truncate text-xs text-muted-foreground">{c.label}</span><strong className={cn("block text-lg font-semibold tabular-nums", c.count > 0 && c.tone === "late" && "text-destructive", c.count > 0 && c.tone === "warn" && "text-warning")}>{c.count}</strong></button>)}</div>
       <div className="flex flex-wrap gap-2">
         <label className="flex min-w-[240px] max-w-md flex-1 items-center gap-2 rounded-lg border border-input bg-card px-3"><Search className="size-4 text-subtle" /><input aria-label="Plaka, araç veya firma ara" placeholder="Plaka, araç veya firma ara" value={query} onChange={e => setQuery(e.target.value)} className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none" /></label>
         <label className="sr-only" htmlFor="upcoming-firm">Firmaya göre filtrele</label>
@@ -242,13 +242,14 @@ export function VehicleRecordsScreen({ vehicleId, initialVehicleId, upcoming = f
           <option value="none">Firması girilmemiş</option>
         </select>
       </div>
-      <section className="overflow-hidden rounded-xl border border-border bg-card">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-3 py-2">
+      <section className="overflow-hidden rounded-xl border border-border bg-card lg:flex lg:min-h-0 lg:flex-col">
+        <div className="flex shrink-0 flex-wrap items-baseline justify-between gap-2 border-b border-border px-3 py-2">
           <h2 className="text-sm font-semibold">{counts.find(c => c.id === filter)?.label}</h2>
           <p className="text-xs text-subtle">Ödenmiş vergiler ve yerine yenisi girilmiş poliçe/muayeneler listelenmez</p>
         </div>
-        <>
-          <div className="hidden grid-cols-[120px_minmax(0,1fr)_minmax(0,1.6fr)_96px_130px_36px] gap-x-3 border-b border-border bg-secondary/20 px-3 py-1.5 text-[11px] font-medium text-subtle sm:grid"><span>Plaka</span><span>Araç · firma</span><span>Kayıt</span><span>Tarih</span><span>Durum</span><span /></div>
+        {/* Bilgisayarda yalnız liste kayar, sütun başlıkları üstte kalır */}
+        <div className="lg:min-h-0 lg:overflow-y-auto">
+          <div className="hidden grid-cols-[120px_minmax(0,1fr)_minmax(0,1.6fr)_96px_130px_36px] gap-x-3 border-b border-border bg-secondary/20 px-3 py-1.5 text-[11px] font-medium text-subtle sm:grid lg:sticky lg:top-0 lg:z-10 lg:bg-secondary"><span>Plaka</span><span>Araç · firma</span><span>Kayıt</span><span>Tarih</span><span>Durum</span><span /></div>
           {filtered.map(e => {
             const v = vehicleOf(e.vehicleId); return <div key={e.id} className="grid items-center gap-x-3 gap-y-1 border-b border-secondary px-3 py-1.5 last:border-0 sm:grid-cols-[120px_minmax(0,1fr)_minmax(0,1.6fr)_96px_130px_36px]">
               {v ? <Link href={`/arac-kayitlari-onizleme?arac=${v.id}`} title={`${v.plate} aracının bütün kayıtları`} className="w-fit rounded-[4px] ring-offset-2 ring-offset-card transition-shadow hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"><PlateBadge plate={v.plate} /></Link> : <span />}
@@ -259,10 +260,11 @@ export function VehicleRecordsScreen({ vehicleId, initialVehicleId, upcoming = f
               <button type="button" aria-label={`${v?.plate ?? ""} ${e.kind} kaydını aç`} disabled={!canManage || busy} onClick={() => { setSelected(e.vehicleId); open(e.kind, e); }} className="inline-flex size-8 items-center justify-center justify-self-end rounded-md border border-border hover:bg-secondary disabled:opacity-40"><ArrowUpRight className="size-4" /></button>
             </div>;
           })}
-        </>
+        </div>
         {filtered.length === 0 && <p className="p-5 text-center text-sm text-muted-foreground">Bu filtreye uygun kayıt yok.</p>}</section>
     </> : vehicle ? <>
-      <details ref={vehiclePicker} className="relative z-20 w-full sm:max-w-md" onKeyDown={event => { if (event.key === "Escape" && vehiclePicker.current) { vehiclePicker.current.open = false; vehiclePicker.current.querySelector("summary")?.focus(); } }}>
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+      <details ref={vehiclePicker} className="relative z-20 w-full sm:max-w-md lg:w-72 lg:shrink-0" onKeyDown={event => { if (event.key === "Escape" && vehiclePicker.current) { vehiclePicker.current.open = false; vehiclePicker.current.querySelector("summary")?.focus(); } }}>
         <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-input bg-card px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
           <span className="shrink-0 text-subtle">Araç seç</span><span className="min-w-0 flex-1 truncate font-semibold">{vehicle.plate} · {vehicle.brandModel}</span>{!vehicle.isActive && <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground sm:hidden">Pasif</span>}<span aria-hidden>▾</span>
         </summary>
@@ -272,9 +274,10 @@ export function VehicleRecordsScreen({ vehicleId, initialVehicleId, upcoming = f
             {!vehicles.some(item => `${item.plate} ${item.brandModel}`.toLocaleLowerCase("tr-TR").replace(/\s/g, "").includes(vehicleQuery.toLocaleLowerCase("tr-TR").replace(/\s/g, ""))) && <p className="px-3 py-4 text-xs text-subtle">Aramaya uygun araç yok.</p>}</div>
         </div>
       </details>
-      <section className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-border bg-card px-3 py-2 xl:grid-cols-[1fr_2fr_1fr_1fr]"><div className="hidden items-start gap-3 sm:flex"><span className="rounded-md bg-secondary p-1.5"><Car className="size-5" /></span><div><p className="text-xs text-subtle">Araç</p><p className="mt-1 font-semibold">{vehicle.brandModel}</p><span className="text-xs text-emerald-700 dark:text-emerald-300">{vehicle.isActive ? "Aktif" : "Pasif"}</span></div></div><FirmSelect disabled={!canManage || busy} vehicle={vehicle} value={firmOf(vehicle)} onChange={firm => changeFirm(vehicle, firm)} /><AssignmentCell vehicle={vehicle} info={assignmentInfo?.vehicleId === vehicle.id ? assignmentInfo : null} /><Identity label="Kayıt özeti" value={`${records.length} kayıt · ${records.filter(e => e.values.due && !e.values.paid && !isRenewed(e, records) && remaining(e.values.due) < 0).length} geciken`} /></section>
+      <section className="grid grid-cols-2 gap-x-4 gap-y-2 lg:min-w-0 lg:flex-1 lg:grid-cols-[1fr_2fr_1fr_1fr] rounded-lg border border-border bg-card px-3 py-2"><div className="hidden items-start gap-3 sm:flex"><span className="rounded-md bg-secondary p-1.5"><Car className="size-5" /></span><div><p className="text-xs text-subtle">Araç</p><p className="mt-1 font-semibold">{vehicle.brandModel}</p><span className="text-xs text-emerald-700 dark:text-emerald-300">{vehicle.isActive ? "Aktif" : "Pasif"}</span></div></div><FirmSelect disabled={!canManage || busy} vehicle={vehicle} value={firmOf(vehicle)} onChange={firm => changeFirm(vehicle, firm)} /><AssignmentCell vehicle={vehicle} info={assignmentInfo?.vehicleId === vehicle.id ? assignmentInfo : null} /><Identity label="Kayıt özeti" value={`${records.length} kayıt · ${records.filter(e => e.values.due && !e.values.paid && !isRenewed(e, records) && remaining(e.values.due) < 0).length} geciken`} /></section>
+      </div>
       <div className="flex flex-wrap items-center gap-2"><div role="group" aria-label="Kayıt türüne göre filtrele" className="flex min-w-0 max-w-full flex-1 gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1">{(["Genel", ...kinds] as const).map(k => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); if (k !== "Genel") setClosedKinds(current => current.filter(item => item !== k)); }} className={cn("min-h-9 shrink-0 rounded-md px-2.5 text-xs transition-colors", tab === k ? "bg-secondary font-semibold" : "text-muted-foreground hover:bg-secondary/50")}>{k === "Genel" ? "Tüm kayıtlar" : k}<span className="ml-1.5 text-subtle">{k === "Genel" ? records.length : records.filter(e => e.kind === k).length}</span></button>)}</div>{tab === "Genel" && <button type="button" onClick={() => setClosedKinds(closedKinds.length > 0 ? [] : [...kinds])} className="h-9 shrink-0 rounded-md border border-border bg-card px-2.5 text-xs text-muted-foreground hover:text-foreground">{closedKinds.length > 0 ? "Tümünü aç" : "Tümünü kapat"}</button>}</div>
-      <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:relative lg:min-h-0 lg:auto-rows-max lg:overflow-y-auto xl:grid-cols-3">
         {[...kinds].filter(kind => tab === "Genel" || kind === tab)
           .map(kind => {
             const rows = records.filter(e => e.kind === kind);

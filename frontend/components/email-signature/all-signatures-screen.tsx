@@ -156,7 +156,7 @@ export function AllSignaturesScreen() {
     }, []);
 
     return (
-        <div className="person-card-scale signature-fit flex flex-col gap-4 lg:gap-2">
+        <div className="person-card-scale page-fit flex flex-col gap-4 lg:gap-2">
             <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-baseline lg:gap-2">
                     <h1 className="truncate text-lg font-semibold tracking-tight md:text-[18px]">Mail İmzaları</h1>
