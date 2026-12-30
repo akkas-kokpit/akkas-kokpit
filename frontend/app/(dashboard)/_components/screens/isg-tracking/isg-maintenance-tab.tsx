@@ -110,6 +110,15 @@ const MAINTENANCE_LABELS: Partial<Record<DueStatus, string>> = {
   OVERDUE: "Gecikti",
 };
 
+/*
+ * Makine tablosu Excel gibi ızgaralı: her sütunun arasında dikey çizgi, satır
+ * aralarında yatay çizgi (tbody divide-y). Yalnızca bu tablo; açılan geçmiş
+ * tabloları ve Personel Eğitimleri tablosu sade kalır.
+ */
+const GRID_CELL = "border-r border-border last:border-r-0";
+const gridThClass = cn(thClass, GRID_CELL, "border-b-2");
+const gridTdClass = cn(tdClass, GRID_CELL);
+
 /** "Toyota 8FBE18 · SN TY-458921" */
 export function machineSubtitle(machine: IsgMachine): string {
   const name = [machine.brand, machine.model].filter(Boolean).join(" ");
@@ -629,14 +638,14 @@ export function MaintenanceTab({
         <table className="w-full min-w-[1180px] text-sm">
           <thead className="border-b border-border bg-secondary/40">
             <tr>
-              <th className={thClass}>Makine</th>
-              <th className={thClass}>Garanti</th>
-              <th className={thClass}>Sigorta</th>
-              <th className={thClass}>Sonraki bakım</th>
-              <th className={thClass}>Periyodik kontrol</th>
-              <th className={thClass}>Kalibrasyon</th>
+              <th className={gridThClass}>Makine</th>
+              <th className={gridThClass}>Garanti</th>
+              <th className={gridThClass}>Sigorta</th>
+              <th className={gridThClass}>Sonraki bakım</th>
+              <th className={gridThClass}>Periyodik kontrol</th>
+              <th className={gridThClass}>Kalibrasyon</th>
               {canManage && (
-                <th className={thClass}>
+                <th className={gridThClass}>
                   <span className="sr-only">İşlemler</span>
                 </th>
               )}
@@ -668,7 +677,7 @@ export function MaintenanceTab({
                 return (
                   <Fragment key={machine.id}>
                     <tr className={cn(DUE_ROW_CLASS[rowStatus], !machine.isActive && "opacity-70")}>
-                      <td className={tdClass}>
+                      <td className={gridTdClass}>
                         <button
                           type="button"
                           aria-expanded={isOpen}
@@ -697,10 +706,10 @@ export function MaintenanceTab({
                           </span>
                         </button>
                       </td>
-                      <td className={tdClass}>
+                      <td className={gridTdClass}>
                         <DueDate value={machine.warrantyEndDate} status={s.warranty} labels={WARRANTY_LABELS} />
                       </td>
-                      <td className={tdClass}>
+                      <td className={gridTdClass}>
                         {policy ? (
                           <>
                             <DueDate value={policy.endDate} status={s.insurance} labels={INSURANCE_LABELS} />
@@ -710,7 +719,7 @@ export function MaintenanceTab({
                           <span className="text-sm text-muted-foreground">Poliçe yok</span>
                         )}
                       </td>
-                      <td className={tdClass}>
+                      <td className={gridTdClass}>
                         <DueDate value={s.nextMaintenance} status={s.maintenance} labels={MAINTENANCE_LABELS} />
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           {last
@@ -718,14 +727,14 @@ export function MaintenanceTab({
                             : "Bakım kaydı yok"}
                         </p>
                       </td>
-                      <td className={tdClass}>
+                      <td className={gridTdClass}>
                         <CheckCell state={s.periodic} />
                       </td>
-                      <td className={tdClass}>
+                      <td className={gridTdClass}>
                         <CheckCell state={s.calibration} />
                       </td>
                       {canManage && (
-                        <td className={cn(tdClass, "whitespace-nowrap")}>
+                        <td className={cn(gridTdClass, "whitespace-nowrap")}>
                           <div className="flex items-center justify-end gap-1">
                             {machine.isActive && (
                               <AddMenu onPick={(kind) => setDialog({ kind, machine, record: null })} />
