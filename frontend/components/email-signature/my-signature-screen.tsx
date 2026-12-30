@@ -113,8 +113,8 @@ export function MySignatureScreen() {
     }, [load]);
 
     return (
-        <div className="flex flex-col gap-3">
-            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Mail imzam</h1>
+        <div className="person-card-scale flex flex-col gap-3">
+            <h1 className="text-xl font-semibold tracking-tight md:text-[18px]">Mail imzam</h1>
 
             {error ? (
                 <div

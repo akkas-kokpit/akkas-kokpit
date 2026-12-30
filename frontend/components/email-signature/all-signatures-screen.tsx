@@ -156,10 +156,10 @@ export function AllSignaturesScreen() {
     }, []);
 
     return (
-        <div className="flex flex-col gap-4">
+        <div className="person-card-scale flex flex-col gap-4">
             <div className="flex items-center justify-between gap-3 sm:items-end">
                 <div className="flex min-w-0 flex-col gap-0.5">
-                    <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl">Mail İmzaları</h1>
+                    <h1 className="truncate text-lg font-semibold tracking-tight md:text-[18px]">Mail İmzaları</h1>
                     <p className="hidden text-[13px] text-muted-foreground sm:block">
                         Çalışanların imzaları kişi kartlarından otomatik oluşur.
                     </p>
@@ -168,7 +168,7 @@ export function AllSignaturesScreen() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-8 gap-1.5"
+                    className="h-8 gap-1.5 md:text-xs"
                     disabled={refreshing}
                     onClick={() => void load()}
                 >
@@ -662,7 +662,7 @@ function PreviewCard({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-8 gap-1.5"
+                        className="h-8 gap-1.5 md:text-xs"
                         disabled={!image}
                         onClick={() => image && downloadDataUrl(image.imageUrl, image.fileName)}
                     >
@@ -673,7 +673,7 @@ function PreviewCard({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-8 gap-1.5"
+                        className="h-8 gap-1.5 md:text-xs"
                         onClick={() => void onCopy()}
                     >
                         {copied ? (
