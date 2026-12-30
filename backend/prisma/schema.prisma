@@ -6397,7 +6397,9 @@ model LegalDebt {
   result         LegalDebtResult?
   customerStatus LegalCustomerStatus?
   noticeDelivery LegalNoticeDelivery?
-  /// İhtarın gönderildiği tarih (ihtar aşamasının tarihiyle aynı tutulur)
+  /// İhtarın üzerindeki tarih (ihtar aşamasının tarihiyle aynı tutulur)
+  noticeDate        DateTime? @db.Date
+  /// İhtarın gönderildiği tarih
   noticeSentAt      DateTime? @db.Date
   /// Tebliğ edildiği tarih; yalnızca noticeDelivery = DELIVERED iken
   noticeDeliveredAt DateTime? @db.Date

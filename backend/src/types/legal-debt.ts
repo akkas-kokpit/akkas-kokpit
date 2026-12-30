@@ -30,6 +30,8 @@ export type LegalDebtItem = {
     result: LegalDebtResult | null;
     customerStatus: LegalCustomerStatus | null;
     noticeDelivery: LegalNoticeDelivery | null;
+    /** İhtarın üzerindeki tarih; ihtar aşamasının tarihiyle aynıdır */
+    noticeDate: string | null;
     noticeSentAt: string | null;
     noticeDeliveredAt: string | null;
     noticeAmount: number | null;
