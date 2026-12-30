@@ -737,6 +737,10 @@ export const workplaceSchema = z.object({
     bankIban: text(40)
       .transform(digitsOnlyIban)
       .refine((v) => v === null || /^TR\d{24}$/.test(v), "Firma hesabı IBAN'ı TR ile başlayan 26 karakter olmalıdır."),
+    // Banka maaş dosyası (Garanti BBVA): kurum kodu, şube kodu, hesap no (yalnız rakam)
+    bankCorporateCode: text(20).refine((v) => v === null || /^\d{1,20}$/.test(v), "Kurum kodu yalnız rakam olmalıdır.").optional().transform((v) => v ?? null),
+    bankBranchCode: text(10).refine((v) => v === null || /^\d{1,10}$/.test(v), "Şube kodu yalnız rakam olmalıdır.").optional().transform((v) => v ?? null),
+    bankAccountNo: text(20).refine((v) => v === null || /^\d{1,20}$/.test(v), "Hesap no yalnız rakam olmalıdır.").optional().transform((v) => v ?? null),
   }),
 });
 

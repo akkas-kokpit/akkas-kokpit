@@ -26,6 +26,9 @@ export type WorkplaceInput = {
   address: string | null;
   bankName: string | null;
   bankIban: string | null;
+  bankCorporateCode: string | null;
+  bankBranchCode: string | null;
+  bankAccountNo: string | null;
 };
 
 export type WorkplaceInfo = Omit<WorkplaceInput, "companyId">;
@@ -37,6 +40,9 @@ const EMPTY: WorkplaceInfo = {
   address: null,
   bankName: null,
   bankIban: null,
+  bankCorporateCode: null,
+  bankBranchCode: null,
+  bankAccountNo: null,
 };
 
 function pick(row: WorkplaceInfo | null | undefined): WorkplaceInfo {
@@ -48,6 +54,9 @@ function pick(row: WorkplaceInfo | null | undefined): WorkplaceInfo {
     address: row.address,
     bankName: row.bankName,
     bankIban: row.bankIban,
+    bankCorporateCode: row.bankCorporateCode,
+    bankBranchCode: row.bankBranchCode,
+    bankAccountNo: row.bankAccountNo,
   };
 }
 
