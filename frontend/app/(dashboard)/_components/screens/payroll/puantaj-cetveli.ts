@@ -6,7 +6,7 @@ import { MONTH_NAMES, type TimesheetChart } from "@/lib/payroll";
  * elle değiştirilirse toplamlar ve renkler kendiliğinden güncellenir.
  */
 const LEGEND =
-  "Kodlar: X = çalıştı · İ = yıllık/ücretli izin · Ü = ücretsiz izin · R = raporlu · T = hafta tatili · RT = resmi tatil · D = devamsız";
+  "Sayı = çalışılan net saat (ÇSYS, molalar düşülmüş) · İ = yıllık/ücretli izin · Ü = ücretsiz izin · R = raporlu · T = hafta tatili · RT = resmi tatil · D = devamsız";
 const WEEKDAYS = ["Pz", "Pt", "Sa", "Ça", "Pe", "Cu", "Ct"];
 const COLORS: Record<string, string> = { İ: "FFDDEBF7", Ü: "FFFCE4D6", R: "FFFFF2CC", T: "FFEDEDED", RT: "FFE2D9F3", D: "FFF8CBAD" };
 
@@ -29,13 +29,14 @@ export async function downloadTimesheetChart(chart: TimesheetChart) {
   const dayCol = (day: number) => 3 + day; // D = 1. gün
   const first = colName(dayCol(1));
   const last = colName(dayCol(31));
-  const sumCols = ["Çalışılan", "İzin", "Rapor", "Tatil", "Devamsız", "Ücretli gün"];
+  const sumCols = ["Çalışılan", "Toplam saat", "İzin", "Rapor", "Tatil", "Devamsız", "Ücretli gün"];
 
   sheet.getColumn(1).width = 5;
   sheet.getColumn(2).width = 26;
   sheet.getColumn(3).width = 16;
   for (let day = 1; day <= 31; day += 1) sheet.getColumn(dayCol(day)).width = 3.6;
-  for (let i = 1; i <= 6; i += 1) sheet.getColumn(dayCol(31) + i).width = 11;
+  for (let day = 1; day <= 31; day += 1) sheet.getColumn(dayCol(day)).width = 4.6;
+  for (let i = 1; i <= sumCols.length; i += 1) sheet.getColumn(dayCol(31) + i).width = 11;
 
   sheet.getCell("A1").value = `AYLIK PUANTAJ CETVELİ — ${MONTH_NAMES[chart.month - 1]} ${chart.year}`;
   sheet.getCell("A1").font = { bold: true, size: 13 };
@@ -78,12 +79,14 @@ export async function downloadTimesheetChart(chart: TimesheetChart) {
     line.getCell(3).value = row.department ?? "";
     row.codes.forEach((code, i) => {
       const cell = line.getCell(dayCol(i + 1));
-      cell.value = code || null;
+      cell.value = code === "" ? null : code;
       cell.alignment = { horizontal: "center" };
     });
     const range = `${first}${r}:${last}${r}`;
-    const [w, iz, rap, tat, dev, ucr] = sumCols.map((_, i) => colName(dayCol(31) + 1 + i));
-    line.getCell(`${w}`).value = { formula: `COUNTIF(${range},"X")` };
+    const [w, saat, iz, rap, tat, dev, ucr] = sumCols.map((_, i) => colName(dayCol(31) + 1 + i));
+    // Çalışılan gün: saat yazan günler (ÇSYS dışı kişide X)
+    line.getCell(`${w}`).value = { formula: `COUNT(${range})+COUNTIF(${range},"X")` };
+    line.getCell(`${saat}`).value = { formula: `SUM(${range})` };
     line.getCell(`${iz}`).value = { formula: `COUNTIF(${range},"İ")+COUNTIF(${range},"Ü")` };
     line.getCell(`${rap}`).value = { formula: `COUNTIF(${range},"R")` };
     line.getCell(`${tat}`).value = { formula: `COUNTIF(${range},"T")+COUNTIF(${range},"RT")` };
