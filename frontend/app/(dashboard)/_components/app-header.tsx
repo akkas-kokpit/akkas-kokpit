@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -22,6 +22,7 @@ import {
   type NavigationSection,
 } from "../_lib/navigation";
 import { canSeeNavItem, useRecordAccess } from "../_lib/record-access";
+import { BackButton } from "./back-button";
 import { BrandMark } from "./brand-mark";
 import { UserMenu } from "./user-menu";
 import { HeaderNotifications } from "./header-notifications";
@@ -299,6 +300,12 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
     // Üst çubuk sidebar ile aynı koyu renk
     <header className="sticky top-0 z-40 border-b border-sidebar-border bg-sidebar text-sidebar-foreground">
       <div className="flex h-[60px] items-center justify-between gap-2 px-3 sm:h-14 sm:gap-3 sm:px-8 md:h-20">
+        {/* Geri: uygulama içinde önceki sayfa (PWA'da tarayıcı geri tuşu yok) */}
+        {!standalone && (
+          <Suspense fallback={null}>
+            <BackButton />
+          </Suspense>
+        )}
         <div className={cn("flex shrink-0 items-center gap-1 sm:gap-2", !standalone && "md:hidden")}>
           {/* Telefonda menü butonu */}
           {visibleItems.length > 0 && (
