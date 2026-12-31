@@ -421,12 +421,12 @@ function RoleForm({
             </span>
           )}
           {!locked && isMine && (
-            <span>Bu rol sende de var. İzinlerini başka bir yetkili değiştirmeli.</span>
-          )}
-          {!locked && permissions.includes("permissions:manage") && (
-            <span className="text-warning">
-              Bu roldekiler yetkilendirme yapabilir; Admin rolüne ve kendi yetkilerine dokunamazlar.
+            <span>
+              Bu rol sende olduğu için izinlerini değiştiremezsin. Başka bir yetkili değiştirebilir.
             </span>
+          )}
+          {!locked && !isMine && permissions.includes("permissions:manage") && (
+            <span className="text-warning">Bu roldeki kişiler başkalarına yetki verebilir.</span>
           )}
         </div>
       )}
