@@ -159,6 +159,11 @@ const ACTION_PERMISSIONS = {
     group: "Tahsilat",
     note: "Cari Borçlar'da DİA bakiye Excel'ini yükleme. Sayfayı açmak için \"Cari borçları görüntüle\" de verilmeli",
   },
+  "receivables:contact-delete-approve": {
+    label: "Tahsilat: firma kişisi silme onayı",
+    group: "Tahsilat",
+    note: "Cari Borçlar → İletişim'de firma kaydındaki bir kişi (DİA cari kartı, ziyaret, Check-Up) için açılan silme taleplerini onaylar ya da reddeder; talep açılınca telefon bildirimi ve e-posta gelir. Onaylanınca kişi firma kaydından, ziyaret / Check-Up / teklif önerilerinden de silinir",
+  },
   "receivables:view-all": {
     label: "Tahsilat yöneticisi (tüm firmalar ve genel ayarlar)",
     group: "Tahsilat",

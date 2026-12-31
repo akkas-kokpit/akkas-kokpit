@@ -1295,7 +1295,8 @@ const userName = (u: { firstName: string; lastName: string } | null) =>
  * Firma kaydındaki (Kişiler) görüşülen kişiler: müşteri ziyareti, Check-Up ve DİA cari kartından
  * aktarılanlar. Firma, son yüklemelerdeki eşleşmeden (cari kodu → Kokpit firması) bulunur.
  */
-async function registryContactsOf(db: Db, firmRef: string) {
+/** Cari Borçlar firmasının Kişiler'deki firma kaydı (Customer.id); bulunamazsa undefined */
+export async function firmCustomerId(db: Db, firmRef: string) {
   const balance = await db.receivableBalance.findFirst({
     where: { firmKey: { startsWith: `${firmRef}|` }, customerId: { not: null } },
     orderBy: { id: "desc" },
@@ -1311,12 +1312,31 @@ async function registryContactsOf(db: Db, firmRef: string) {
     });
     customerId = code?.customer.mergedIntoId ?? code?.customer.id;
   }
+  return customerId;
+}
+
+async function registryContactsOf(db: Db, firmRef: string) {
+  const customerId = await firmCustomerId(db, firmRef);
   if (!customerId) return [];
   const rows = await db.customerContact.findMany({
     where: { customerId },
     orderBy: { lastSeenAt: "desc" },
     take: 40,
-    select: { id: true, fullName: true, role: true, phone: true, email: true, sourceType: true, lastSeenAt: true },
+    select: {
+      id: true,
+      fullName: true,
+      role: true,
+      phone: true,
+      email: true,
+      sourceType: true,
+      lastSeenAt: true,
+      // Onay bekleyen silme talebi (en fazla bir tane açık olur)
+      deleteRequests: {
+        where: { status: "PENDING" },
+        take: 1,
+        select: { id: true, reason: true, createdAt: true, requestedBy: { select: { firstName: true, lastName: true } } },
+      },
+    },
   });
   return rows.map((c) => ({
     id: c.id,
@@ -1327,6 +1347,16 @@ async function registryContactsOf(db: Db, firmRef: string) {
     source: c.sourceType,
     /** DİA kişilerinin tarihi anlamlı değil (2000) */
     seenAt: c.sourceType === "CARI" ? null : c.lastSeenAt.toISOString(),
+    deleteRequest: c.deleteRequests[0]
+      ? {
+          id: c.deleteRequests[0].id,
+          reason: c.deleteRequests[0].reason,
+          requestedAt: c.deleteRequests[0].createdAt.toISOString(),
+          requestedBy: c.deleteRequests[0].requestedBy
+            ? `${c.deleteRequests[0].requestedBy.firstName} ${c.deleteRequests[0].requestedBy.lastName}`
+            : null,
+        }
+      : null,
   }));
 }
 

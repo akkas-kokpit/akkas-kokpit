@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Plus, Star, Trash2, UserPlus } from "lucide-react";
+import { Clock, Pencil, Plus, Star, Trash2, UserPlus } from "lucide-react";
 
+import { ConfirmDialog } from "../../confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { formatMobile, type FirmContact, type ReceivableFirmDetail } from "@/lib/receivables";
 import { formatPhone } from "@/lib/phone";
@@ -25,6 +26,7 @@ export function ContactsEditor({
   onUpdate,
   onDelete,
   onUseExcel,
+  onRequestDelete,
 }: {
   firm: ReceivableFirmDetail;
   /** Excel'deki telefon yazısı (bilgi için) */
@@ -38,6 +40,8 @@ export function ContactsEditor({
   ) => Promise<boolean>;
   onDelete: (id: number) => Promise<boolean>;
   onUseExcel: () => Promise<boolean>;
+  /** Firma kaydındaki kişiyi silme talebi; başarılıysa onaylayacak kişi sayısı */
+  onRequestDelete?: (contactId: number, reason: string) => Promise<{ approverCount: number } | null>;
 }) {
   const contacts = firm.contacts ?? [];
   const primary = contacts.find((c) => c.isPrimary) ?? null;
@@ -161,6 +165,7 @@ export function ContactsEditor({
         canEdit={canEdit}
         busy={busy}
         onAdd={onAdd}
+        onRequestDelete={onRequestDelete}
       />
     </section>
   );
@@ -195,6 +200,7 @@ function RegistryContacts({
   canEdit,
   busy,
   onAdd,
+  onRequestDelete,
 }: {
   contacts: RegistryContact[];
   /** Zaten eklenmiş iletişim kişileri (aynı numara iki kez eklenmesin) */
@@ -204,9 +210,14 @@ function RegistryContacts({
   canEdit: boolean;
   busy: boolean;
   onAdd: (input: { name: string; mobile: string; email?: string; note?: string; isPrimary?: boolean }) => Promise<boolean>;
+  onRequestDelete?: (contactId: number, reason: string) => Promise<{ approverCount: number } | null>;
 }) {
   const [open, setOpen] = useState(false);
   const [addingId, setAddingId] = useState<number | null>(null);
+  /** Silme talebi penceresi: hangi kişi, neden */
+  const [deleting, setDeleting] = useState<RegistryContact | null>(null);
+  const [reason, setReason] = useState("");
+  const [sent, setSent] = useState<string | null>(null);
   // Yukarıya (iletişim kişilerine) alınmış numaralar burada tekrar gösterilmez
   const savedKeys = new Set(saved.map((c) => phoneKey(c.mobile)));
   const remaining = contacts.filter((c) => {
@@ -257,6 +268,15 @@ function RegistryContacts({
                   {SOURCE_LABEL[c.source]}
                   {c.seenAt ? ` · ${new Date(c.seenAt).toLocaleDateString("tr-TR")}` : ""}
                 </span>
+                {c.deleteRequest && (
+                  <span
+                    className="flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
+                    title={`${c.deleteRequest.requestedBy ?? "Bir kullanıcı"} silinmesini istedi${c.deleteRequest.reason ? `: ${c.deleteRequest.reason}` : ""}. Onaylanınca silinir.`}
+                  >
+                    <Clock className="size-3" aria-hidden />
+                    Silme onayı bekliyor
+                  </span>
+                )}
                 {canEdit &&
                   (phone ? (
                     <Button
@@ -282,6 +302,22 @@ function RegistryContacts({
                       telefon yok
                     </span>
                   ))}
+                {canEdit && onRequestDelete && !c.deleteRequest && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setDeleting(c);
+                      setReason("");
+                      setSent(null);
+                    }}
+                    aria-label={`${c.name} kişisini firma kaydından silme talebi`}
+                    title="Firma kaydından sil (onaya gider)"
+                    className="rounded p-1 text-muted-foreground hover:bg-red-50 hover:text-red-700"
+                  >
+                    <Trash2 className="size-3.5" aria-hidden />
+                  </button>
+                )}
               </span>
             </li>
           );
@@ -303,7 +339,47 @@ function RegistryContacts({
         ) : (
           "Bu kişiler müşteri ziyareti, Check-Up ve teklif formlarında da önerilir."
         )}
+        {canEdit && onRequestDelete && " Kişiyi firma kaydından tamamen silmek için çöp kutusuna basın; silme onaylanınca yapılır."}
       </p>
+      {sent && <p className="rounded-md bg-emerald-50 px-2 py-1 text-[11px] text-emerald-800">{sent}</p>}
+      <ConfirmDialog
+        open={deleting !== null}
+        title={deleting ? `${deleting.name} firma kaydından silinsin mi?` : ""}
+        confirmLabel="Silme talebi gönder"
+        busyLabel="Gönderiliyor…"
+        isBusy={busy}
+        onCancel={() => setDeleting(null)}
+        onConfirm={async () => {
+          if (!deleting || !onRequestDelete || !reason.trim()) return;
+          const result = await onRequestDelete(deleting.id, reason.trim());
+          if (!result) return;
+          setSent(
+            result.approverCount > 0
+              ? `${deleting.name} için silme talebi gönderildi. Onaylanınca silinecek; o zamana kadar listede "Silme onayı bekliyor" yazar.`
+              : `${deleting.name} için silme talebi açıldı ama "firma kişisi silme onayı" yetkisi olan kimse yok; yetki verilene kadar bekleyecek.`,
+          );
+          setDeleting(null);
+        }}
+      >
+        <div className="flex flex-col gap-2 text-sm">
+          <p>
+            Kişi hemen silinmez: <strong>silme onayı yetkilisine</strong> bildirim gider, o onaylarsa silinir. Onaylanınca kişi
+            müşteri ziyareti, Check-Up ve teklif formlarındaki önerilerden de kalkar.
+          </p>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-medium">Neden silinsin? (zorunlu)</span>
+            <input
+              autoFocus
+              maxLength={300}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="ör. firmadan ayrıldı, numara yanlış"
+              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            />
+          </label>
+          {!reason.trim() && <span className="text-xs text-muted-foreground">Nedeni yazınca gönderebilirsiniz.</span>}
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

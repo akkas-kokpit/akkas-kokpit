@@ -491,6 +491,8 @@ export type ReceivableFirmDetail = {
     email: string | null;
     source: "VISIT" | "CHECKUP" | "MANUAL" | "CARI";
     seenAt: string | null;
+    /** Onay bekleyen silme talebi; yoksa null */
+    deleteRequest?: { id: number; reason: string | null; requestedAt: string; requestedBy: string | null } | null;
   }[];
   /** Firmaya özel sorumlu */
   assignee?: { id: number; name: string } | null;
@@ -622,6 +624,38 @@ export function updateReceivableFirmMobile(firmRef: string, mobile: string | nul
 }
 
 /* ---------- İletişim kişileri ---------- */
+
+/** Firma kaydındaki kişiyi silme talebi: "Firma kişisi silme onayı" yetkilisi onaylayınca silinir */
+export function requestRegistryContactDelete(contactId: number, firmRef: string, reason: string) {
+  return apiFetch<{ firm: ReceivableFirmDetail; approverCount: number }>(
+    `/receivables/registry-contacts/${contactId}/delete-request`,
+    json("POST", { firmRef, reason }),
+  );
+}
+
+export type ContactDeleteRequest = {
+  id: number;
+  firmRef: string;
+  firmTitle: string | null;
+  contactName: string;
+  contactPhone: string | null;
+  contactEmail: string | null;
+  source: "VISIT" | "CHECKUP" | "MANUAL" | "CARI";
+  reason: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  requestedAt: string;
+  requestedBy: string | null;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  decisionNote: string | null;
+};
+
+export const fetchContactDeleteRequests = (done = false) =>
+  apiFetch<{ requests: ContactDeleteRequest[] }>(`/receivables/contact-delete-requests${done ? "?durum=sonuc" : ""}`).then((d) => d.requests);
+export const fetchContactDeleteCount = () =>
+  apiFetch<{ pending: number }>("/receivables/contact-delete-requests/count").then((d) => d.pending);
+export const decideContactDeleteRequest = (id: number, approve: boolean, note?: string) =>
+  apiFetch<{ status: string }>(`/receivables/contact-delete-requests/${id}/${approve ? "approve" : "reject"}`, json("POST", { note }));
 
 export function addFirmContact(input: {
   firmRef: string;

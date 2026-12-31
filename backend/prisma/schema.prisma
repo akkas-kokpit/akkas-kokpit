@@ -366,6 +366,8 @@ model User {
   kvkPlansSeen               KvkPlanSeen[]
   // İSG Takip: kişinin aldığı eğitimler
   isgTrainingRecords         IsgTrainingRecord[]          @relation("IsgTrainingPerson")
+  contactDeleteRequests  CustomerContactDeleteRequest[] @relation("ContactDeleteRequestedBy")
+  contactDeleteDecisions CustomerContactDeleteRequest[] @relation("ContactDeleteDecidedBy")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -1882,9 +1884,42 @@ model CustomerContact {
 
   customer  Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   createdBy User?    @relation("CustomerContactCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  deleteRequests CustomerContactDeleteRequest[]
 
   @@unique([customerId, matchKey])
   @@index([customerId, lastSeenAt])
+}
+
+/// Firma kaydındaki kişiyi (ziyaret, Check-Up, DİA cari kartı) silme talebi.
+/// Kişi ancak "receivables:contact-delete-approve" yetkilisi onaylayınca silinir.
+/// Kişinin bilgileri talepte saklanır: kişi silinince de kimin ne zaman sildiği görünür.
+model CustomerContactDeleteRequest {
+  id            Int       @id @default(autoincrement())
+  /// Onaylanınca kişi silinir, bağ boşalır (bilgiler aşağıda kalır)
+  contactId     Int?
+  customerId    Int
+  /// Talebin açıldığı Cari Borçlar firması (bildirimdeki bağlantı için)
+  firmRef       String
+  firmTitle     String?
+  contactName   String
+  contactPhone  String?
+  contactEmail  String?
+  sourceType    ContactSourceType
+  reason        String?
+  /// PENDING | APPROVED | REJECTED
+  status        String    @default("PENDING")
+  requestedById Int?
+  decidedById   Int?
+  decidedAt     DateTime?
+  decisionNote  String?
+  createdAt     DateTime  @default(now())
+
+  contact     CustomerContact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  requestedBy User?            @relation("ContactDeleteRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  decidedBy   User?            @relation("ContactDeleteDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([contactId])
 }
 
 enum CheckupReportFileKind {
