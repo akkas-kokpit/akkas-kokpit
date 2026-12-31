@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckSquare, Eye, Pencil, Plus, Printer, RefreshCw, Trash2, X } from "lucide-react";
 
+import { ConfirmDialog } from "../../confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { deleteSeverances, fetchSeverances, fetchSeveranceSlip, formatAmount, MUHSGK_PERIODS, type Severance } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
@@ -62,6 +63,8 @@ export function KidemIhbarScreen() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Silme onayı (tarayıcının kendi penceresi yerine Kokpit penceresi) */
+  const [askDelete, setAskDelete] = useState(false);
   const [multi, setMulti] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [visibleRows, setVisibleRows] = useState<Severance[]>([]);
@@ -93,7 +96,7 @@ export function KidemIhbarScreen() {
   const open = (id: number, readOnly = false) => router.push(`/bordrolama/kidem-ihbar/${id}${readOnly ? "?incele=1" : ""}`);
 
   async function remove() {
-    if (!window.confirm(`${selectedRows.length} kıdem/ihbar fişi silinsin mi?`)) return;
+    setAskDelete(false);
     setBusy(true);
     setError(null);
     try {
@@ -192,7 +195,7 @@ export function KidemIhbarScreen() {
           <Eye aria-hidden />
           İncele
         </Button>
-        <Button variant="destructive" disabled={selected.size === 0 || busy} onClick={() => void remove()}>
+        <Button variant="destructive" disabled={selected.size === 0 || busy} onClick={() => setAskDelete(true)}>
           <Trash2 aria-hidden />
           Sil
         </Button>
@@ -214,6 +217,19 @@ export function KidemIhbarScreen() {
           Vazgeç
         </Button>
       </PayrollActionBar>
+      <ConfirmDialog
+        open={askDelete}
+        title={`${selectedRows.length} kıdem/ihbar fişi silinsin mi?`}
+        confirmLabel="Sil"
+        busyLabel="Siliniyor…"
+        isBusy={busy}
+        onCancel={() => setAskDelete(false)}
+        onConfirm={() => void remove()}
+      >
+        <p>
+          {selectedRows.map((row) => `${row.person.firstName} ${row.person.lastName}`).join(", ")} için kaydedilmiş fiş silinir. Bu işlem geri alınamaz.
+        </p>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -189,7 +189,24 @@ export function KidemIhbarFisiScreen() {
     fetchWageCards()
       .then((cards) => setPeople(cards.map((card) => card.person)))
       .catch((err) => setError(errorText(err)));
-    if (id) {
+    if (!id) {
+      // Yeni fiş: Next sayfayı önceki ziyaretten saklı tutabiliyor (Cache Components); önceki kişinin bilgileri taşınmasın.
+      // Sayfa her gösterildiğinde boş formla başlamak isteniyor; bu yüzden etki içinde sıfırlanır.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setForm(empty());
+      setRow(null);
+      setDepartment(null);
+      setPreview(null);
+      setPreviewError(null);
+      setAltPreview(null);
+      setHint(null);
+      setWages(null);
+      setTaxWarn(null);
+      setOthers([]);
+      setError(null);
+      return;
+    }
+    {
       fetchSeverance(id)
         .then((data) => {
           setRow(data);
