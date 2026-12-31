@@ -215,6 +215,7 @@ function RoleForm({
   /** null: yeni rol */
   role: Role | null;
   sections: PermissionSectionsState;
+  /** Rol ekranı kullananda da var: "Yetki ver" bu rolden kaldırılamaz */
   isMine: boolean;
   /** Admin rolündeki çalışan sayfalarını sadece Admin açıp kapatabilir */
   canEditAdmin: boolean;
@@ -234,12 +235,13 @@ function RoleForm({
   const [nameError, setNameError] = useState<string | null>(null);
 
   // Admin rolünü yalnızca Admin düzenler; "Yetkilendirme" her zaman kilitli.
-  // Diğer roller: kendi rolünün izinlerini değiştiremezsin (adını değiştirebilirsin).
+  // Diğer roller: kendi rolünden yalnız "Yetki ver" kaldırılamaz.
   const locked = role?.isSystem ?? false;
-  const canEditPermissions = canManage && (locked ? canEditAdmin : !isMine);
+  const canEditPermissions = canManage && (!locked || canEditAdmin);
   const isLockedPermission = (permission: Permission) => {
     if (!canEditPermissions) return true;
-    return locked && permission === "permissions:manage";
+    if (permission !== "permissions:manage") return false;
+    return locked || (isMine && initialPermissions.includes(permission));
   };
 
   // Herkese açık izinler her rolde işaretli ve kilitli görünür
@@ -422,7 +424,7 @@ function RoleForm({
           )}
           {!locked && isMine && (
             <span>
-              Bu rol sende olduğu için izinlerini değiştiremezsin. Başka bir yetkili değiştirebilir.
+              Bu rol sende de var; burada yaptığın değişiklik senin yetkilerini de değiştirir.
             </span>
           )}
           {!locked && !isMine && permissions.includes("permissions:manage") && (

@@ -231,7 +231,14 @@ export function PermissionMatrix({
   function canEdit(role: Role, permission: Permission): boolean {
     if (isSaving || !canManage) return false;
     if (role.isSystem) return iAmAdmin && permission !== "permissions:manage";
-    if (myRoleIds.includes(role.id)) return false;
+    // Kendi rolünden "Yetki ver" kaldırılamaz: kişi kendini dışarıda bırakmasın
+    if (
+      permission === "permissions:manage" &&
+      myRoleIds.includes(role.id) &&
+      role.permissions.includes(permission)
+    ) {
+      return false;
+    }
     return !BASE_PERMISSIONS.includes(permission);
   }
 
@@ -648,7 +655,7 @@ export function PermissionMatrix({
                 "Tekrar tıklayınca geri alınır. Kaydet'e basana kadar hiçbir şey değişmez.\n" +
                 "Kişinin adına tıkla: satırı işaretli kalır. Kalem: rollerini değiştir."
               : "Gruba tıkla: izinleri açılır. Kutuya tıkla: izni aç / kapat. İzin adına tıkla: o izni bütün rollerde aç / kapat.\n" +
-            "Değiştiremediğin hücreler soluk görünür (Admin, kendi rolün, herkese açık izinler)."
+            "Değiştiremediğin hücreler soluk görünür (Admin, herkese açık izinler, kendi rolündeki Yetki ver)."
           }
           className={cn(
             "ml-auto hidden cursor-help items-center gap-1 text-xs text-muted-foreground",
@@ -754,7 +761,7 @@ export function PermissionMatrix({
                       <span className={cn("text-[11px] tabular-nums", selected ? "text-white/80" : "text-subtle")}>
                         {role.userCount}
                       </span>
-                      {canManage && (role.isSystem || myRoleIds.includes(role.id)) && (
+                      {canManage && role.isSystem && (
                         <Lock className="size-3 shrink-0" aria-label="Değiştirilemez" />
                       )}
                       {changed && <span className="size-1.5 rounded-full bg-warning" title="Kaydedilmedi" />}
@@ -1008,10 +1015,10 @@ export function PermissionMatrix({
                       <span className="flex flex-col items-center gap-0.5 text-center">
                         <span className="flex items-center justify-center gap-1 text-[11px] leading-tight font-semibold">
                           {role.name}
-                          {canManage && (role.isSystem || myRoleIds.includes(role.id)) && (
+                          {canManage && role.isSystem && (
                             <Lock
                               className="size-3 shrink-0 text-subtle"
-                              aria-label={role.isSystem ? "Sabit rol" : "Senin rolün"}
+                              aria-label="Sabit rol"
                             />
                           )}
                         </span>
