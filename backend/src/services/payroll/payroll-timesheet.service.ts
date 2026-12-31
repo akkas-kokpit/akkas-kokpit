@@ -70,6 +70,12 @@ export type TimesheetFigures = {
   /** Kesintiye esas geç kalma: geç kalınan gün hedef tamamlanmadıysa eksik süre (en fazla o günkü geç kalma) */
   lateDeductionMinutes: number;
   noAttendanceData: boolean;
+  /**
+   * Aylık puantaj cetveli için gün gün kod (ayın günleri sırasıyla): X çalıştı,
+   * İ yıllık / ücretli izin, Ü ücretsiz izin, R raporlu, T hafta tatili, RT resmi
+   * tatil, D devamsız; boş: işe girişten önce / çıkıştan sonra ya da henüz gelmemiş gün
+   */
+  dayCodes?: string[];
 };
 
 /**
@@ -182,7 +188,10 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
       lateMinutes: 0,
       lateDeductionMinutes: 0,
       noAttendanceData: !tracked,
+      dayCodes: [],
     };
+    const codes = figures.dayCodes!;
+    const LEAVE_CODE: Record<LeaveBucket, string> = { annual: "İ", paid: "İ", sick: "R", unpaid: "Ü", absent: "D" };
     const add = (bucket: LeaveBucket, days: number, type?: string | null) => {
       if (type === "DISABLED_CHILD") figures.childCareLeaveDays += days;
       if (bucket === "annual") figures.annualLeaveDays += days;
@@ -196,6 +205,7 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
     for (const date of dates) {
       if ((startDate && date < startDate) || (endDate && date > endDate)) {
         figures.outOfEmploymentDays += 1;
+        codes.push("");
         continue;
       }
       employedDays += 1;
@@ -212,6 +222,7 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
       // İstirahat ve ücretsiz izin: takvim günü olarak, gün türüne bakmadan
       if (fullLeave && ["sick", "unpaid", "absent"].includes(leaveBucket(fullLeave.type))) {
         add(leaveBucket(fullLeave.type), 1, fullLeave.type);
+        codes.push(LEAVE_CODE[leaveBucket(fullLeave.type)]);
         continue;
       }
 
@@ -230,12 +241,14 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
         else if (worked) figures.weekendWorkMinutes += Math.floor(netSeconds / 60);
         if (fullHoliday && !weekend) figures.holidayDays += 1;
         else figures.weekendDays += 1;
+        codes.push(fullHoliday && !weekend ? "RT" : "T");
         continue;
       }
 
       // İş günü
       if (fullLeave) {
         add(leaveBucket(fullLeave.type), 1, fullLeave.type);
+        codes.push(LEAVE_CODE[leaveBucket(fullLeave.type)]);
         continue;
       }
       for (const leave of dayLeaves) {
@@ -244,15 +257,18 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
 
       if (!tracked || future) {
         figures.workedDays += 1;
+        codes.push(future ? "" : "X");
         continue;
       }
       if (!worked) {
         const halfLeave = dayLeaves.some((leave) => leave.period === "MORNING" || leave.period === "AFTERNOON");
         if (date !== today) figures.absentDays += halfLeave ? 0.5 : 1;
+        codes.push(date === today ? "" : "D");
         continue;
       }
 
       figures.workedDays += 1;
+      codes.push("X");
       const late = lateMinutesFor(date, shift, daySessions[0]?.startedAt, dayLeaves);
       figures.lateMinutes += late;
       const targetMinutes = leaveAdjustedTargetMinutes(shift, dayLeaves);

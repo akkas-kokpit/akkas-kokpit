@@ -227,6 +227,7 @@ import {
   type TimesheetInput,
   type WageCardInput,
   getDemoSalaryDifferences,
+  getTimesheetChart,
   saveDemoSalaries,
 } from "../services/payroll/payroll.service.js";
 
@@ -410,6 +411,12 @@ payrollRouter.get("/bank", manage, validate(periodQuerySchema), handle((req) => 
 }));
 
 // Demo maaş farkı (bilgi): demo maaşla net ile bordro neti arasındaki fark; hiçbir şey yazmaz
+// Aylık puantaj cetveli: ÇSYS'den gün gün kodlar (yalnız okur)
+payrollRouter.get("/timesheet-chart", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return getTimesheetChart(year, month);
+}));
+
 payrollRouter.get("/demo-diff", manage, validate(periodQuerySchema), handle((req) => {
   const { year, month } = period(req);
   return getDemoSalaryDifferences(year, month);
