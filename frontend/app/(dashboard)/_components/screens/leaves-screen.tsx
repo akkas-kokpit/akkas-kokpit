@@ -5,6 +5,7 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarPlus,
+  CalendarRange,
   BellRing,
   Check,
   Clock3,
@@ -220,7 +221,7 @@ export function LeavesScreen() {
     });
 
   return (
-    <div className="flex flex-col gap-4 sm:gap-6">
+    <div className="person-card-scale page-fit flex flex-col gap-4 sm:gap-6 lg:gap-2.5 lg:overflow-y-auto lg:p-px">
       <ConfirmDialog
         open={cancelTarget !== null}
         title={
@@ -292,6 +293,7 @@ export function LeavesScreen() {
       </ConfirmDialog>
       {/* Başlık */}
       <PageHeader
+        compact
         title="İzinlerim"
         description="İzin talebini gönder, onay durumunu buradan takip et."
         actions={
@@ -369,6 +371,7 @@ export function LeavesScreen() {
           // Yalnızca bilgi: tıklanınca liste süzülmez (Sıradaki iznim ile aynı
           // süzgeci açıp iki kartı birden seçili gösteriyordu)
           <StatCard
+            compact
             icon={CalendarCheck}
             tone="teal"
             label="Kalan yıllık izin"
@@ -383,6 +386,7 @@ export function LeavesScreen() {
         <StatCard
           active={filter === "waiting"}
           onClick={() => showFilter("waiting")}
+          compact
           icon={Hourglass}
           tone="amber"
           label="Onay bekleyen talebim"
@@ -392,6 +396,7 @@ export function LeavesScreen() {
         <StatCard
           active={filter === "approved"}
           onClick={() => showFilter("approved")}
+          compact
           icon={CalendarClock}
           tone="sky"
           label="Sıradaki iznim"
@@ -408,14 +413,24 @@ export function LeavesScreen() {
       {/* İzinlerim */}
       <section
         ref={listRef}
-        className="flex scroll-mt-4 flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5"
+        className="flex scroll-mt-4 flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5 lg:min-h-[240px] lg:gap-2 lg:p-3"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">İzinlerim</h2>
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            <CalendarRange className="hidden size-4 text-muted-foreground lg:block" aria-hidden />
+            İzinlerim
+          </h2>
+          {data && (
+            <span className="hidden text-xs text-muted-foreground tabular-nums lg:block">
+              {visible.length} kayıt
+            </span>
+          )}
+          {/* Bilgisayarda süzgeçler İzin Talepleri'ndeki gibi ikinci satırda */}
+          <span className="hidden basis-full lg:block" aria-hidden />
           <div
             role="tablist"
             aria-label="İzin durumu"
-            className="flex flex-wrap gap-1 rounded-lg bg-secondary/60 p-1"
+            className="flex flex-wrap gap-1 rounded-lg bg-secondary/60 p-1 lg:mr-auto"
           >
             {LIST_FILTERS.map((item) => (
               <button
@@ -459,7 +474,16 @@ export function LeavesScreen() {
         )}
 
         {visible.length > 0 && (
-          <ul className="flex flex-col gap-2">
+          <LeaveTable
+            leaves={visible}
+            today={data?.today ?? ""}
+            onCancel={(leave) => void handleCancel(leave)}
+            onReturn={(leave) => void handleReturn(leave)}
+            onUpload={(leave, file) => void uploadReport(leave, file)}
+          />
+        )}
+        {visible.length > 0 && (
+          <ul className="flex flex-col gap-2 lg:hidden">
             {visible.map((leave) => (
               <LeaveRow
                 key={leave.id}
@@ -556,7 +580,15 @@ function DeductionNote({ leave }: { leave: MyLeaveItem }) {
   if (leave.workDays === null) return null;
   const note = annualDeductionNote({ ...leave, workDays: leave.workDays });
   if (!note) return null;
-  return <span className={cn("mt-0.5 text-xs", DEDUCTION_TONES[note.tone])}>{note.text}</span>;
+  return (
+    // Bilgisayarda (tabloda) tek satır; tamamı üzerine gelince görünür
+    <span
+      className={cn("mt-0.5 text-xs lg:mt-0 lg:line-clamp-1", DEDUCTION_TONES[note.tone])}
+      title={note.text}
+    >
+      {note.text}
+    </span>
+  );
 }
 
 /**
@@ -655,20 +687,7 @@ function LeaveRow({
               <FileWarning className="size-3" aria-hidden />
               {missingDocument(leave)} bekleniyor
             </span>
-            <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-2 text-xs font-medium hover:border-ring hover:text-foreground sm:h-7">
-              <Paperclip className="size-3.5" aria-hidden />
-              {missingDocument(leave) === "Rapor" ? "Raporu yükle" : "Belgeyi yükle"}
-              <input
-                type="file"
-                accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"
-                className="sr-only"
-                onChange={(event) => {
-                  const picked = event.target.files?.[0];
-                  event.target.value = "";
-                  if (picked) onUpload(picked);
-                }}
-              />
-            </label>
+            <UploadLabel leave={leave} onUpload={onUpload} />
           </span>
         )}
       </div>
@@ -686,27 +705,214 @@ function LeaveRow({
         >
           {leaveStatusText(leave)}
         </span>
-        {action === "cancel" && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
-          >
-            İptal et
-          </button>
-        )}
-        {action === "return" && (
-          <button
-            type="button"
-            onClick={onReturn}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
-          >
-            <Undo2 className="size-3.5" aria-hidden />
-            İşe döndüm
-          </button>
-        )}
+        <RowAction action={action} onCancel={onCancel} onReturn={onReturn} />
       </div>
     </li>
+  );
+}
+
+/** Beklenen belgeyi (rapor vb.) sonradan yükleme düğmesi */
+function UploadLabel({
+  leave,
+  onUpload,
+}: {
+  leave: MyLeaveItem;
+  onUpload: (file: File) => void;
+}) {
+  return (
+    <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-2 text-xs font-medium hover:border-ring hover:text-foreground sm:h-7">
+      <Paperclip className="size-3.5" aria-hidden />
+      {missingDocument(leave) === "Rapor" ? "Raporu yükle" : "Belgeyi yükle"}
+      <input
+        type="file"
+        accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"
+        className="sr-only"
+        onChange={(event) => {
+          const picked = event.target.files?.[0];
+          event.target.value = "";
+          if (picked) onUpload(picked);
+        }}
+      />
+    </label>
+  );
+}
+
+/** Satırdaki işlem: iptal et ya da işe erken dönüş */
+function RowAction({
+  action,
+  onCancel,
+  onReturn,
+}: {
+  action: "cancel" | "return" | null;
+  onCancel: () => void;
+  onReturn: () => void;
+}) {
+  return (
+    <>
+      {action === "cancel" && (
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
+        >
+          İptal et
+        </button>
+      )}
+      {action === "return" && (
+        <button
+          type="button"
+          onClick={onReturn}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
+        >
+          <Undo2 className="size-3.5" aria-hidden />
+          İşe döndüm
+        </button>
+      )}
+    </>
+  );
+}
+
+/** Bilgisayarda izin listesi: İzin Talepleri'ndeki tabloyla aynı görünüm */
+function LeaveTable({
+  leaves,
+  today,
+  onCancel,
+  onReturn,
+  onUpload,
+}: {
+  leaves: MyLeaveItem[];
+  today: string;
+  onCancel: (leave: MyLeaveItem) => void;
+  onReturn: (leave: MyLeaveItem) => void;
+  onUpload: (leave: MyLeaveItem, file: File) => void;
+}) {
+  return (
+    <div className="relative hidden min-h-0 overflow-auto rounded-xl border border-border lg:block">
+      <table className="w-full min-w-[760px] text-sm [&_td]:px-3 [&_td]:py-1 [&_th]:px-3 [&_th]:py-1.5 [&_th]:font-medium">
+        <thead className="sticky top-0 z-10 bg-secondary text-left text-xs text-muted-foreground">
+          <tr>
+            <th>Tarih</th>
+            <th>Süre</th>
+            <th>Tür</th>
+            <th>Açıklama</th>
+            <th>Durum</th>
+            <th>Onaylayan</th>
+            <th aria-label="İşlem" />
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {leaves.map((leave) => {
+            const isClosed = leave.status === "CANCELLED" || leave.status === "REJECTED";
+            const isToday =
+              leave.status === "APPROVED" && leave.startDate <= today && leave.endDate >= today;
+            const approver = leave.decidedBy?.fullName ?? leave.managerApprovedBy?.fullName;
+            return (
+              <tr
+                key={leave.id}
+                className={cn(
+                  "h-[37px] transition-colors hover:bg-secondary/30",
+                  isClosed && "opacity-60",
+                )}
+              >
+                <td className="whitespace-nowrap font-medium tabular-nums">
+                  {leaveDateRange(leave)}
+                  {isToday && (
+                    <span className="ml-1.5 rounded-full bg-sky-500/10 px-1.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                      Bugün
+                    </span>
+                  )}
+                  {leave.isNew && (
+                    <span className="ml-1.5 rounded bg-teal-500 px-1.5 text-[11px] font-semibold text-white">
+                      Yeni
+                    </span>
+                  )}
+                </td>
+                <td className="whitespace-nowrap text-muted-foreground tabular-nums">
+                  {leaveDuration(leave)}
+                </td>
+                <td className="whitespace-nowrap">
+                  {leaveTypeFullName(leave)}
+                  {leave.deductAnnual && leave.workDays !== null && (
+                    <span className="ml-1 text-[11px] text-muted-foreground">(yıllık)</span>
+                  )}
+                  {leave.isDoctorVisit && (
+                    <span className="ml-1.5 rounded bg-sky-500/10 px-1.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                      Doktor randevusu
+                    </span>
+                  )}
+                </td>
+                <td className="w-full">
+                  <LeaveDetails leave={leave} onUpload={(file) => onUpload(leave, file)} />
+                </td>
+                <td>
+                  <span
+                    className={cn(
+                      "rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+                      STATUS_STYLES[leave.status],
+                    )}
+                  >
+                    {leaveStatusText(leave)}
+                  </span>
+                </td>
+                <td className="text-xs whitespace-nowrap text-muted-foreground">
+                  {leave.status === "CANCELLED"
+                    ? `İptal: ${leave.decidedBy?.fullName ?? "kendin"}`
+                    : isWaiting(leave.status)
+                      ? leave.status === "MANAGER_APPROVED"
+                        ? "Admin onayı bekleniyor"
+                        : "Yönetici onayı bekleniyor"
+                      : (approver ?? "—")}
+                </td>
+                <td className="text-right whitespace-nowrap">
+                  <RowAction
+                    action={ownLeaveAction(leave, today)}
+                    onCancel={() => onCancel(leave)}
+                    onReturn={() => onReturn(leave)}
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Tablodaki "Açıklama": not, red nedeni, erken dönüş, yıllık izin notu ve belgeler */
+function LeaveDetails({
+  leave,
+  onUpload,
+}: {
+  leave: MyLeaveItem;
+  onUpload: (file: File) => void;
+}) {
+  const missing = missingDocument(leave);
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-0.5 text-xs text-muted-foreground">
+      {leave.note && <span className="break-words">“{leave.note}”</span>}
+      {leave.originalEndDate && leave.status === "APPROVED" && (
+        <span>
+          İşe erken döndün · izin önceden{" "}
+          {leaveDateRange({ ...leave, startDate: leave.originalEndDate, endDate: leave.originalEndDate })}{" "}
+          tarihine kadardı
+        </span>
+      )}
+      {leave.status === "REJECTED" && leave.decisionNote && (
+        <span className="break-words text-destructive">Red nedeni: {leave.decisionNote}</span>
+      )}
+      <DeductionNote leave={leave} />
+      <LeaveFiles leave={leave} compact />
+      {missing && (
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+            <FileWarning className="size-3" aria-hidden />
+            {missing} bekleniyor
+          </span>
+          <UploadLabel leave={leave} onUpload={onUpload} />
+        </span>
+      )}
+    </div>
   );
 }
 

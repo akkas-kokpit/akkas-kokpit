@@ -749,13 +749,14 @@ export function ReportsScreen() {
           : "Aramana uygun rapor yok.";
 
   return (
-    <div className="flex flex-col gap-2">
+    // Bilgisayarda tek ekran: başlık ve süzgeçler sabit, yalnız raporlar kayar
+    <div className="person-card-scale page-fit flex flex-col gap-2">
 
       {/* Üst bar: başlık + özet solda, tarih sağda */}
       {/* Telefonda: başlık bir satır; "kişi gönderdi" ve tarih aynı satırda */}
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-1">
-          <h1 className="flex basis-full items-center gap-2 text-lg font-semibold tracking-tight sm:basis-auto sm:text-xl">
+          <h1 className="flex basis-full items-center gap-2 text-lg font-semibold tracking-tight sm:basis-auto sm:text-xl md:text-[18px]">
             Günlük Çalışma Raporları
             {isToday && (
               <span
@@ -845,7 +846,7 @@ export function ReportsScreen() {
         {/* Ekip sekmeleri: yalnızca birden fazla seçenek varsa */}
         {/* Ekip sekmeleri ve aynı satırda ekip özeti + Rapor Takvimi bağlantısı */}
         {(teamTabs.length > 1 || (hasTeams && teamKey !== OTHER)) && (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+          <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5">
             {teamTabs.length > 1 && (
               <Segmented
                 label="Ekip"
@@ -882,7 +883,7 @@ export function ReportsScreen() {
         {pendingNew.length > 0 && (
           <div
             role="status"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-teal-500/40 bg-teal-500/10 px-3 py-2"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-teal-500/40 bg-teal-500/10 px-3 py-2"
           >
             <p className="flex items-center gap-2.5 text-sm">
               <BellRing className="size-4 shrink-0 text-teal-500" aria-hidden />
@@ -915,10 +916,10 @@ export function ReportsScreen() {
           </div>
         )}
 
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1">
           {/* Raporlar */}
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-col gap-2 lg:min-h-0 lg:flex-1">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               <label className="flex min-w-0 flex-1 basis-48 items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:max-w-sm sm:min-w-[180px] sm:basis-auto">
                 <Search className="size-4 shrink-0 text-subtle" aria-hidden />
                 <span className="sr-only">Raporlarda ara</span>
@@ -985,7 +986,7 @@ export function ReportsScreen() {
             <div
               aria-busy={isLoading}
               className={cn(
-                "flex flex-col gap-3 transition-opacity",
+                "flex flex-col gap-3 transition-opacity lg:relative lg:min-h-0 lg:flex-1 lg:gap-2 lg:overflow-y-auto lg:p-px",
                 isLoading && "opacity-60",
               )}
             >
@@ -1069,7 +1070,7 @@ export function ReportsScreen() {
 
               {historyLoading && (
                 <div
-                  className="h-14 rounded-xl bg-card motion-safe:animate-pulse"
+                  className="h-14 shrink-0 rounded-xl bg-card motion-safe:animate-pulse"
                   aria-label="Önceki raporlar yükleniyor"
                 />
               )}
@@ -1079,7 +1080,7 @@ export function ReportsScreen() {
               {!historyLoading && !historyError && historyCursor && (
                 <Button
                   variant="outline"
-                  className="h-10 self-center px-4 sm:h-8"
+                  className="h-10 shrink-0 self-center px-4 sm:h-8"
                   onClick={() =>
                     void loadHistory(data.date, personId, historyCursor)
                   }
@@ -1293,7 +1294,7 @@ function DayGroup({
   const label = relativeDayLabel(date, today);
 
   return (
-    <section aria-label={formatDayLong(date)} className="flex flex-col gap-1">
+    <section aria-label={formatDayLong(date)} className="flex shrink-0 flex-col gap-1">
       <h2 className="flex flex-wrap items-baseline gap-x-1.5 px-1 text-xs font-semibold text-foreground">
         {formatDayLong(date)}
         {label ? (
@@ -1356,13 +1357,18 @@ function ReportRow({
 
   const innerRef = useRef<HTMLDivElement>(null);
   const [fullHeight, setFullHeight] = useState(0);
+  /** Satır yüksekliği: bilgisayarda sayfa küçültüldüğü için ekrandan ölçülür */
+  const [lineHeight, setLineHeight] = useState(LINE_HEIGHT);
 
   // Metnin gerçek yüksekliğini ölç; genişlik değişince yeniden ölç.
   useIsomorphicLayoutEffect(() => {
     const element = innerRef.current;
     if (!element) return;
 
-    const update = () => setFullHeight(element.scrollHeight);
+    const update = () => {
+      setFullHeight(element.scrollHeight);
+      setLineHeight(parseFloat(getComputedStyle(element).lineHeight) || LINE_HEIGHT);
+    };
     update();
 
     const observer = new ResizeObserver(update);
@@ -1370,7 +1376,7 @@ function ReportRow({
     return () => observer.disconnect();
   }, [text]);
 
-  const collapsedHeight = PREVIEW_LINES * LINE_HEIGHT;
+  const collapsedHeight = PREVIEW_LINES * lineHeight;
   const isOverflowing = fullHeight > collapsedHeight + 4;
   const isOpen = isExpanded && isOverflowing;
   // Kapalıyken her önizleme aynı yükseklikte; kısa metinler de bu alanı kaplar.

@@ -202,9 +202,9 @@ export function TableView({
   }
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
+    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card lg:min-h-[260px] lg:shrink!">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5">
-        <label className="flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-52">
+        <label className="flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-52 lg:w-64">
           <Search className="size-4 text-muted-foreground" aria-hidden />
           <span className="sr-only">Firma ara</span>
           <input

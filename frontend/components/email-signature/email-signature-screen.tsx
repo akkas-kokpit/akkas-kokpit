@@ -64,7 +64,7 @@ export function EmailSignatureScreen() {
     }, [load]);
 
     return (
-        <div className="flex flex-col gap-4">
+        <div className="person-card-scale flex flex-col gap-4">
             <Link
                 href={backHref}
                 className="inline-flex w-fit items-center gap-1.5 rounded-md py-1 pr-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -206,7 +206,7 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
         <section className="rounded-lg border border-border bg-card shadow-sm">
             <header className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
                 <div className="flex min-w-0 flex-1 flex-col">
-                    <h1 className="text-lg font-semibold leading-tight tracking-tight">
+                    <h1 className="text-lg font-semibold leading-tight md:text-[18px] tracking-tight">
                         {name} · E-posta imzası
                     </h1>
                     <p className="text-[13px] text-muted-foreground">
@@ -214,14 +214,14 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
                         güncellenir.
                     </p>
                 </div>
-                <Button type="button" size="sm" className="h-8 gap-1.5" onClick={() => void onJpeg()}
+                <Button type="button" size="sm" className="h-8 gap-1.5 md:text-xs" onClick={() => void onJpeg()}
                     disabled={copying || hasMissing}
                     title={hasMissing ? "Eksik bilgiler tamamlanmadan imza indirilemez" : undefined}
                 >
                     <FileImage className="size-3.5" aria-hidden />
                     JPEG indir
                 </Button>
-                <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => void onLegal()}>
+                <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 md:text-xs" onClick={() => void onLegal()}>
                     <FileText className="size-3.5" aria-hidden />
                     Alt metni kopyala
                 </Button>
@@ -230,7 +230,7 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-8 gap-1.5"
+                    className="h-8 gap-1.5 md:text-xs"
                     onClick={() => void onCopy()}
                     disabled={copying || hasMissing}
                     title={hasMissing ? "Eksik bilgiler tamamlanmadan imza kopyalanamaz" : undefined}

@@ -99,3 +99,8 @@ export type TeamMemberDay = {
   lastVisitDate?: string | null;
 };
 
+/** Kendi geçmiş görüşmeleri; dayStatus: o gün "Günü kapat ve gönder" denmiş mi */
+export type MyPastSalesVisits = {
+  total: number;
+  visits: (SalesVisitItem & { dayStatus: "DRAFT" | "SUBMITTED" })[];
+};

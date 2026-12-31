@@ -107,7 +107,7 @@ Sonra tarayıcıda:
 
 **Rolümü değiştirdim, menüm değişmedi.** Kendi rolünü ve izinlerini değiştiremezsin; bunu başka bir yetkili yapmalı. Başkası değiştirdiyse sayfayı yenilemek yeterli.
 
-**Yetkilendirme ekranını kim kullanabilir?** `permissions:manage` izni olanlar. Admin rolüne ve kendi yetkilerine dokunamazlar; Admin rolünü sadece Admin verir.
+**Yetkilendirme ekranını kim kullanabilir?** `permissions:view` izni olanlar yalnız görür (sunucuda da yalnız okuma uçları açılır). Rol, izin ve ekip değiştirmek `permissions:manage` ("Yetki ver") ister; bu izin sayfayı kendiliğinden açar. Yetki verenler Admin rolüne ve kendi yetkilerine dokunamazlar; Admin rolünü sadece Admin verir.
 
 **Yeni eklenen kişinin rolü ne olur?** Kişiler formunda seçilen role göre otomatik verilir (Çalışan / Araç yöneticisi / Admin). Sonra Yetkilendirme'den değiştirilebilir.
 

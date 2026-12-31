@@ -10,6 +10,7 @@ import { validate } from "../middlewares/validate.js";
 import { salesVisitController } from "../modules/sales-visit/sales-visit.module.js";
 import {
   createSalesVisitSchema,
+  myPastSalesVisitsSchema,
   mySalesVisitDaySchema,
   salesVisitAttachmentIdSchema,
   salesVisitIdSchema,
@@ -55,6 +56,14 @@ salesVisitRouter.get(
   requirePermission("sales-visits:write"),
   validate(mySalesVisitDaySchema),
   salesVisitController.getMyDay,
+);
+
+/** Kendi geçmiş görüşmeleri (tarih seçmeden liste); yalnız giriş yapanın kayıtları */
+salesVisitRouter.get(
+  "/mine",
+  requirePermission("sales-visits:write"),
+  validate(myPastSalesVisitsSchema),
+  salesVisitController.getMyPastVisits,
 );
 
 /** Bildirim: ziyaret girilmiş ama gönderilmemiş günler (yalnız kendi günleri) */

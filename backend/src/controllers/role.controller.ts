@@ -15,6 +15,12 @@ import {
   auditUserName,
   writeAudit,
 } from "../utils/audit.js";
+import { permissionHistorySchema } from "../schemas/role.schema.js";
+import {
+  EXPORT_PREFIX,
+  listPermissionHistory,
+  USER_ACCESS_PREFIX,
+} from "../services/permission-history.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type IdParams = { id: string };
@@ -120,14 +126,17 @@ export class RoleController {
           removed: "kaldırılan izinler",
         }),
       ]);
-      await writeAudit({
-        userId: actorId,
-        action: AuditAction.UPDATE,
-        module: AuditModule.PERMISSION,
-        entityId: roleId,
-        details: `Rol güncellendi: ${role.name}${changes ? ` — ${changes}` : ""}`,
-        ipAddress: req.ip,
-      });
+      // Hiçbir şey değişmediyse kayıt yazılmaz
+      if (changes) {
+        await writeAudit({
+          userId: actorId,
+          action: AuditAction.UPDATE,
+          module: AuditModule.PERMISSION,
+          entityId: roleId,
+          details: `Rol güncellendi: ${role.name} — ${changes}`,
+          ipAddress: req.ip,
+        });
+      }
       res.status(HTTP_STATUS.OK).json({ role });
     } catch (error) {
       next(error);
@@ -150,6 +159,38 @@ export class RoleController {
         module: AuditModule.PERMISSION,
         entityId: roleId,
         details: `Rol silindi: ${before?.name ?? `#${roleId}`}`,
+        ipAddress: req.ip,
+      });
+      res.status(HTTP_STATUS.NO_CONTENT).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  history = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { query } = permissionHistorySchema.parse({ query: req.query });
+      res.status(HTTP_STATUS.OK).json(await listPermissionHistory(query));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  logMatrixExport = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await writeAudit({
+        userId: requireActorId(req),
+        action: AuditAction.CREATE,
+        module: AuditModule.PERMISSION,
+        details: EXPORT_PREFIX,
         ipAddress: req.ip,
       });
       res.status(HTTP_STATUS.NO_CONTENT).send();
@@ -201,14 +242,17 @@ export class RoleController {
           removed: "kapatması kaldırılan izinler",
         }),
       ]);
-      await writeAudit({
-        userId: actorId,
-        action: AuditAction.UPDATE,
-        module: AuditModule.PERMISSION,
-        entityId: userId,
-        details: `Kişinin yetkileri güncellendi: ${await auditUserName(userId)}${changes ? ` — ${changes}` : " (değişiklik yok)"}`,
-        ipAddress: req.ip,
-      });
+      // Hiçbir şey değişmediyse kayıt yazılmaz
+      if (changes) {
+        await writeAudit({
+          userId: actorId,
+          action: AuditAction.UPDATE,
+          module: AuditModule.PERMISSION,
+          entityId: userId,
+          details: `${USER_ACCESS_PREFIX}${await auditUserName(userId)} — ${changes}`,
+          ipAddress: req.ip,
+        });
+      }
       res.status(HTTP_STATUS.OK).json({ user });
     } catch (error) {
       next(error);

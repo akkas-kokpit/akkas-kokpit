@@ -6,6 +6,7 @@ import type {
   SalesVisitWithRep,
 } from "../repositories/sales-visit.repository.js";
 import type {
+  MyPastSalesVisits,
   MySalesVisitDay,
   SalesService,
   SalesVisitInput,
@@ -37,6 +38,9 @@ import {
  */
 export const UNSENT_TODAY_REMINDER_TIME = "18:30";
 
+/** Önceki görüşmelerim: bir seferde gelen kayıt sayısı */
+const PAST_VISITS_PAGE_SIZE = 50;
+
 /** İstanbul'da şu anki saat: "18:42" */
 function istanbulClock(date = new Date()): string {
   return new Intl.DateTimeFormat("en-GB", {
@@ -64,6 +68,41 @@ export class SalesVisitService {
       status: dayStatus?.status ?? "DRAFT",
       submittedAt: dayStatus?.submittedAt?.toISOString() ?? null,
       visits: visits.map((visit) => this.serialize(visit, userId)),
+    };
+  }
+
+  /**
+   * Kişinin kendi görüşmeleri, en yeni üstte. Aramada açık olan gün de
+   * aranır; arama yokken o gün listeye girmez (sayfada zaten görünür).
+   */
+  async getMyPastVisits(
+    userId: number,
+    options: { query?: string; excludeDate?: string; offset: number },
+  ): Promise<MyPastSalesVisits> {
+    const query = options.query?.trim();
+    const { visits, total } = await this.salesVisitRepository.findPastByRep(
+      userId,
+      {
+        query: query || undefined,
+        excludeDate:
+          !query && options.excludeDate
+            ? toDateOnly(options.excludeDate)
+            : undefined,
+        skip: options.offset,
+        take: PAST_VISITS_PAGE_SIZE,
+      },
+    );
+    const submitted = await this.salesVisitRepository.findSubmittedDates(
+      userId,
+      visits.map((visit) => visit.date),
+    );
+
+    return {
+      total,
+      visits: visits.map((visit) => ({
+        ...this.serialize(visit, userId),
+        dayStatus: submitted.has(visit.date.getTime()) ? "SUBMITTED" : "DRAFT",
+      })),
     };
   }
 

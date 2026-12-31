@@ -50,3 +50,21 @@ export const updateUserAccessSchema = z.object({
     deniedPermissions: permissionList.optional(),
   }),
 });
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Geçersiz tarih.").refine(
+  (value) => !Number.isNaN(Date.parse(value)),
+  "Geçersiz tarih.",
+);
+const optionalId = z.coerce.number().int().positive("Geçersiz numara.").optional();
+
+/** Yetkilendirme → Geçmiş süzgeçleri */
+export const permissionHistorySchema = z.object({
+  query: z.object({
+    kind: z.enum(["people", "roles", "teams", "denied", "export"]).optional(),
+    actorId: optionalId,
+    personId: optionalId,
+    from: day.optional(),
+    to: day.optional(),
+    before: optionalId,
+  }),
+});

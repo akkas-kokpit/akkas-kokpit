@@ -31,6 +31,24 @@ function foldText(value: string): string {
     .trim();
 }
 
+/** Aranan metin firma, kişi, adres, not ya da çıkabilecek işlerde geçiyor mu */
+function matchesText(
+  visit: Pick<
+    SalesVisit,
+    "firmName" | "contactName" | "address" | "notes" | "potentialJobs" | "otherService"
+  >,
+  needle: string,
+): boolean {
+  return [
+    visit.firmName,
+    visit.contactName,
+    visit.address,
+    visit.notes,
+    visit.potentialJobs,
+    visit.otherService,
+  ].some((value) => !!value && foldText(value).includes(needle));
+}
+
 /** Yetkilendirme → Ekipler'deki satış ekibinin adı */
 const SALES_TEAM_NAME = "SATIŞ";
 
@@ -83,6 +101,55 @@ export class SalesVisitRepository {
       include: visitInclude,
       orderBy: { visitedAt: "asc" },
     });
+  }
+
+  /** Kişinin görüşmeleri, en yeni üstte; arama Türkçe harflere duyarsız (bkz. search) */
+  async findPastByRep(
+    repId: number,
+    options: { query?: string; excludeDate?: Date; skip: number; take: number },
+  ): Promise<{ visits: SalesVisitWithRep[]; total: number }> {
+    const where = {
+      repId,
+      ...(options.excludeDate ? { NOT: { date: options.excludeDate } } : {}),
+    } satisfies Prisma.SalesVisitWhereInput;
+    const orderBy = [
+      { date: "desc" },
+      { visitedAt: "desc" },
+      { id: "desc" },
+    ] satisfies Prisma.SalesVisitOrderByWithRelationInput[];
+
+    const needle = options.query ? foldText(options.query) : "";
+    if (!needle) {
+      const [visits, total] = await Promise.all([
+        prisma.salesVisit.findMany({
+          where,
+          include: visitInclude,
+          orderBy,
+          skip: options.skip,
+          take: options.take,
+        }),
+        prisma.salesVisit.count({ where }),
+      ]);
+      return { visits, total };
+    }
+
+    const matched = (
+      await prisma.salesVisit.findMany({ where, include: visitInclude, orderBy })
+    ).filter((visit) => matchesText(visit, needle));
+    return {
+      visits: matched.slice(options.skip, options.skip + options.take),
+      total: matched.length,
+    };
+  }
+
+  /** Verilen günlerden gönderilmiş olanlar (getTime değerleri) */
+  async findSubmittedDates(userId: number, dates: Date[]): Promise<Set<number>> {
+    if (dates.length === 0) return new Set();
+    const days = await prisma.salesVisitDay.findMany({
+      where: { userId, status: "SUBMITTED", date: { in: dates } },
+      select: { date: true },
+    });
+    return new Set(days.map((day) => day.date.getTime()));
   }
 
   findById(id: number): Promise<SalesVisitWithRep | null> {
@@ -162,14 +229,7 @@ export class SalesVisitRepository {
     const matched = visits.filter(
       (visit) =>
         (service !== undefined && visit.services.includes(service)) ||
-        [
-          visit.firmName,
-          visit.contactName,
-          visit.address,
-          visit.notes,
-          visit.potentialJobs,
-          visit.otherService,
-        ].some((value) => !!value && foldText(value).includes(needle)),
+        matchesText(visit, needle),
     );
     return this.keepSubmitted(matched);
   }
