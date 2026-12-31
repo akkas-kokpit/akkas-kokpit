@@ -10,6 +10,7 @@ import { fetchInboxAccess } from "@/lib/work-reports";
 
 import { DashboardShell } from "./_components/dashboard-shell";
 import { DisclosureGate } from "./_components/disclosure";
+import { ShakeToKis } from "./_components/shake-to-kis";
 import { findNavigationItem } from "./_lib/navigation";
 import { hasPermission } from "./_lib/permissions";
 import { RECORD_ACCESS_HREFS, useRecordAccess } from "./_lib/record-access";
@@ -27,6 +28,8 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       <PushSync />
       {/* Rapor yazanlara ilk dokunuşta telefonun kendi bildirim izni sorusu */}
       <PushAsk />
+      {/* Telefondaki uygulamada sallayınca KİS açılır */}
+      <ShakeToKis />
     </RouteGuard>
   );
 }
