@@ -115,10 +115,12 @@ export function IsgFirmsScreen() {
     error: string | null;
   } | null>(null);
   const [search, setSearch] = useState("");
-  // Takvimdeki "Düzenle" bağlantısı: ?liste=benim ya da ?liste=<uzman id>
+  // Takvimdeki "Düzenle" bağlantısı: ?liste=benim ya da ?liste=<uzman id>;
+  // yeni firma bildirimi: ?liste=atanmamis
   const listeParam = useSearchParams().get("liste");
   const [filter, setFilter] = useState<ExpertFilter>(() => {
     if (listeParam === "benim") return "mine";
+    if (listeParam === "atanmamis") return "unassigned";
     const id = Number(listeParam);
     return Number.isInteger(id) && id > 0 ? `expert:${id}` : "all";
   });

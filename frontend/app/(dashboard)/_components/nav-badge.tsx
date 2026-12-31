@@ -74,6 +74,10 @@ import {
 
 import { CHAT_CHANGED_EVENT, fetchChatUnreadCount } from "@/lib/chat";
 import { fetchUnseenIsgPlanCount, ISG_PLANS_CHANGED_EVENT } from "@/lib/isg";
+import {
+  fetchUnseenKvkPlanCount,
+  KVK_PLANS_CHANGED_EVENT,
+} from "@/lib/kvk-calendar";
 import { ALERT_DAYS } from "./screens/vehicles/vehicle-alerts-bell";
 
 /** Sayıların yeniden kontrol edilme aralığı */
@@ -244,6 +248,13 @@ const BADGES: Record<string, BadgeDef> = {
     events: [ISG_PLANS_CHANGED_EVENT],
     className: "bg-teal-600",
     label: "yeni gönderilen ziyaret planı",
+  },
+  // KVK takvimlerini gören kişi: uzmanların gönderip henüz açılmamış aylık planları
+  "/kvk-takvim": {
+    load: () => fetchUnseenKvkPlanCount().catch(() => 0),
+    events: [KVK_PLANS_CHANGED_EVENT],
+    className: "bg-teal-600",
+    label: "yeni gönderilen KVK planı",
   },
   "/kis": {
     load: loadUnreadChat,
