@@ -1517,6 +1517,16 @@ export type SgkLine = {
   employeeSgk: string;
   employerSgk: string;
   treasuryDiscount: string;
+  /** MUHSGK (GİB) vergi sütunları: bordrodan; yalnız asıl belgede, Ek/İptal'de null */
+  tax: {
+    base: string;
+    calculated: string;
+    minWageExemption: string;
+    payable: string;
+    minWageStampExemption: string;
+    stampPayable: string;
+    disabilityDegree: number;
+  } | null;
 };
 
 export type SgkGroup = { belgeTuru: string; kanunNo: string; totals: SgkTotals; lines: SgkLine[] };

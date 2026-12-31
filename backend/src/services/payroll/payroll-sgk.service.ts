@@ -74,7 +74,20 @@ type Line = {
   exitDay: number | null;
   exitReason: string | null;
   profession: string | null;
+  /** MUHSGK (GİB) için bordrodaki gelir ve damga vergisi; yalnız asıl belgede (Ek/İptal'de ve eski kayıtlarda yok) */
+  tax?: Tax;
 } & Record<AmountKey, Money>;
+
+type Tax = {
+  base: Money;
+  calculated: Money;
+  minWageExemption: Money;
+  payable: Money;
+  minWageStampExemption: Money;
+  stampPayable: Money;
+  /** GVK 31 engellilik derecesi (0: yok, 1-3) */
+  disabilityDegree: number;
+};
 
 function belgeFromCard(group: string | undefined, own: string | null | undefined) {
   if (own) return own;
@@ -113,7 +126,7 @@ async function currentLines(input: SgkInput) {
             payrollPersonnelCard: { select: { insuranceGroup: true, exitReasonSgk: true } },
             payrollSgkPerson: { select: { belgeTuru: true, kanunNo: true, professionCode: true } },
             profile: { select: { ...personSelect.profile.select, maidenName: true } },
-            payrollWageCard: { select: { treasuryDiscount: true } },
+            payrollWageCard: { select: { treasuryDiscount: true, disabilityDegree: true } },
           },
         },
       },
@@ -172,6 +185,15 @@ async function currentLines(input: SgkInput) {
       employerSgk: m(slip.employerSgk),
       employerUnemployment: m(slip.employerUnemployment),
       treasuryDiscount: m(slip.treasuryDiscount),
+      tax: {
+        base: m(slip.incomeTaxBase),
+        calculated: m(slip.incomeTaxCalculated),
+        minWageExemption: m(slip.minimumWageIncomeTaxExemption),
+        payable: m(slip.incomeTaxPayable),
+        minWageStampExemption: m(slip.minimumWageStampExemption),
+        stampPayable: m(slip.stampTaxPayable),
+        disabilityDegree: wage?.disabilityDegree ?? 0,
+      },
     });
   }
   unassigned.sort((a, b) => a.localeCompare(b, "tr"));
@@ -180,7 +202,7 @@ async function currentLines(input: SgkInput) {
 
 type StoredLine = Omit<Line, AmountKey> & Record<AmountKey, string>;
 
-function store(line: Line): StoredLine {
+function store({ tax: _tax, ...line }: Line): StoredLine {
   return { ...line, ...Object.fromEntries(AMOUNTS.map((key) => [key, toFixed2(line[key])])) } as unknown as StoredLine;
 }
 
@@ -242,7 +264,7 @@ async function buildGroups(input: SgkInput) {
         extra.push(line);
         continue;
       }
-      const diff: Line = { ...line, days: Math.max(0, line.days - before.days) };
+      const diff: Line = { ...line, tax: undefined, days: Math.max(0, line.days - before.days) };
       for (const key of AMOUNTS) diff[key] = max(ZERO, line[key] - before[key]);
       if (diff.days > 0 || diff.pek + diff.bonus > ZERO) extra.push(diff);
     }
@@ -350,6 +372,18 @@ function serializeLine(line: Line, p: ReturnType<typeof person> | undefined, tcN
     employeeSgk: toFixed2(line.employeeSgk + line.employeeUnemployment),
     employerSgk: toFixed2(line.employerSgk + line.employerUnemployment),
     treasuryDiscount: toFixed2(line.treasuryDiscount),
+    /** MUHSGK (GİB) vergi sütunları; yalnız asıl belgede, diğerlerinde null */
+    tax: line.tax
+      ? {
+          base: toFixed2(line.tax.base),
+          calculated: toFixed2(line.tax.calculated),
+          minWageExemption: toFixed2(line.tax.minWageExemption),
+          payable: toFixed2(line.tax.payable),
+          minWageStampExemption: toFixed2(line.tax.minWageStampExemption),
+          stampPayable: toFixed2(line.tax.stampPayable),
+          disabilityDegree: line.tax.disabilityDegree,
+        }
+      : null,
   };
 }
 

@@ -17,7 +17,6 @@ import {
   SGK_SORTS,
   type SgkBelgeTipi,
   type SgkPreview,
-  type SgkOption,
   type SgkGroup,
   type SgkInput,
   type SgkScreen,
@@ -49,67 +48,84 @@ function download(name: string, blob: Blob) {
 }
 
 /** Aylık prim ve hizmet belgesi listesi: her belge (belge türü + kanun) ayrı sayfa */
-async function downloadExcel(fileName: string, input: SgkInput, workplace: SgkWorkplaceHeader, groups: SgkGroup[], kanunlar: SgkOption[]) {
-  const kanunName = (code: string) => kanunlar.find((k) => k.code === code)?.name ?? code;
+/**
+ * GİB e-Beyanname MUHSGK "SGK Bildirimleri Personel Listesi" Excel şablonu (35 sütun, Sayfa1).
+ * Sütun sırası ve başlıklar örnek şablondakiyle birebir; kodlar başındaki sıfırlar kaybolmasın diye metin.
+ * Vergi sütunları bordrodan gelir; Ek/İptal belgede vergi yazılmaz (0).
+ */
+const MUHSGK_HEADERS = [
+  "Belgenin Mahiyeti (A-E-I)", "Belge Türü", "Kanun No", "Yeni Ünite Kodu", "Eski Ünite Kodu", "İşyeri Sıra Numarası", "İl Kodu",
+  "Alt İşveren Numarası", "S.Sicil No", "T.C. Kimlik No", "Sigortalı Adı", "Sigortalı Soyadı", "İlk Soyadı", "Prim Günü", "Ücret",
+  "Ek Ödeme", "G.Günü", "Ç.Günü", "İ.Çıkış Nedeni", "Eksik Gün Sayısı", "Eksik Gün Nedeni", "Meslek Kodu",
+  "Raporlu Olduğu Günlerde Çalışmadı (E)", "Tahakkuk Nedeni", "Hizmet Dönem Ay", "Hizmet Dönem Yıl", "Gelir Vergisinden Muafmı?",
+  "Gelir Vergisi Matrahı", "G.V. Engellilik Oranı", "Hesaplanan Gelir Vergisi", "Asgari Ücret İstisna GV Tutarı", "G.V. Kesintisi",
+  "Asgari Ücret İstisna DV Tutarı", "Damga Vergisi Kesintisi",
+];
+/** Para sütunları (1'den sayılır): Ücret, Ek Ödeme ve vergi tutarları */
+const MUHSGK_MONEY_COLS = [15, 16, 28, 30, 31, 32, 33, 34];
+const MAHIYET: Record<SgkInput["belgeTipi"], string> = { ASIL: "A", EK: "E", IPTAL: "I" };
+
+async function downloadExcel(fileName: string, input: SgkInput, workplace: SgkWorkplaceHeader, groups: SgkGroup[]) {
   const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
-  const period = `${input.year}/${String(input.month).padStart(2, "0")}`;
+  const sheet = workbook.addWorksheet("Sayfa1");
+  // İşyeri sicili (ilk 21 hane): M(1) İşkolu(4) Yeni ünite(2) Eski ünite(2) Sıra no(7) İl(3) İlçe(2)
+  const sicil = workplace.sicilNo.replace(/\D/g, "");
+  const text = (value: string | number | null | undefined) => (value === null || value === undefined || value === "" ? null : String(value));
+  const amount = (value: string | null | undefined) => (value ? Number(value) : 0);
+  const pad = (value: string | number | null | undefined, size: number) => (text(value) === null ? null : String(value).padStart(size, "0"));
+  sheet.addRow(MUHSGK_HEADERS).font = { bold: true };
   for (const group of groups) {
-    const sheet = workbook.addWorksheet(`Belge ${group.belgeTuru}-${group.kanunNo}`);
-    sheet.addRow([`Aylık Prim ve Hizmet Belgesi · ${period} · ${SGK_BELGE_TIPLERI[input.belgeTipi]} · Belge türü ${group.belgeTuru} · Kanun ${kanunName(group.kanunNo)}`]);
-    sheet.addRow([`İşyeri sicil no: ${workplace.sicilNo} · Kontrol no: ${workplace.kontrolNo} · Aracı no: ${workplace.araciNo}`]);
-    sheet.addRow([`Ünvan: ${workplace.unvan} · Adres: ${workplace.adres}${workplace.vergiNo ? ` · Vergi no: ${workplace.vergiNo}` : ""}`]);
-    sheet.addRow([]);
-    const header = sheet.addRow([
-      "Sıra", "SGK Sicil No (TC)", "Adı", "Soyadı", "İlk Soyadı", "Ücret (PEK)", "İkramiye", "Gün", "UÇG",
-      "Eksik Gün", "Eksik Gün Nedeni", "İşe Giriş Gün", "İşten Çıkış Gün", "İşten Çıkış Nedeni", "Meslek Kodu",
-      "Sigortalı Payı", "İşveren Payı", "Hazine İndirimi",
-    ]);
-    header.font = { bold: true };
-    // Uzun başlıklar kesilmesin: iki satıra kayar
-    header.height = 45;
-    header.alignment = { wrapText: true, vertical: "middle" };
-    group.lines.forEach((line, index) => {
+    for (const line of group.lines) {
+      const tax = line.tax;
       sheet.addRow([
-        index + 1, line.tcNo ?? "", line.firstName, line.lastName, line.firstSurname ?? "", Number(line.pek), Number(line.bonus), line.days, line.remoteDays || "",
-        line.missingDays || "", line.missingReason ?? "", line.entryDay ?? "", line.exitDay ?? "", line.exitReason ?? "", line.profession ?? "",
-        Number(line.employeeSgk), Number(line.employerSgk), Number(line.treasuryDiscount),
+        MAHIYET[input.belgeTipi],
+        group.belgeTuru,
+        group.kanunNo,
+        sicil.slice(5, 7),
+        sicil.slice(7, 9),
+        sicil.slice(9, 16),
+        sicil.slice(16, 19),
+        workplace.araciNo,
+        null, // S.Sicil No: boş (TC ile bildirilir)
+        line.tcNo ?? "",
+        line.firstName,
+        line.lastName,
+        line.firstSurname || null,
+        String(line.days),
+        Number(line.pek),
+        Number(line.bonus),
+        text(line.entryDay),
+        text(line.exitDay),
+        text(line.exitReason),
+        line.missingDays ? String(line.missingDays) : null,
+        line.missingDays ? text(line.missingReason) : null,
+        text(line.profession),
+        null, // Raporlu olduğu günlerde çalışmadı: Kokpit'te tutulmuyor
+        "A", // Tahakkuk nedeni: kanuni süresinde verilen
+        pad(input.month, 2),
+        String(input.year),
+        "H", // Gelir vergisinden muaf değil
+        amount(tax?.base),
+        tax?.disabilityDegree ?? 0,
+        amount(tax?.calculated),
+        amount(tax?.minWageExemption),
+        amount(tax?.payable),
+        amount(tax?.minWageStampExemption),
+        amount(tax?.stampPayable),
       ]);
-    });
-    const t = group.totals;
-    const total = sheet.addRow(["", "Toplam", `${t.people} kişi`, "", "", Number(t.pek), Number(t.bonus), t.days, "", "", "", "", "", "", "", Number(t.employee), Number(t.employer), Number(t.treasuryDiscount)]);
-    total.font = { bold: true };
-    sheet.addRow([]);
-    sheet.addRow(["", "Toplam prim", Number(t.total)]);
-    sheet.addRow(["", "Hazine indirimi", Number(t.treasuryDiscount)]);
-    sheet.addRow(["", "Ödenecek prim", Number(t.payable)]).font = { bold: true };
-    sheet.getColumn(2).numFmt = "@";
-    for (const col of [6, 7, 16, 17, 18]) sheet.getColumn(col).numFmt = "#,##0.00";
-    sheet.getColumn(3).numFmt = "#,##0.00";
-    const widths = [6, 14, 16, 24, 14, 13, 11, 6, 6, 8, 10, 10, 10, 10, 11, 13, 13, 13];
-    sheet.columns.forEach((column, index) => {
-      // En uzun değere göre (başlık hariç: o iki satıra kayar), en az önceden belirlenen genişlik
-      let longest = 0;
-      column.eachCell?.({ includeEmpty: false }, (cell, row) => {
-        if (row < 6) return;
-        const value = cell.value;
-        const text = typeof value === "number" ? value.toLocaleString("tr-TR", { minimumFractionDigits: 2 }) : String(value ?? "");
-        longest = Math.max(longest, text.length);
-      });
-      column.width = Math.min(40, Math.max(widths[index] ?? 12, longest + 2));
-    });
-    // Gün ve kod sütunları ortalı (yan yana sayılar karışmasın)
-    for (const col of [1, 8, 9, 10, 11, 12, 13, 14, 15]) sheet.getColumn(col).alignment = { horizontal: "center" };
-    header.alignment = { wrapText: true, vertical: "middle" };
-    // Üstteki üç bilgi satırı tablo boyunca birleşik ve sola yaslı (Sıra sütunu ortalı olduğu için A'da kesiliyordu)
-    for (const row of [1, 2, 3]) {
-      sheet.mergeCells(row, 1, row, 18);
-      sheet.getCell(row, 1).alignment = { horizontal: "left", vertical: "middle" };
     }
-    sheet.getRow(1).font = { bold: true };
-    // Yazdırırken tek sayfa genişliğinde, yatay
-    sheet.pageSetup = { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
   }
+  // Kod ve metin sütunları metin biçiminde (başındaki sıfırlar kalsın), tutarlar iki ondalıklı
+  for (let col = 1; col <= MUHSGK_HEADERS.length; col++) {
+    const column = sheet.getColumn(col);
+    if (MUHSGK_MONEY_COLS.includes(col)) column.numFmt = "#,##0.00";
+    else if (col !== 29) column.numFmt = "@";
+    column.width = Math.max(10, Math.min(28, MUHSGK_HEADERS[col - 1].length + 2));
+  }
+  sheet.getRow(1).alignment = { wrapText: true, vertical: "middle" };
+  sheet.getRow(1).height = 45;
+  sheet.views = [{ state: "frozen", ySplit: 1 }];
   const buffer = await workbook.xlsx.writeBuffer();
   download(fileName, new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
 }
@@ -240,7 +256,7 @@ export function EBildirgeScreen() {
         const xml = buildEbildirgeXml(input.year, input.month, input.belgeTipi, result.workplace, result.groups);
         download(fileName, new Blob([xml], { type: "application/xml;charset=utf-8" }));
       } else {
-        await downloadExcel(fileName, input, result.workplace, result.groups, screen?.kanunlar ?? []);
+        await downloadExcel(fileName, input, result.workplace, result.groups);
       }
       setMessage({
         tone: result.missingTc.length ? "info" : "success",
@@ -589,11 +605,11 @@ export function EBildirgeScreen() {
               ? "Belge işyerine göre verilir: kaydetmek için şube seçin."
               : issues.missingReason.length > 0
                 ? "Eksik gün nedeni seçilmemiş kişiler var."
-                : undefined
+                : "GİB e-Beyanname MUHSGK için SGK Bildirimleri Personel Listesi (Excel)"
           }
         >
           <Save aria-hidden />
-          Dosyaya Kaydet
+          MUHSGK Excel Kaydet
         </Button>
         <Button
           variant="outline"
