@@ -805,6 +805,20 @@ export type BankExportResult = {
 
 export const fetchBankScreen = (year: number, month: number) => apiFetch<BankScreen>(`/payroll/bank?${q(year, month)}`);
 
+/** Aylık puantaj cetveli: ÇSYS'den gün gün kod (X, İ, Ü, R, T, RT, D; boş = henüz / çalışmıyor) */
+export type TimesheetChart = {
+  year: number;
+  month: number;
+  daysInMonth: number;
+  generatedAt: string;
+  rows: { userId: number; sicilNo: string; name: string; department: string | null; codes: string[] }[];
+  /** ÇSYS'de izlenmeyen / verisi boş olduğu için cetvele girmeyen kişi sayısı */
+  skipped: number;
+};
+
+export const fetchTimesheetChart = (year: number, month: number) =>
+  apiFetch<TimesheetChart>(`/payroll/timesheet-chart?${q(year, month)}`);
+
 /** Demo maaş farkı (bilgi): demo maaşla hesaplanacak net − bordrodaki net (esas ücret) */
 export type DemoSalaryDifferences = {
   year: number;
