@@ -809,23 +809,28 @@ export const fetchBankScreen = (year: number, month: number) => apiFetch<BankScr
 export type DemoSalaryDifferences = {
   year: number;
   month: number;
+  /** Ayın bordrosu olan herkes; demo maaşı boş olanlarda demo neti ve fark yok */
   rows: {
+    userId: number;
     sicilNo: string;
     name: string;
     company: string | null;
     method: PaymentMethod;
     premiumDays: number;
     wage: string;
-    demoSalary: string;
+    demoSalary: string | null;
     bordroNet: string;
-    demoNet: string;
-    difference: string;
+    demoNet: string | null;
+    difference: string | null;
   }[];
-  totals: { bordroNet: string; demoNet: string; difference: string };
+  totals: { count: number; bordroNet: string; demoNet: string; difference: string };
 };
 
 export const fetchDemoSalaryDifferences = (year: number, month: number) =>
   apiFetch<DemoSalaryDifferences>(`/payroll/demo-diff?${q(year, month)}`);
+/** Demo maaşları kaydet (boş = silinir); Ücret Kartı'ndaki alana yazılır */
+export const saveDemoSalaries = (items: { userId: number; demoSalary: string | null }[]) =>
+  apiFetch<{ saved: number }>("/payroll/demo-salaries", put({ items }));
 
 export const createBankExport = (body: {
   year: number;

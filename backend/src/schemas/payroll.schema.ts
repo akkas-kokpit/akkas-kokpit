@@ -68,11 +68,11 @@ export const wageCardSchema = z.object({
       openingTaxBase: amount("Devreden matrah").default("0"),
       openingYear: z.coerce.number().int().min(2000).max(2100).nullish().transform((v) => v ?? null),
       openingMonth: z.coerce.number().int().min(1).max(12).nullish().transform((v) => v ?? null),
-      /** Demo maaş: yalnız bilgi, hesaba girmez */
+      /** Demo maaş: yalnız bilgi; Demo Maaş sayfasından girilir, gönderilmezse değişmez */
       demoSalary: z
         .union([amount("Demo maaş"), z.literal(""), z.null()])
         .optional()
-        .transform((v) => (v === "" || v == null ? null : v)),
+        .transform((v) => (v === undefined ? undefined : v === "" || v === null ? null : v)),
       note: optionalNote,
       isActive: z.boolean().default(true),
       /** SGK kanun no; null = boş (hazine indiriminden), gönderilmezse değişmez */
@@ -808,4 +808,18 @@ export const accountingAccountsSchema = z.object({
 
 export const accountingVoucherSchema = z.object({
   body: z.object({ year, month, markExported: z.boolean().default(false) }),
+});
+
+/** Demo Maaş sayfası: kişi başı demo maaş (boş = silinir) */
+export const demoSalariesSchema = z.object({
+  body: z.object({
+    items: z
+      .array(
+        z.object({
+          userId: id,
+          demoSalary: z.union([amount("Demo maaş"), z.literal(""), z.null()]).transform((v) => (v === "" || v === null ? null : v)),
+        }),
+      )
+      .max(5000),
+  }),
 });
