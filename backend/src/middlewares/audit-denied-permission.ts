@@ -10,7 +10,7 @@ import { auditUserName, writeAudit } from "../utils/audit.js";
 const REASONS: Record<string, string> = {
   FORBIDDEN: "yetki verme izni yok",
   CANNOT_CHANGE_OWN_ACCESS: "kendi yetkisini değiştirmek istedi",
-  CANNOT_CHANGE_OWN_ROLE: "kendi rolünün izinlerini değiştirmek istedi",
+  CANNOT_CHANGE_OWN_ROLE: "kendi rolünden \"Yetki ver\" iznini kaldırmak istedi",
   ADMIN_ONLY: "Admin rolüne ya da Admin olan birine dokunmak istedi",
   SYSTEM_ROLE_LOCKED: "Admin rolünü değiştirmek istedi",
 };

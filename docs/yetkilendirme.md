@@ -105,7 +105,7 @@ Sonra tarayıcıda:
 
 ## Sık sorulanlar
 
-**Rolümü değiştirdim, menüm değişmedi.** Kendi rolünü ve izinlerini değiştiremezsin; bunu başka bir yetkili yapmalı. Başkası değiştirdiyse sayfayı yenilemek yeterli.
+**Rolümü değiştirdim, menüm değişmedi.** Kendine rol ya da kişiye özel izin veremezsin; bunu başka bir yetkili yapmalı. "Yetki ver" iznin varsa sende olan bir rolün izinlerini değiştirebilirsin, yalnız o rolden "Yetki ver" iznini kaldıramazsın. Başkası değiştirdiyse sayfayı yenilemek yeterli.
 
 **Yetkilendirme ekranını kim kullanabilir?** `permissions:view` izni olanlar yalnız görür (sunucuda da yalnız okuma uçları açılır). Rol, izin ve ekip değiştirmek `permissions:manage` ("Yetki ver") ister; bu izin sayfayı kendiliğinden açar. Yetki verenler Admin rolüne ve kendi yetkilerine dokunamazlar; Admin rolünü sadece Admin verir.
 
