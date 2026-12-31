@@ -71,11 +71,13 @@ export type TimesheetFigures = {
   lateDeductionMinutes: number;
   noAttendanceData: boolean;
   /**
-   * Aylık puantaj cetveli için gün gün kod (ayın günleri sırasıyla): X çalıştı,
+   * Aylık puantaj cetveli için gün gün kod (ayın günleri sırasıyla): çalışılan
+   * günde ÇSYS'deki net saat (molalar düşülmüş, yarım saate yuvarlanmış; ör. 8.5),
    * İ yıllık / ücretli izin, Ü ücretsiz izin, R raporlu, T hafta tatili, RT resmi
-   * tatil, D devamsız; boş: işe girişten önce / çıkıştan sonra ya da henüz gelmemiş gün
+   * tatil, D devamsız; boş: işe girişten önce / çıkıştan sonra ya da henüz gelmemiş gün.
+   * ÇSYS'de izlenmeyen kişinin çalıştığı gün X.
    */
-  dayCodes?: string[];
+  dayCodes?: (string | number)[];
 };
 
 /**
@@ -268,7 +270,8 @@ export async function computeTimesheets(year: number, month: number, userIds: nu
       }
 
       figures.workedDays += 1;
-      codes.push("X");
+      // Çalışılan net saat, yarım saate yuvarlanmış (en az 0,5)
+      codes.push(Math.max(0.5, Math.round((netSeconds / 3600) * 2) / 2));
       const late = lateMinutesFor(date, shift, daySessions[0]?.startedAt, dayLeaves);
       figures.lateMinutes += late;
       const targetMinutes = leaveAdjustedTargetMinutes(shift, dayLeaves);

@@ -16,6 +16,8 @@ import { sendPushToUser } from "./push.service.js";
 export type KvkCalendarActor = { id: number; permissions: Permission[] };
 const PAGE: Permission = "kvk-calendar:manage";
 const VIEW_ALL: Permission = "kvk-calendar:view-all";
+/** Bütün takvimleri görenler; Admin izinleri kayıtta tutulmayabilir, o yüzden ayrıca yazılır */
+const MANAGER = { OR: [...permissionHolderWhere(VIEW_ALL), { roleAssignments: { some: { role: { isSystem: true } } } }] };
 
 type CellInput = z.infer<typeof saveKvkCellsBody>["cells"][number];
 
@@ -123,22 +125,42 @@ export class KvkCalendarService {
     });
   }
 
-  /** Bütün takvimleri görebilenler: plan onlara gider (uzmanın kendisi hariç) */
-  private viewers(userId: number) {
-    return prisma.user.findMany({
-      where: { isActive: true, id: { not: userId }, OR: permissionHolderWhere(VIEW_ALL) },
-      select: { id: true, firstName: true, lastName: true },
+  /**
+   * Planın gittiği kişiler: bildirim, menüdeki sayı ve "Gidecek kişiler" hep bu listeden.
+   * Admin rolü bütün izinleri taşıdığı için tek başına sayılmaz; izin başka bir
+   * rolden, ekipten ya da kişiye özel verilmiş olmalı. Kimse seçilmediyse plan
+   * ortada kalmasın diye Admin'lere gider.
+   */
+  private async viewers(expertId?: number) {
+    const users = await prisma.user.findMany({
+      where: { isActive: true, ...(expertId ? { id: { not: expertId } } : {}), ...MANAGER },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        extraPermissions: { where: { permission: VIEW_ALL }, select: { permission: true } },
+        roleAssignments: {
+          select: { role: { select: { isSystem: true, permissions: { where: { permission: VIEW_ALL }, select: { permission: true } } } } },
+        },
+      },
       orderBy: { firstName: "asc" },
     });
+    const chosen = users.filter(
+      ({ extraPermissions, roleAssignments }) =>
+        extraPermissions.length > 0 ||
+        !roleAssignments.some(({ role }) => role.isSystem) ||
+        roleAssignments.some(({ role }) => !role.isSystem && role.permissions.length > 0),
+    );
+    return chosen.length ? chosen : users;
   }
 
   /** Henüz açılmamış ya da açıldıktan sonra yeniden gönderilmiş planlar (geçen ay → gelecek ay) */
   async unseenPlans(actor: KvkCalendarActor) {
-    if (!actor.permissions.includes(VIEW_ALL)) return [];
+    if (!actor.permissions.includes(VIEW_ALL) || !(await this.viewers()).some(({ id }) => id === actor.id)) return [];
     const [year, index] = todayInIstanbul().split("-").map(Number);
     const months = [-1, 0, 1].map((delta) => new Date(Date.UTC(year!, index! - 1 + delta, 1)).toISOString().slice(0, 7));
     const plans = await prisma.kvkMonthPlan.findMany({
-      where: { month: { in: months }, user: { NOT: { OR: permissionHolderWhere(VIEW_ALL) } } },
+      where: { month: { in: months }, user: { NOT: MANAGER } },
       select: {
         month: true,
         submittedAt: true,
@@ -171,7 +193,7 @@ export class KvkCalendarService {
     const managers = new Set(
       (
         await prisma.user.findMany({
-          where: { id: { in: users.map((user) => user.id) }, OR: permissionHolderWhere(VIEW_ALL) },
+          where: { id: { in: users.map((user) => user.id) }, ...MANAGER },
           select: { id: true },
         })
       ).map((user) => user.id),
