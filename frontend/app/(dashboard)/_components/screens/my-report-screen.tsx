@@ -55,6 +55,7 @@ import {
 } from "./my-report/report-attachments";
 import { ReportContent, ReportEditor } from "./my-report/report-editor";
 import { ReportDrawer, SentReports } from "./my-report/sent-reports";
+import { useConfirm } from "../use-confirm";
 
 const TITLE_MAX = 120;
 
@@ -82,6 +83,7 @@ const fieldClass =
   "w-full rounded-xl border border-input bg-background px-4 py-3 text-base leading-relaxed outline-none placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 sm:text-[15px] md:text-[13px] lg:rounded-lg lg:px-3 lg:py-1.5";
 
 export function MyReportScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const [day, setDay] = useState<MyReportDay | null>(null);
   /** Telefonda "raporun sonuna eklenecek" bölümü kapalı başlar (masaüstünde hep açık) */
   const [isAutoOpen, setIsAutoOpen] = useState(false);
@@ -537,9 +539,12 @@ export function MyReportScreen() {
       const saveError = await saveDraftNow();
       if (
         saveError &&
-        !window.confirm(
-          "Taslak kaydedilemedi. Bu günden çıkarsan son değişikliklerin kaybolacak. Devam edilsin mi?",
-        )
+        !(await ask({
+          title: "Taslak kaydedilemedi",
+          body: "Bu günden çıkarsan son değişikliklerin kaybolacak. Devam edilsin mi?",
+          confirmLabel: "Devam et",
+          tone: "danger",
+        }))
       ) {
         return;
       }
@@ -749,9 +754,12 @@ export function MyReportScreen() {
       const saveError = await saveDraftNow();
       if (
         saveError &&
-        !window.confirm(
-          "Taslak kaydedilemedi. Bu rapordan çıkarsan son değişikliklerin kaybolacak. Devam edilsin mi?",
-        )
+        !(await ask({
+          title: "Taslak kaydedilemedi",
+          body: "Bu rapordan çıkarsan son değişikliklerin kaybolacak. Devam edilsin mi?",
+          confirmLabel: "Devam et",
+          tone: "danger",
+        }))
       ) {
         return false;
       }
@@ -1224,6 +1232,7 @@ export function MyReportScreen() {
       </div>
 
       <ReportDrawer report={openReport} onClose={closeReport} />
+      {confirmDialog}
     </div>
   );
 }

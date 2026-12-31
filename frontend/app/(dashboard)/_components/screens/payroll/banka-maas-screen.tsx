@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
 import { WorkplacePanel } from "./workplace-panel";
+import { useConfirm } from "../../use-confirm";
 
 const today = () => {
   const now = new Date();
@@ -214,6 +215,7 @@ function StatusBadge({ row }: { row: BankPaymentRow }) {
 
 /** Banka Maaş Ödeme Listesi: ayın bordrolarından bankaya gönderilecek tek liste */
 export function BankaMaasScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const router = useRouter();
   const { year, month, setPeriod } = usePayrollPeriod();
   const [screen, setScreen] = useState<BankScreen | null>(null);
@@ -306,9 +308,11 @@ export function BankaMaasScreen() {
     if (
       !onlyReturned &&
       company.exportedCount > 0 &&
-      !window.confirm(
-        `${MONTH_NAMES[month - 1]} ${year} için ${company.exportedCount} kişi daha önce bir listeye alındı. Yeni liste oluşturulsun mu? Bankaya iki kez göndermediğinizden emin olun.`,
-      )
+      !(await ask({
+        title: `${MONTH_NAMES[month - 1]} ${year} için ${company.exportedCount} kişi daha önce bir listeye alındı`,
+        body: "Yeni liste oluşturulsun mu? Bankaya iki kez göndermediğinizden emin olun.",
+        confirmLabel: "Yeni liste oluştur",
+      }))
     ) {
       return;
     }
@@ -636,6 +640,7 @@ export function BankaMaasScreen() {
           }}
         />
       )}
+      {confirmDialog}
     </div>
   );
 }

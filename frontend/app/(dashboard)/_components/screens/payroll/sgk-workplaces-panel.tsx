@@ -18,6 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { errorText, FormField, Notice, selectClass } from "./payroll-shared";
+import { useConfirm } from "../../use-confirm";
 
 const EMPTY: SgkWorkplaceInput = {
   companyId: null,
@@ -39,6 +40,7 @@ const onlyDigits = (value: string, max: number) => value.replace(/\D/g, "").slic
  * işyeri sicil numarasına göre verilir: 21 hane sicil + 2 hane kontrol + 3 hane aracı.
  */
 export function SgkWorkplacesPanel({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
+  const [confirmDialog, ask] = useConfirm();
   const [rows, setRows] = useState<SgkWorkplace[] | null>(null);
   const [companies, setCompanies] = useState<{ id: number; name: string }[]>([]);
   const [editing, setEditing] = useState<SgkWorkplace | "new" | null>(null);
@@ -60,7 +62,7 @@ export function SgkWorkplacesPanel({ onClose, onChanged }: { onClose: () => void
   }, [load]);
 
   async function remove(row: SgkWorkplace) {
-    if (!window.confirm(`"${workplaceLabel(row)}" işyeri silinsin mi?`)) return;
+    if (!(await ask({ title: `"${workplaceLabel(row)}" işyeri silinsin mi?`, confirmLabel: "Sil", tone: "danger" }))) return;
     try {
       await deleteSgkWorkplace(row.id);
       await load();
@@ -144,6 +146,7 @@ export function SgkWorkplacesPanel({ onClose, onChanged }: { onClose: () => void
           </>
         )}
       </div>
+      {confirmDialog}
     </SidePanel>
   );
 }

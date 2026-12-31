@@ -46,6 +46,7 @@ import {
   REPLY_MEDIA_LABELS,
   canSendNow,
   sendReceivableMessages,
+  requestRegistryContactDelete,
   addFirmContact,
   deleteFirmContact,
   addFirmNote,
@@ -515,6 +516,15 @@ export function FirmPanel({
             onUpdate={(id, input) => run(() => updateFirmContact(id, input))}
             onDelete={(id) => run(() => deleteFirmContact(id))}
             onUseExcel={() => run(() => sendToExcelNumber(row.firmRef))}
+            onRequestDelete={async (contactId, reason) => {
+              let approvers = 0;
+              const ok = await run(async () => {
+                const result = await requestRegistryContactDelete(contactId, row.firmRef, reason);
+                approvers = result.approverCount;
+                return result.firm;
+              });
+              return ok ? { approverCount: approvers } : null;
+            }}
           />
         )}
 

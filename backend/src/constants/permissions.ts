@@ -89,6 +89,7 @@ export const PERMISSIONS = [
   "receivables:send",
   "receivables:manage",
   "receivables:import",
+  "receivables:contact-delete-approve",
   "receivables:view-all",
   "assets:edit",
   "people:manage",

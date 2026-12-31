@@ -12,6 +12,7 @@ import { DataGrid, type GridColumn } from "./data-grid";
 import { downloadGridExcel, printGrid } from "./grid-export";
 import { MenuButton } from "./menu-button";
 import { errorText, FormField, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
+import { useConfirm } from "../../use-confirm";
 
 const dateTime = (iso: string) => new Date(iso).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
 
@@ -30,6 +31,7 @@ const COLUMNS: GridColumn<ParameterSet>[] = [
 
 /** Personel Parametre Listesi (DİA PER3000) */
 export function ParametrelerScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const router = useRouter();
   const [companyId, setCompanyId] = useState("all");
   const [status, setStatus] = useState<"active" | "passive" | "all">("active");
@@ -62,7 +64,16 @@ export function ParametrelerScreen() {
   const open = (id: number, readOnly = false) => router.push(`/bordrolama/parametreler/${id}${readOnly ? "?incele=1" : ""}`);
 
   async function remove() {
-    if (!window.confirm(`${selectedRows.length} parametre tanımı silinsin mi? Bu tanımla hesaplanan kişiler bir sonraki hesapta GENEL tanıma (ya da üst kapsama) düşer.`)) return;
+    if (
+      !(await ask({
+        title: `${selectedRows.length} parametre tanımı silinsin mi?`,
+        body: "Bu tanımla hesaplanan kişiler bir sonraki hesapta GENEL tanıma (ya da üst kapsama) düşer.",
+        confirmLabel: "Sil",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -179,6 +190,7 @@ export function ParametrelerScreen() {
           Vazgeç
         </Button>
       </PayrollActionBar>
+      {confirmDialog}
     </div>
   );
 }

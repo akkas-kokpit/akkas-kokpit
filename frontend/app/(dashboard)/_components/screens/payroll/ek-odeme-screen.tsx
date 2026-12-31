@@ -20,6 +20,7 @@ import { downloadGridExcel, printGrid } from "./grid-export";
 import { FisTypesPanel } from "./fis-types-panel";
 import { MenuButton } from "./menu-button";
 import { errorText, FormField, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { useConfirm } from "../../use-confirm";
 
 /** "2026-02-08" → "08.02.2026" */
 export function trDate(iso: string | null) {
@@ -64,6 +65,7 @@ const COLUMNS: GridColumn<Fis>[] = [
 
 /** Ek Ödeme ve Kesinti Fişleri (DİA PER1300) */
 export function EkOdemeScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const router = useRouter();
   const { year, month, setPeriod } = usePayrollPeriod();
   const [companyId, setCompanyId] = useState("all");
@@ -112,7 +114,7 @@ export function EkOdemeScreen() {
       setError(`${closed} fiş kapalı dönemde; önce dönemi açın.`);
       return;
     }
-    if (!window.confirm(`${selectedRows.length} fiş silinsin mi? İlgili bordrolar yeniden hesaplanır.`)) return;
+    if (!(await ask({ title: `${selectedRows.length} fiş silinsin mi?`, body: "İlgili bordrolar yeniden hesaplanır.", confirmLabel: "Sil", tone: "danger" }))) return;
     setBusy(true);
     setError(null);
     try {
@@ -233,6 +235,7 @@ export function EkOdemeScreen() {
       </PayrollActionBar>
 
       {typesOpen && <FisTypesPanel onClose={() => setTypesOpen(false)} />}
+      {confirmDialog}
     </div>
   );
 }

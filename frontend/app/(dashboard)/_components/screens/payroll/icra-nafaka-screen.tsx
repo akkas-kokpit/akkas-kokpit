@@ -13,6 +13,7 @@ import { trDate } from "./ek-odeme-screen";
 import { downloadGridExcel, printGrid } from "./grid-export";
 import { MenuButton } from "./menu-button";
 import { errorText, FormField, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
+import { useConfirm } from "../../use-confirm";
 
 const money = (key: string, label: string, pick: (r: Garnishment) => string, total = true): GridColumn<Garnishment> => ({
   key,
@@ -53,6 +54,7 @@ const COLUMNS: GridColumn<Garnishment>[] = [
 
 /** Personel İcra/Nafaka Takibi (DİA PER1090) */
 export function IcraNafakaScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const router = useRouter();
   const [status, setStatus] = useState<"active" | "closed" | "all">("active");
   const [companyId, setCompanyId] = useState("all");
@@ -93,7 +95,16 @@ export function IcraNafakaScreen() {
   const open = (id: number, readOnly = false) => router.push(`/bordrolama/icra-nafaka/${id}${readOnly ? "?incele=1" : ""}`);
 
   async function remove() {
-    if (!window.confirm(`${selectedRows.length} dosya ve bordrolardaki kesintileri silinsin mi? İlgili bordrolar yeniden hesaplanır.`)) return;
+    if (
+      !(await ask({
+        title: `${selectedRows.length} dosya ve bordrolardaki kesintileri silinsin mi?`,
+        body: "İlgili bordrolar yeniden hesaplanır.",
+        confirmLabel: "Sil",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -221,6 +232,7 @@ export function IcraNafakaScreen() {
             Vazgeç
           </Button>
       </PayrollActionBar>
+      {confirmDialog}
     </div>
   );
 }

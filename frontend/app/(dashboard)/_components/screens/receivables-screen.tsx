@@ -35,6 +35,7 @@ import { ErrorNote } from "./offers/offer-ui";
 import { FirmPanel } from "./receivables/firm-dialog";
 import { InboxView } from "./receivables/inbox-view";
 import { RulesButton } from "./receivables/rules-panel";
+import { DeleteRequestsButton } from "./receivables/delete-requests";
 import { MessageStatsCard } from "./receivables/message-stats";
 import { playMessageSound, useReceivablesLive } from "./receivables/live";
 import { RiskView } from "./receivables/risk-view";
@@ -83,6 +84,8 @@ export function ReceivablesScreen() {
   // WhatsApp gönderim kartı (Genel durum): yalnız "tüm firmaları gör" yetkisi olanlar
   const canSeeStats = hasPermission(user, "receivables:view-all");
   const canEditRules = canManage && hasPermission(user, "receivables:view-all");
+  // Firma kaydındaki kişiyi silme taleplerini onaylayan
+  const canApproveDeletes = hasPermission(user, "receivables:contact-delete-approve");
 
   const [mode, setMode] = useState<Mode>("list");
   const [view, setView] = useState<View>("today");
@@ -336,6 +339,7 @@ export function ReceivablesScreen() {
               Test modu · yalnız +{data.kapso.testTo}
             </span>
           )}
+          {canApproveDeletes && <DeleteRequestsButton onDecided={() => void refreshQuietly()} />}
           {data && <RulesButton settings={data.settings} canManage={canEditRules} onSaved={() => void refreshQuietly()} />}
           <IconButton label="Yükleme geçmişi" onClick={() => setMode("imports")}>
             <History className="size-4" aria-hidden />

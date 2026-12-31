@@ -7,6 +7,13 @@ import { receivableMediaUpload } from "../middlewares/receivable-media-upload.js
 import { isInlineMime } from "../utils/receivable-media-storage.js";
 import { AppError } from "../errors/app-error.js";
 import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
+import {
+  CONTACT_DELETE_APPROVE,
+  countPendingContactDeletes,
+  decideContactDelete,
+  listContactDeleteRequests,
+  requestContactDelete,
+} from "../services/contact-delete-requests.service.js";
 import { customerImportUpload } from "../middlewares/customer-import-upload.js";
 import {
   applyReceivableImport,
@@ -1250,6 +1257,57 @@ receivableRouter.delete("/contacts/:id", requirePermission("receivables:view"), 
     next(error);
   }
 });
+
+// Firma kaydındaki kişiyi silme: talep açılır, "Firma kişisi silme onayı" yetkilisi onaylayınca silinir
+receivableRouter.post("/registry-contacts/:id/delete-request", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("Kişi bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
+    const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
+    const result = await requestContactDelete(prisma, { contactId: id, firmRef, reason: req.body?.reason }, req.user!.id);
+    await auditReceivable(req, AuditAction.CREATE, `Firma kişisi silme talebi: ${(await firmForAudit(firmRef))?.title ?? firmRef}`, firmRef);
+    res.status(201).json({ firm: firmFor(req, result.firm), approverCount: result.approverCount });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.get("/contact-delete-requests", requirePermission(CONTACT_DELETE_APPROVE), async (req, res, next) => {
+  try {
+    const status = req.query.durum === "sonuc" ? "DONE" : "PENDING";
+    res.status(200).json({ requests: await listContactDeleteRequests(prisma, status) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.get("/contact-delete-requests/count", requirePermission(CONTACT_DELETE_APPROVE), async (_req, res, next) => {
+  try {
+    res.status(200).json({ pending: await countPendingContactDeletes(prisma) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+for (const [path, approve] of [["approve", true], ["reject", false]] as const) {
+  receivableRouter.post(`/contact-delete-requests/:id/${path}`, requirePermission(CONTACT_DELETE_APPROVE), async (req, res, next) => {
+    try {
+      const id = positiveInt(req.params.id);
+      if (!id) throw new AppError("Silme talebi bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
+      const result = await decideContactDelete(prisma, id, approve, req.body?.note, req.user!.id);
+      await auditReceivable(
+        req,
+        approve ? AuditAction.DELETE : AuditAction.UPDATE,
+        `Firma kişisi silme talebi ${approve ? "onaylandı, kişi silindi" : "reddedildi"}: ${result.contactName} · ${result.firmTitle ?? result.firmRef}`,
+        result.firmRef,
+      );
+      res.status(200).json({ status: result.status });
+    } catch (error) {
+      next(error);
+    }
+  });
+}
 
 receivableRouter.post("/firm/contacts/excel", requirePermission("receivables:view"), async (req, res, next) => {
   try {

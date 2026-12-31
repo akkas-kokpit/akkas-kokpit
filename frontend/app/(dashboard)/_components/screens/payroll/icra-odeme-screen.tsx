@@ -18,6 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { useConfirm } from "../../use-confirm";
 
 const today = () => {
   const now = new Date();
@@ -221,6 +222,7 @@ async function downloadHalkbank(result: GarnishmentPaymentResult, year: number, 
  * nafaka tutarlarını dosyaların hesabına göndermek için bankaya verilecek liste.
  */
 export function IcraOdemeScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const router = useRouter();
   const { year, month, setPeriod } = usePayrollPeriod();
   const [screen, setScreen] = useState<GarnishmentPaymentScreen | null>(null);
@@ -286,7 +288,11 @@ export function IcraOdemeScreen() {
     if (!paymentDate) return setError("Ödeme tarihini seçin.");
     if (
       listedAgain > 0 &&
-      !window.confirm(`${listedAgain} ödeme daha önce bir listeye alındı. Yine de eklensin mi? Bankaya iki kez göndermediğinizden emin olun.`)
+      !(await ask({
+        title: `${listedAgain} ödeme daha önce bir listeye alındı`,
+        body: "Yine de eklensin mi? Bankaya iki kez göndermediğinizden emin olun.",
+        confirmLabel: "Yine de ekle",
+      }))
     ) {
       return;
     }
@@ -455,6 +461,7 @@ export function IcraOdemeScreen() {
           Vazgeç
         </Button>
       </PayrollActionBar>
+      {confirmDialog}
     </div>
   );
 }

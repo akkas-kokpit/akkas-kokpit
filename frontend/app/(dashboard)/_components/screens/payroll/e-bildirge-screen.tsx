@@ -32,6 +32,7 @@ import { errorText, Notice, PayrollActionBar, PayrollHeader, usePayrollPeriod } 
 import { SgkDocumentStatusPanel } from "./sgk-document-status-panel";
 import { SgkPeoplePanel } from "./sgk-people-panel";
 import { SgkWorkplacesPanel } from "./sgk-workplaces-panel";
+import { useConfirm } from "../../use-confirm";
 
 const EBILDIRGE_URL = "https://ebildirge.sgk.gov.tr/EBildirgeV2";
 
@@ -132,6 +133,7 @@ async function downloadExcel(fileName: string, input: SgkInput, workplace: SgkWo
 
 /** E-Bildirge Hazırlama (DİA): aylık prim ve hizmet belgesi */
 export function EBildirgeScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const router = useRouter();
   const { year, month, setPeriod } = usePayrollPeriod();
   const [screen, setScreen] = useState<SgkScreen | null>(null);
@@ -238,11 +240,19 @@ export function EBildirgeScreen() {
     const already = (screen?.documents ?? []).filter((doc) => doc.documentType === params.belgeTipi && String(doc.workplaceId ?? "") === params.workplaceId);
     if (
       already.length &&
-      !window.confirm(
+      !(await ask(
         params.belgeTipi === "ASIL"
-          ? `${MONTH_NAMES[month - 1]} ${year} için asıl belge zaten kaydedilmiş. Yeniden kaydedilirse öncekinin yerine geçer (aynı belgenin Excel ve XML hâli için sorun değil). Devam edilsin mi?`
-          : `${MONTH_NAMES[month - 1]} ${year} için ${already.length} ${SGK_BELGE_TIPLERI[params.belgeTipi].toLocaleLowerCase("tr")} belge zaten kaydedilmiş. Yine de yeni belge kaydedilsin mi?`,
-      )
+          ? {
+              title: `${MONTH_NAMES[month - 1]} ${year} için asıl belge zaten kaydedilmiş`,
+              body: "Yeniden kaydedilirse öncekinin yerine geçer (aynı belgenin Excel ve XML hâli için sorun değil). Devam edilsin mi?",
+              confirmLabel: "Yeniden kaydet",
+            }
+          : {
+              title: `${MONTH_NAMES[month - 1]} ${year} için ${already.length} ${SGK_BELGE_TIPLERI[params.belgeTipi].toLocaleLowerCase("tr")} belge zaten kaydedilmiş`,
+              body: "Yine de yeni belge kaydedilsin mi?",
+              confirmLabel: "Kaydet",
+            },
+      ))
     ) {
       return;
     }
@@ -575,7 +585,16 @@ export function EBildirgeScreen() {
                         aria-label="Belgeyi sil"
                         title="Yanlışlıkla kaydedilen belgeyi sil (SGK'ya verilmemiş)"
                         onClick={async () => {
-                          if (!window.confirm("Bu belge kaydı silinsin mi? SGK'ya verilmediyse silin; verildiyse durumunu güncelleyin.")) return;
+                          if (
+                            !(await ask({
+                              title: "Bu belge kaydı silinsin mi?",
+                              body: "SGK'ya verilmediyse silin; verildiyse silmek yerine durumunu güncelleyin.",
+                              confirmLabel: "Sil",
+                              tone: "danger",
+                            }))
+                          ) {
+                            return;
+                          }
                           try {
                             await deleteSgkDocument(doc.id);
                             await loadScreen();
@@ -626,10 +645,13 @@ export function EBildirgeScreen() {
         </Button>
         <Button
           variant="outline"
-          onClick={() => {
-            if (window.confirm("SGK e-Bildirge sitesi yeni sekmede açılacak. Giriş SGK kullanıcı adı ve şifrelerinizle sitede yapılır; Kokpit bu bilgileri tutmaz. Devam edilsin mi?")) {
-              window.open(EBILDIRGE_URL, "_blank", "noopener,noreferrer");
-            }
+          onClick={async () => {
+            const ok = await ask({
+              title: "SGK e-Bildirge sitesi yeni sekmede açılacak",
+              body: "Giriş SGK kullanıcı adı ve şifrelerinizle sitede yapılır; Kokpit bu bilgileri tutmaz. Devam edilsin mi?",
+              confirmLabel: "Siteyi aç",
+            });
+            if (ok) window.open(EBILDIRGE_URL, "_blank", "noopener,noreferrer");
           }}
         >
           <ExternalLink aria-hidden />
@@ -664,6 +686,7 @@ export function EBildirgeScreen() {
         // Önizleme de yenilensin (işyeri bulunamayanlar listesi)
         setParams((p) => ({ ...p }));
       }} />}
+      {confirmDialog}
     </div>
   );
 }
