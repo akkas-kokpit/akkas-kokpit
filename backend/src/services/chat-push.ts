@@ -10,6 +10,7 @@ import { pushConfigured, sendPushToUser } from "./push.service.js";
  *   olmayanlar bildirim almaz.
  * - Birebir sohbette başlık gönderenin adı; grupta grup adı, metin
  *   "Ali: mesaj".
+ * - Grupta @ ile etiketlenen kişi, sohbet sessizde olsa da bildirim alır.
  * - Bildirime dokununca o sohbet açılır (/kis?sohbet=…).
  * - Aynı sohbetin bildirimleri telefonda tek satırda toplanır; her yeni
  *   mesajda yine sesli uyarı verir.
@@ -37,6 +38,7 @@ function preview(message: ChatMessageRow): string {
 }
 
 async function send(message: ChatMessageRow): Promise<void> {
+  const mentioned = new Set(message.mentions.map((item) => item.userId));
   const conversation = await prisma.chatConversation.findUnique({
     where: { id: message.conversationId },
     select: {
@@ -44,7 +46,7 @@ async function send(message: ChatMessageRow): Promise<void> {
       type: true,
       name: true,
       members: {
-        where: { userId: { not: message.senderId ?? 0 }, muted: false },
+        where: { userId: { not: message.senderId ?? 0 }, OR: [{ muted: false }, { userId: { in: [...mentioned] } }] },
         select: { userId: true },
       },
     },
@@ -76,6 +78,9 @@ async function send(message: ChatMessageRow): Promise<void> {
   };
 
   for (const userId of recipients) {
-    await sendPushToUser(userId, payload);
+    await sendPushToUser(
+      userId,
+      mentioned.has(userId) ? { ...payload, body: `${sender} sizden bahsetti: ${text}` } : payload,
+    );
   }
 }

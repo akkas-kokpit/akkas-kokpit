@@ -83,6 +83,8 @@ export async function writeProgram(
   month: string,
   title: string,
   cells: { date: string; row: number; text: string; status: "PLANNED" | "DONE" | "MISSED" }[],
+  /** "Firma listem": takvimdeki adlarıyla, ada göre sıralı */
+  firms: string[],
 ): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Akkaş Kokpit";
@@ -91,9 +93,12 @@ export async function writeProgram(
       orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 1,
       margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 },
     },
-    views: [{ showGridLines: false }],
+    // Açılınca bütün ay ve sağdaki firma listesi ekrana sığsın
+    views: [{ showGridLines: false, zoomScale: 70, zoomScaleNormal: 70 }],
   });
-  sheet.columns = Array.from({ length: 5 }, () => ({ width: 30 }));
+  // A–E takvim, F boşluk, G–H firma listesi (ekrandaki ve Akkaş İSG'deki gibi takvimin sağında)
+  const LIST_COL = 7;
+  sheet.columns = [...Array.from({ length: 5 }, () => ({ width: 30 })), { width: 2 }, { width: 36 }, { width: 8 }];
   const solid = (argb: string) => ({ type: "pattern" as const, pattern: "solid" as const, fgColor: { argb } });
   const line = { style: "thin" as const, color: { argb: "FF94A3B8" } };
   const border = { top: line, bottom: line, left: line, right: line };
@@ -128,5 +133,72 @@ export async function writeProgram(
     }
     row += lines + 1;
   }
+
+  const center = { horizontal: "center" as const, vertical: "middle" as const };
+  let side = 1;
+  if (firms.length > 0) {
+    const nameOf = (text: string) => text.toLocaleLowerCase("tr-TR");
+    const counts = new Map<string, number>();
+    for (const cell of cells) {
+      // Ekrandaki sayıyla aynı: gidilmeyenler sayılmaz
+      if (cell.date.startsWith(month) && cell.status !== "MISSED") counts.set(nameOf(cell.text), (counts.get(nameOf(cell.text)) ?? 0) + 1);
+    }
+    sheet.mergeCells(1, LIST_COL, 1, LIST_COL + 1);
+    const head = sheet.getCell(1, LIST_COL);
+    head.value = `FİRMA LİSTEM (${firms.length})`;
+    head.font = { bold: true, size: 11, color: { argb: "FFFFFFFF" } };
+    head.fill = solid("FF0B3B4C");
+    head.alignment = center;
+    head.border = sheet.getCell(1, LIST_COL + 1).border = border;
+    ["FİRMA", "BU AY"].forEach((text, column) => {
+      const cell = sheet.getCell(2, LIST_COL + column);
+      cell.value = text;
+      cell.font = { bold: true, size: 9, color: { argb: "FF475569" } };
+      cell.fill = solid("FFF1F5F9");
+      cell.alignment = center;
+      cell.border = border;
+    });
+    firms.forEach((firm, index) => {
+      const count = counts.get(nameOf(firm)) ?? 0;
+      const name = sheet.getCell(3 + index, LIST_COL);
+      name.value = firm;
+      name.alignment = { horizontal: "left", vertical: "middle", indent: 1, shrinkToFit: true };
+      // Bu ay ziyareti yoksa turuncu, varsa yeşil
+      const times = sheet.getCell(3 + index, LIST_COL + 1);
+      times.value = count;
+      times.font = { bold: true, color: { argb: count ? "FF065F46" : "FF9A3412" } };
+      times.fill = solid(count ? "FFD1FAE5" : "FFFFEDD5");
+      times.alignment = center;
+      name.border = times.border = border;
+    });
+    side = firms.length + 4;
+  }
+
+  // Renklerin anlamı. Tarihlerin altına değil yana yazılır: dosya geri yüklenince firma sanılmasın
+  sheet.mergeCells(side, LIST_COL, side, LIST_COL + 1);
+  const legendHead = sheet.getCell(side, LIST_COL);
+  legendHead.value = "RENKLER";
+  legendHead.font = { bold: true, size: 9, color: { argb: "FF475569" } };
+  legendHead.fill = solid("FFF1F5F9");
+  legendHead.alignment = center;
+  legendHead.border = sheet.getCell(side, LIST_COL + 1).border = border;
+  const legend = [
+    { text: "Gidildi", fill: "FFD1FAE5" },
+    { text: "Gidilmedi", missed: true },
+    { text: "Ofis, home ofis, eğitim, izin", fill: "FFCFFAFE" },
+    ...(firms.length > 0 ? [{ text: "Bu ay ziyareti olmayan firma", fill: "FFFFEDD5" }] : []),
+  ];
+  legend.forEach((item, index) => {
+    const at = side + 1 + index;
+    sheet.mergeCells(at, LIST_COL, at, LIST_COL + 1);
+    const cell = sheet.getCell(at, LIST_COL);
+    cell.value = item.text;
+    if (item.fill) cell.fill = solid(item.fill);
+    cell.font = { size: 10, ...(item.missed ? { strike: true, color: { argb: "FF64748B" } } : {}) };
+    cell.alignment = { horizontal: "left", vertical: "middle", indent: 1, shrinkToFit: true };
+    cell.border = sheet.getCell(at, LIST_COL + 1).border = border;
+  });
+  // Yan taraf takvimden uzunsa yazılar küçülmesin, çıktı sonraki sayfaya geçsin
+  if (side + legend.length >= row) sheet.pageSetup.fitToHeight = 0;
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }

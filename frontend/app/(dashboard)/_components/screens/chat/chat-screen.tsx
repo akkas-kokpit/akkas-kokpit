@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BellOff, Loader2, MessageCircle, MessageSquarePlus, Pin, Search, Users } from "lucide-react";
+import { AtSign, BellOff, Loader2, MessageCircle, MessageSquarePlus, Pin, Search, Star, Trash2, Users } from "lucide-react";
 
 import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
 import { useLiveSessionUser } from "@/components/auth/live-session-user";
@@ -9,20 +9,27 @@ import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
     CHAT_CHANGED_EVENT,
+    announceChatChanged,
+    clearConversation,
     fetchChatPeople,
     fetchConversation,
     fetchConversations,
     formatListTime,
     openDirectConversation,
+    searchAllMessages,
+    updateConversationSettings,
     type ChatConversation,
     type ChatConversationDetail,
+    type ChatMessageHit,
     type ChatPerson,
 } from "@/lib/chat";
+import { saveChatDraft, useChatDrafts } from "@/lib/chat-drafts";
 import { cn } from "@/lib/utils";
 
 import { GroupInfoDialog, NewChatDialog } from "./chat-dialogs";
+import { ClearConversationDialog, MessageHitRow, StarredDialog } from "./chat-extras";
 import { ConversationAvatar, normalizeSearch } from "./chat-ui";
-import { MessageThread } from "./message-thread";
+import { MessageMenu, MessageThread } from "./message-thread";
 
 /** Sohbet listesinin yenilenme aralığı */
 const LIST_POLL_MS = 5_000;
@@ -40,6 +47,7 @@ function setUrlConversation(id: number | null) {
  * KİS – Kokpit İletişim Sistemi. Solda sohbetler (birebir ve gruplar), sağda
  * açık sohbetin mesajları. Telefonda ikisi ayrı ekran olarak görünür.
  * Liste 5 sn'de, açık sohbet 3 sn'de bir yenilenir (sekme görünürken).
+ * Bilgisayarda ortak küçük ölçüyle gösterilir (globals.css, compact-scale).
  */
 export function ChatScreen() {
     const user = useLiveSessionUser();
@@ -53,7 +61,14 @@ export function ChatScreen() {
     const [query, setQuery] = useState("");
     const [active, setActive] = useState<ChatConversationDetail | null>(null);
     const [opening, setOpening] = useState(false);
-    const [dialog, setDialog] = useState<"direct" | "group" | "info" | null>(null);
+    const [dialog, setDialog] = useState<"direct" | "group" | "info" | "starred" | null>(null);
+    /** Aramadan ya da yıldızlılardan gelinen mesaj: sohbet açılınca ona gidilir */
+    const [focus, setFocus] = useState<{ conversationId: number; messageId: number } | null>(null);
+    /** Listedeki aramanın mesaj sonuçları; hangi aramaya ait olduğuyla */
+    const [hits, setHits] = useState<{ query: string; items: ChatMessageHit[] } | null>(null);
+    const drafts = useChatDrafts(user.id);
+    /** Listeden "Sohbeti sil" denen sohbet (onay bekliyor) */
+    const [toClear, setToClear] = useState<ChatConversation | null>(null);
     const [people, setPeople] = useState<ChatPerson[] | null>(null);
     const [peopleLoading, setPeopleLoading] = useState(false);
 
@@ -82,6 +97,21 @@ export function ChatScreen() {
         };
     }, [loadList]);
 
+    const searchText = query.trim();
+    useEffect(() => {
+        if (searchText.length < 2) return;
+        let cancelled = false;
+        const timer = window.setTimeout(() => {
+            searchAllMessages(searchText)
+                .then((items) => !cancelled && setHits({ query: searchText, items }))
+                .catch(() => !cancelled && setHits({ query: searchText, items: [] }));
+        }, 300);
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
+    }, [searchText]);
+
     /* ---------- Kişiler (yeni sohbet ve kişi ekleme için, bir kez) ---------- */
 
     const ensurePeople = useCallback(() => {
@@ -108,6 +138,14 @@ export function ChatScreen() {
             setOpening(false);
         }
     }, []);
+
+    function openHit(hit: ChatMessageHit) {
+        setDialog(null);
+        setFocus({ conversationId: hit.conversation.id, messageId: hit.message.id });
+        if (active?.id !== hit.conversation.id) void openConversation(hit.conversation.id);
+    }
+
+    const clearFocus = useCallback(() => setFocus(null), []);
 
     // İlk açılış: ?sohbet=12 ya da ?kisi=5 (kişiye mesaj gönder)
     useEffect(() => {
@@ -167,12 +205,50 @@ export function ChatScreen() {
         loadList();
     }
 
+    /** Sohbet bu kişinin ekranından silindi: taslağı kalkar, açıksa kapanır */
+    function handleCleared(conversation: ChatConversation) {
+        saveChatDraft(user.id, conversation.id, "");
+        showToast({
+            kind: "success",
+            title: "Sohbet silindi.",
+        });
+        if (active?.id === conversation.id) {
+            setActive(null);
+            setUrlConversation(null);
+        }
+        loadList();
+    }
+
+    /** Listede görünen son mesaja kadar silinir; o sırada gelen yeni mesaj kalır */
+    async function clearFromList(conversation: ChatConversation) {
+        setToClear(null);
+        if (!conversation.lastMessage) return;
+        try {
+            await clearConversation(conversation.id, conversation.lastMessage.id);
+            announceChatChanged();
+            handleCleared(conversation);
+        } catch (err) {
+            showToast({ kind: "error", title: err instanceof Error ? err.message : "Sohbet silinemedi." });
+        }
+    }
+
+    async function changeSetting(conversation: ChatConversation, input: { muted?: boolean; pinned?: boolean }) {
+        try {
+            const detail = await updateConversationSettings(conversation.id, input);
+            setActive((current) => (current?.id === detail.id ? detail : current));
+            announceChatChanged();
+        } catch (err) {
+            showToast({ kind: "error", title: err instanceof Error ? err.message : "İşlem yapılamadı." });
+        }
+    }
+
     /* ---------- Görünüm ---------- */
 
     const filtered = useMemo(() => {
         const term = normalizeSearch(query.trim());
         if (!conversations) return null;
-        if (!term) return conversations;
+        // Silinen grup, yeni mesaj gelene kadar yalnız adı aranınca görünür
+        if (!term) return conversations.filter((item) => item.lastMessage !== null);
         return conversations.filter((item) => normalizeSearch(item.name).includes(term));
     }, [conversations, query]);
 
@@ -180,7 +256,7 @@ export function ChatScreen() {
         conversations?.reduce((sum, item) => sum + (item.muted ? 0 : item.unreadCount), 0) ?? 0;
 
     return (
-        <div className="flex flex-col gap-2.5">
+        <div className="compact-scale flex flex-col gap-2.5">
             {/* Sayfa başlığı (ÇSYS ile aynı düzen) */}
             <header className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-2">
@@ -198,11 +274,11 @@ export function ChatScreen() {
                 )}
             </header>
 
-            <div className="flex h-[calc(100dvh-9.5rem)] min-h-[420px] overflow-hidden rounded-2xl border border-border bg-card sm:h-[calc(100dvh-12.5rem)]">
+            <div className="flex h-[calc(100dvh-9.5rem)] min-h-[420px] overflow-hidden rounded-2xl border border-border bg-card sm:h-[calc(100dvh-12.5rem)] md:h-[calc(100dvh-11.25rem)]">
                 {/* ---------- Sohbetler ---------- */}
                 <aside
                     className={cn(
-                        "flex w-full flex-col border-r border-border md:w-[280px] md:shrink-0 lg:w-[340px]",
+                        "flex w-full flex-col border-r border-border md:w-[240px] md:shrink-0 lg:w-[280px]",
                         active || opening ? "hidden md:flex" : "flex",
                     )}
                 >
@@ -247,10 +323,18 @@ export function ChatScreen() {
                             <input
                                 value={query}
                                 onChange={(event) => setQuery(event.target.value)}
-                                placeholder="Sohbet ara"
+                                placeholder="Kişi, grup ya da mesaj ara"
+                                aria-label="Kişi, grup ya da mesaj ara"
                                 className="h-9 w-full rounded-lg border border-input bg-background pr-3 pl-8 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
                             />
                         </label>
+                        <button
+                            type="button"
+                            onClick={() => setDialog("starred")}
+                            className="mt-1.5 flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                        >
+                            <Star className="size-3.5" /> Yıldızlı mesajlar
+                        </button>
                     </div>
 
                     <ul className="flex-1 overflow-y-auto px-2 pb-2">
@@ -262,7 +346,7 @@ export function ChatScreen() {
                         {listError && filtered === null && (
                             <li className="px-3 py-6 text-center text-sm text-destructive">{listError}</li>
                         )}
-                        {filtered && filtered.length === 0 && (
+                        {filtered && filtered.length === 0 && !(searchText.length >= 2) && (
                             <li className="flex flex-col items-center gap-3 px-4 py-10 text-center text-sm text-muted-foreground">
                                 {query ? (
                                     "Sohbet bulunamadı."
@@ -286,6 +370,8 @@ export function ChatScreen() {
                         {filtered?.map((item) => {
                             const last = item.lastMessage;
                             const isActive = active?.id === item.id;
+                            // Açık sohbetin yazısı zaten yazı alanında duruyor
+                            const draft = isActive ? undefined : drafts[item.id];
                             const prefix =
                                 last && last.kind === "TEXT" && !last.deleted
                                     ? last.senderId === user.id
@@ -295,7 +381,7 @@ export function ChatScreen() {
                                           : ""
                                     : "";
                             return (
-                                <li key={item.id}>
+                                <li key={item.id} className="group relative">
                                     <button
                                         type="button"
                                         onClick={() => openConversation(item.id)}
@@ -318,7 +404,7 @@ export function ChatScreen() {
                                                 {item.lastMessageAt && (
                                                     <span
                                                         className={cn(
-                                                            "shrink-0 text-[11px]",
+                                                            "shrink-0 text-[11px] md:group-hover:invisible",
                                                             item.unreadCount > 0 && !item.muted ? "font-semibold text-primary" : "text-muted-foreground",
                                                         )}
                                                     >
@@ -334,11 +420,28 @@ export function ChatScreen() {
                                                         last?.deleted && "italic",
                                                     )}
                                                 >
-                                                    {last ? `${prefix}${last.preview}` : `${item.memberCount} üye`}
+                                                    {draft ? (
+                                                        <>
+                                                            <span className="font-medium text-destructive">Taslak: </span>
+                                                            <span className="not-italic">{draft}</span>
+                                                        </>
+                                                    ) : last ? (
+                                                        `${prefix}${last.preview}`
+                                                    ) : item.type === "GROUP" ? (
+                                                        `${item.memberCount} üye`
+                                                    ) : null}
                                                 </span>
                                                 <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
                                                     {item.muted && <BellOff className="size-3.5" aria-label="Sessizde" />}
                                                     {item.pinned && <Pin className="size-3.5 rotate-45" aria-label="Sabitlendi" />}
+                                                    {item.mentioned && (
+                                                        <span
+                                                            title="Sizden bahsedildi"
+                                                            className="flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground"
+                                                        >
+                                                            <AtSign className="size-3" aria-label="Sizden bahsedildi" />
+                                                        </span>
+                                                    )}
                                                     {item.unreadCount > 0 && (
                                                         <span
                                                             className={cn(
@@ -353,9 +456,62 @@ export function ChatScreen() {
                                             </span>
                                         </span>
                                     </button>
+                                    {/* Fareyle gelince saatin yerinde görünür; telefonda sohbetin içindeki menü kullanılır */}
+                                    <span className="absolute top-1.5 right-1.5 hidden rounded-md bg-card opacity-0 shadow-sm ring-1 ring-border group-hover:opacity-100 focus-within:opacity-100 md:block">
+                                        <MessageMenu
+                                            align="end"
+                                            label={`${item.name} sohbet seçenekleri`}
+                                            items={[
+                                                {
+                                                    icon: <Pin />,
+                                                    label: item.pinned ? "Sabitlemeyi kaldır" : "Sohbeti sabitle",
+                                                    onClick: () => void changeSetting(item, { pinned: !item.pinned }),
+                                                },
+                                                {
+                                                    icon: <BellOff />,
+                                                    label: item.muted ? "Sesi aç" : "Sessize al",
+                                                    onClick: () => void changeSetting(item, { muted: !item.muted }),
+                                                },
+                                                ...(item.lastMessage
+                                                    ? [
+                                                          {
+                                                              icon: <Trash2 />,
+                                                              label: "Sohbeti sil",
+                                                              onClick: () => setToClear(item),
+                                                              danger: true,
+                                                          },
+                                                      ]
+                                                    : []),
+                                            ]}
+                                        />
+                                    </span>
                                 </li>
                             );
                         })}
+                        {searchText.length >= 2 && filtered && (
+                            <>
+                                {filtered.length === 0 && hits?.query === searchText && hits.items.length === 0 && (
+                                    <li className="px-4 py-10 text-center text-sm text-muted-foreground">
+                                        Sohbet ya da mesaj bulunamadı.
+                                    </li>
+                                )}
+                                {hits?.query !== searchText ? (
+                                    <li className="flex items-center gap-2 px-2.5 py-3 text-xs text-muted-foreground">
+                                        <Loader2 className="size-3.5 animate-spin" /> Mesajlarda aranıyor
+                                    </li>
+                                ) : (
+                                    hits.items.length > 0 && (
+                                        <li className="px-2.5 pt-3 pb-1 text-xs font-semibold text-muted-foreground">Mesajlar</li>
+                                    )
+                                )}
+                                {hits?.query === searchText &&
+                                    hits.items.map((hit) => (
+                                        <li key={`mesaj-${hit.message.id}`}>
+                                            <MessageHitRow hit={hit} currentUserId={user.id} query={searchText} onOpen={openHit} />
+                                        </li>
+                                    ))}
+                            </>
+                        )}
                     </ul>
                 </aside>
 
@@ -375,6 +531,9 @@ export function ChatScreen() {
                         }}
                         onActivity={loadList}
                         onConversationChanged={(detail) => setActive(detail)}
+                        focusMessageId={focus?.conversationId === active.id ? focus.messageId : null}
+                        onFocused={clearFocus}
+                        onCleared={() => handleCleared(active)}
                     />
                 ) : (
                     <section
@@ -400,6 +559,12 @@ export function ChatScreen() {
                     </section>
                 )}
 
+                <ClearConversationDialog
+                    conversation={toClear}
+                    onCancel={() => setToClear(null)}
+                    onConfirm={() => toClear && void clearFromList(toClear)}
+                />
+
                 <Toaster toasts={toasts} onDismiss={dismissToast} />
 
                 {(dialog === "direct" || dialog === "group") && (
@@ -422,6 +587,10 @@ export function ChatScreen() {
                             });
                         }}
                     />
+                )}
+
+                {dialog === "starred" && (
+                    <StarredDialog currentUserId={user.id} onClose={() => setDialog(null)} onOpen={openHit} />
                 )}
 
                 {dialog === "info" && active && (

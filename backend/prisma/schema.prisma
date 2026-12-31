@@ -271,6 +271,8 @@ model User {
   chatMessages               ChatMessage[]               @relation("ChatMessageSender")
   chatHiddenMessages         ChatHiddenMessage[]
   chatReactions              ChatReaction[]
+  chatMentions               ChatMention[]
+  chatStarredMessages        ChatStarredMessage[]
 
   // Proje yönetimi: açtığı projeler, üyelikleri, görevleri ve hareketleri
   projectsCreated    Project[]        @relation("ProjectCreatedBy")
@@ -4257,6 +4259,8 @@ model ChatMember {
   muted             Boolean          @default(false)
   /// Sabitlendi: sohbet listesinin en üstünde durur
   pinnedAt          DateTime?
+  /// "Sohbeti sil": bu mesaja kadar olanları yalnız bu kişi artık görmez
+  clearedMessageId  Int              @default(0)
   joinedAt          DateTime         @default(now())
 
   @@unique([conversationId, userId])
@@ -4291,8 +4295,15 @@ model ChatMessage {
   hiddenBy       ChatHiddenMessage[]
   /// Mesaja bırakılan emojiler (kişi başına bir tane)
   reactions      ChatReaction[]
+  /// Grubun üstüne sabitlendi (grup yöneticisi sabitler)
+  pinnedAt       DateTime?
+  /// Metinde @ ile etiketlenen grup üyeleri
+  mentions       ChatMention[]
+  /// Mesajı yıldızlayanlar (kişiye özel)
+  starredBy      ChatStarredMessage[]
 
   @@index([conversationId, id])
+  @@index([conversationId, pinnedAt])
   @@index([conversationId, updatedAt])
 }
 
@@ -4321,6 +4332,29 @@ model ChatHiddenMessage {
 
   @@unique([messageId, userId])
   @@index([userId])
+}
+
+model ChatMention {
+  id        Int         @id @default(autoincrement())
+  messageId Int
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+model ChatStarredMessage {
+  id        Int         @id @default(autoincrement())
+  messageId Int
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime    @default(now())
+
+  @@unique([messageId, userId])
+  @@index([userId, createdAt])
 }
 
 model ChatAttachment {

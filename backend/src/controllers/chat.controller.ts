@@ -314,6 +314,54 @@ export class ChatController {
     }
   };
 
+  searchAll = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const query = typeof req.query.q === "string" ? req.query.q : "";
+      const results = await this.chatService.searchAll(req.user!.id, query);
+      noStore(res);
+      res.status(HTTP_STATUS.OK).json({ results });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  starred = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const results = await this.chatService.starred(req.user!.id);
+      noStore(res);
+      res.status(HTTP_STATUS.OK).json({ results });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  star = async (req: Request<MessageParams>, res: Response, next: NextFunction) => {
+    try {
+      const message = await this.chatService.star(req.user!.id, Number(req.params.messageId), req.body.starred);
+      res.status(HTTP_STATUS.OK).json({ message });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  pin = async (req: Request<MessageParams>, res: Response, next: NextFunction) => {
+    try {
+      const pinned = await this.chatService.pin(req.user!.id, Number(req.params.messageId), req.body.pinned);
+      res.status(HTTP_STATUS.OK).json({ pinned });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  clear = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
+    try {
+      await this.chatService.clear(req.user!.id, Number(req.params.id), req.body.messageId);
+      res.status(HTTP_STATUS.NO_CONTENT).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
   media = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
     try {
       const items = await this.chatService.media(req.user!.id, Number(req.params.id));

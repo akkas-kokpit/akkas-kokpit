@@ -67,6 +67,7 @@ const LEGEND = [
   { label: "Gidildi", color: "bg-emerald-300" },
   { label: "Gidilmedi", color: "bg-slate-300" },
   { label: "Ofis, eğitim, izin", color: "bg-cyan-300" },
+  { label: "Listede: bu ay ziyareti yok", color: "bg-amber-300" },
 ];
 const DRAG_TYPE = "application/x-kvk-cell";
 /** Excel'deki gibi: haftada en az dört satır, dolunca altına bir boş satır */

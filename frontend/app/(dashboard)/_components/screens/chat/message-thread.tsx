@@ -18,12 +18,15 @@ import {
     Paperclip,
     Pencil,
     Pin,
+    PinOff,
     Plus,
     Reply,
     Search,
     SendHorizontal,
     Smile,
     SmilePlus,
+    Star,
+    StarOff,
     Trash2,
     X,
 } from "lucide-react";
@@ -38,6 +41,7 @@ import {
     CHAT_MESSAGE_MAX_LENGTH,
     announceChatChanged,
     chatFileUrl,
+    clearConversation,
     dayKey,
     deleteMessage,
     editMessage,
@@ -48,23 +52,31 @@ import {
     formatFileSize,
     formatTime,
     hideMessage,
+    pinMessage,
     QUICK_REACTIONS,
     reactToMessage,
     searchConversation,
     sendTyping,
+    starMessage,
     updateConversationSettings,
     isVideoFile,
     markConversationRead,
     sendMessage,
     type ChatAttachment,
     type ChatConversationDetail,
+    type ChatMember,
+    type ChatMention,
     type ChatMessage,
+    type ChatMessagesResponse,
+    type ChatPinnedMessage,
 } from "@/lib/chat";
+import { readChatDraft, saveChatDraft } from "@/lib/chat-drafts";
 import { PersonAvatar } from "@/components/person-avatar";
 import { cn } from "@/lib/utils";
 
 import { fileIcon, ImageViewer } from "../../announcements";
 import { ForwardDialog, MessageInfoDialog } from "./chat-dialogs";
+import { ClearConversationDialog, findMentionTarget, MentionMenu, MentionText, PinnedBar } from "./chat-extras";
 import { ChatModal, ConversationAvatar } from "./chat-ui";
 import { AttachMenu, EMOJI_GROUPS, EmojiPicker, VoicePlayer, useVoiceRecorder, type AttachKind } from "./composer-extras";
 import { ImageEditor } from "./image-editor";
@@ -90,12 +102,22 @@ function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): ChatMes
 const URL_PATTERN = /((?:https?:\/\/|www\.)[^\s<>"]+)/gi;
 const URL_TRAILING = /[.,;:!?)\]'"»]+$/;
 
-function MessageText({ text }: { text: string }) {
+function MessageText({
+    text,
+    mentions,
+    currentUserId,
+}: {
+    text: string;
+    mentions: ChatMention[];
+    currentUserId: number;
+}) {
     const parts = text.split(URL_PATTERN);
     return (
         <>
             {parts.map((part, index) => {
-                if (index % 2 === 0) return part;
+                if (index % 2 === 0) {
+                    return <MentionText key={index} text={part} mentions={mentions} currentUserId={currentUserId} />;
+                }
                 const trailing = part.match(URL_TRAILING)?.[0] ?? "";
                 const url = trailing ? part.slice(0, -trailing.length) : part;
                 if (!url) return part;
@@ -156,7 +178,15 @@ export function MessageThread({
     onShowInfo,
     onActivity,
     onConversationChanged,
+    focusMessageId,
+    onFocused,
+    onCleared,
 }: {
+    /** Açılınca gidilecek mesaj (aramadan ya da yıldızlılardan gelindi) */
+    focusMessageId: number | null;
+    onFocused: () => void;
+    /** Sohbet bu kişinin ekranından silindi */
+    onCleared: () => void;
     /** Sessize alma / sabitleme sonrası güncel sohbet */
     onConversationChanged: (conversation: ChatConversationDetail) => void;
     conversation: ChatConversationDetail;
@@ -174,7 +204,14 @@ export function MessageThread({
     const [readState, setReadState] = useState<Map<number, number>>(new Map());
     const [error, setError] = useState<string | null>(null);
 
-    const [text, setText] = useState("");
+    /** Yarım kalan mesaj varsa yazı alanı onunla açılır */
+    const [text, setText] = useState(() => readChatDraft(currentUserId, conversationId));
+    const [caret, setCaret] = useState(0);
+    const [mentionIndex, setMentionIndex] = useState(0);
+    /** Esc ile kapatılan önerinin yeri: aynı "@" için yeniden açılmaz */
+    const [mentionClosedAt, setMentionClosedAt] = useState<number | null>(null);
+    const [pinned, setPinned] = useState<ChatPinnedMessage[]>([]);
+    const [confirmClear, setConfirmClear] = useState(false);
     const [files, setFiles] = useState<File[]>([]);
     const [sending, setSending] = useState(false);
     const [editing, setEditing] = useState<ChatMessage | null>(null);
@@ -238,10 +275,11 @@ export function MessageThread({
 
     /* ---------- Yükleme ve yenileme ---------- */
 
-    const applyResponse = useCallback((response: { readState: { userId: number; lastReadMessageId: number }[]; serverTime: string }) => {
+    const applyResponse = useCallback((response: ChatMessagesResponse) => {
         setReadState(new Map(response.readState.map((item) => [item.userId, item.lastReadMessageId])));
         sinceRef.current = response.serverTime;
-        if ("typing" in response) setTyping((response as { typing?: string[] }).typing ?? []);
+        setTyping(response.typing);
+        setPinned(response.pinned);
     }, []);
 
     // Sohbet değişince bileşen yeniden kurulur (key = sohbet id), durum sıfırdan başlar
@@ -370,6 +408,19 @@ export function MessageThread({
         }
     }
 
+    /* ---------- Yarım kalan mesaj ---------- */
+
+    // Düzenlenen mesajın metni taslak sayılmaz
+    useEffect(() => {
+        if (!editing) saveChatDraft(currentUserId, conversationId, text);
+    }, [text, editing, currentUserId, conversationId]);
+
+    /** Düzenleme bitince ya da vazgeçilince, önceden yazılan taslak geri gelir */
+    function stopEditing() {
+        setEditing(null);
+        setText(readChatDraft(currentUserId, conversationId));
+    }
+
     /* ---------- Gönderme ---------- */
 
     function addFiles(list: FileList | File[]) {
@@ -411,8 +462,7 @@ export function MessageThread({
             try {
                 const updated = await editMessage(editing.id, body);
                 setMessages((current) => mergeMessages(current ?? [], [updated]));
-                setEditing(null);
-                setText("");
+                stopEditing();
             } catch (err) {
                 setError(errorText(err));
             } finally {
@@ -434,6 +484,8 @@ export function MessageThread({
             });
             lastReadSentRef.current = Math.max(lastReadSentRef.current, message.id);
             setText("");
+            // Bu sırada başka sohbete geçildiyse ekran kapanmıştır; taslak yine de silinir
+            saveChatDraft(currentUserId, conversationId, "");
             setFiles([]);
             setReplyTo(null);
             typingSentRef.current = 0;
@@ -454,10 +506,7 @@ export function MessageThread({
         try {
             await hideMessage(id);
             setMessages((current) => (current ?? []).filter((message) => message.id !== id));
-            if (editing?.id === id) {
-                setEditing(null);
-                setText("");
-            }
+            if (editing?.id === id) stopEditing();
             if (replyTo?.id === id) setReplyTo(null);
             onActivity();
         } catch (err) {
@@ -475,10 +524,7 @@ export function MessageThread({
         try {
             const updated = await deleteMessage(toDelete.id);
             setMessages((current) => mergeMessages(current ?? [], [updated]));
-            if (editing?.id === toDelete.id) {
-                setEditing(null);
-                setText("");
-            }
+            if (editing?.id === toDelete.id) stopEditing();
             onActivity();
         } catch (err) {
             setError(errorText(err));
@@ -497,8 +543,42 @@ export function MessageThread({
         }
     }
 
+    async function toggleStar(message: ChatMessage) {
+        try {
+            const updated = await starMessage(message.id, !message.starred);
+            setMessages((current) => mergeMessages(current ?? [], [updated]));
+            flash(updated.starred ? "Mesaj yıldızlandı." : "Yıldız kaldırıldı.");
+        } catch (err) {
+            setError(errorText(err));
+        }
+    }
+
+    async function togglePin(messageId: number, value: boolean) {
+        try {
+            setPinned(await pinMessage(messageId, value));
+            flash(value ? "Mesaj grubun üstüne sabitlendi." : "Sabitleme kaldırıldı.");
+            void poll();
+        } catch (err) {
+            setError(errorText(err));
+        }
+    }
+
+    /** Ekranda görülen son mesaja kadar silinir; o sırada gelen yeni mesaj kalır */
+    async function confirmClearConversation() {
+        setConfirmClear(false);
+        const lastId = messages?.at(-1)?.id;
+        if (!lastId) return;
+        try {
+            await clearConversation(conversationId, lastId);
+            announceChatChanged();
+            onCleared();
+        } catch (err) {
+            setError(errorText(err));
+        }
+    }
+
     function startReply(message: ChatMessage) {
-        setEditing(null);
+        if (editing) stopEditing();
         setReplyTo(message);
         window.setTimeout(() => textareaRef.current?.focus(), 0);
     }
@@ -532,11 +612,20 @@ export function MessageThread({
         let list = messages ?? [];
         let more = hasMore;
         let guard = 0;
-        while (!list.some((item) => item.id === messageId) && more && list.length > 0 && guard < 40) {
-            const response = await fetchMessages(conversationId, list[0]!.id);
-            list = mergeMessages(list, response.messages);
-            more = response.hasMore;
-            guard += 1;
+        try {
+            while (!list.some((item) => item.id === messageId) && more && list.length > 0 && guard < 40) {
+                const response = await fetchMessages(conversationId, list[0]!.id);
+                list = mergeMessages(list, response.messages);
+                more = response.hasMore;
+                guard += 1;
+            }
+        } catch (err) {
+            setError(errorText(err));
+            return;
+        }
+        if (!list.some((item) => item.id === messageId)) {
+            flash("Mesaj bulunamadı.");
+            return;
         }
         prependRef.current = null;
         stickRef.current = false;
@@ -544,6 +633,17 @@ export function MessageThread({
         setHasMore(more);
         window.setTimeout(() => jumpTo(messageId), 50);
     }
+
+    // Aramadan ya da yıldızlılardan gelindiyse mesajlar yüklenince o mesaja gidilir
+    const loaded = messages !== null;
+    useEffect(() => {
+        if (!loaded || focusMessageId === null) return;
+        onFocused();
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        void goToMessage(focusMessageId);
+        // Yalnız yeni bir hedef gelince çalışır
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loaded, focusMessageId]);
 
     useEffect(() => {
         if (!searchOpen) return;
@@ -565,6 +665,29 @@ export function MessageThread({
         } catch (err) {
             setError(errorText(err));
         }
+    }
+
+    /* ---------- Kişi etiketleme ---------- */
+
+    const mentionTarget = isGroup
+        ? findMentionTarget(text, caret, members.filter((member) => member.id !== currentUserId && member.isActive))
+        : null;
+    const mentionMenu = mentionTarget && mentionTarget.start !== mentionClosedAt ? mentionTarget : null;
+    const mentionActive = mentionMenu ? Math.min(mentionIndex, mentionMenu.options.length - 1) : 0;
+
+    function pickMention(member: ChatMember) {
+        if (!mentionMenu) return;
+        const inserted = `@${member.fullName} `;
+        const next = `${text.slice(0, mentionMenu.start)}${inserted}${text.slice(caret)}`;
+        if (next.length > CHAT_MESSAGE_MAX_LENGTH) return;
+        const position = mentionMenu.start + inserted.length;
+        setText(next);
+        setCaret(position);
+        setMentionIndex(0);
+        window.setTimeout(() => {
+            textareaRef.current?.focus();
+            textareaRef.current?.setSelectionRange(position, position);
+        }, 0);
     }
 
     function insertEmoji(emoji: string) {
@@ -800,6 +923,17 @@ export function MessageThread({
                                 label={conversation.muted ? "Sesi aç" : "Sessize al"}
                                 onClick={() => void toggleSetting({ muted: !conversation.muted })}
                             />
+                            {messages && messages.length > 0 && (
+                                <MenuItem
+                                    icon={<Trash2 />}
+                                    label="Sohbeti sil"
+                                    danger
+                                    onClick={() => {
+                                        setHeaderMenu(false);
+                                        setConfirmClear(true);
+                                    }}
+                                />
+                            )}
                         </div>
                     </>
                 )}
@@ -826,6 +960,12 @@ export function MessageThread({
             }}
         >
             {header}
+            <PinnedBar
+                pinned={pinned}
+                canUnpin={conversation.isAdmin}
+                onOpen={(id) => void goToMessage(id)}
+                onUnpin={(id) => void togglePin(id, false)}
+            />
 
             <div
                 ref={scrollRef}
@@ -930,6 +1070,19 @@ export function MessageThread({
                                                       }
                                                     : undefined
                                             }
+                                            onStar={() => {
+                                                setActionsFor(null);
+                                                void toggleStar(message);
+                                            }}
+                                            pinned={pinned.some((item) => item.id === message.id)}
+                                            onPin={
+                                                isGroup && conversation.isAdmin
+                                                    ? (value) => {
+                                                          setActionsFor(null);
+                                                          void togglePin(message.id, value);
+                                                      }
+                                                    : undefined
+                                            }
                                             currentUserId={currentUserId}
                                             onReact={(emoji) => {
                                                 setActionsFor(null);
@@ -998,10 +1151,7 @@ export function MessageThread({
                         </span>
                         <button
                             type="button"
-                            onClick={() => {
-                                setEditing(null);
-                                setText("");
-                            }}
+                            onClick={stopEditing}
                             className="font-medium hover:underline"
                         >
                             Vazgeç
@@ -1178,44 +1328,69 @@ export function MessageThread({
                                 anchorRef={emojiAnchorRef}
                             />
                         </div>
-                        <textarea
-                            ref={textareaRef}
-                            value={text}
-                            rows={1}
-                            maxLength={CHAT_MESSAGE_MAX_LENGTH}
-                            onChange={(event) => {
-                                setText(event.target.value);
-                                // "Yazıyor…": en fazla 3 sn'de bir bildirilir
-                                if (!editing && Date.now() - typingSentRef.current > 3_000 && event.target.value.trim()) {
-                                    typingSentRef.current = Date.now();
-                                    sendTyping(conversationId, true);
-                                }
-                            }}
-                            onKeyDown={(event) => {
-                                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                                    event.preventDefault();
-                                    submit();
-                                } else if (event.key === "Escape") {
-                                    if (editing) {
-                                        setEditing(null);
-                                        setText("");
-                                    } else if (replyTo) {
-                                        setReplyTo(null);
+                        <div className="relative flex min-w-0 flex-1">
+                            {mentionMenu && (
+                                <MentionMenu options={mentionMenu.options} active={mentionActive} onPick={pickMention} />
+                            )}
+                            <textarea
+                                ref={textareaRef}
+                                value={text}
+                                rows={1}
+                                maxLength={CHAT_MESSAGE_MAX_LENGTH}
+                                onChange={(event) => {
+                                    setText(event.target.value);
+                                    setCaret(event.target.selectionStart);
+                                    setMentionIndex(0);
+                                    if (!event.target.value.includes("@")) setMentionClosedAt(null);
+                                    // "Yazıyor…": en fazla 3 sn'de bir bildirilir
+                                    if (!editing && Date.now() - typingSentRef.current > 3_000 && event.target.value.trim()) {
+                                        typingSentRef.current = Date.now();
+                                        sendTyping(conversationId, true);
                                     }
-                                }
-                            }}
-                            onPaste={(event) => {
-                                if (editing) return;
-                                const pasted = Array.from(event.clipboardData.files);
-                                if (pasted.length > 0) {
-                                    event.preventDefault();
-                                    addFiles(pasted);
-                                }
-                            }}
-                            placeholder="Mesaj yazın"
-                            aria-label="Mesaj"
-                            className="max-h-40 min-h-9 flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm leading-5 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
-                        />
+                                }}
+                                onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+                                onKeyDown={(event) => {
+                                    if (mentionMenu && !event.nativeEvent.isComposing) {
+                                        const count = mentionMenu.options.length;
+                                        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                                            event.preventDefault();
+                                            setMentionIndex((mentionActive + (event.key === "ArrowDown" ? 1 : count - 1)) % count);
+                                            return;
+                                        }
+                                        if (event.key === "Enter" || event.key === "Tab") {
+                                            event.preventDefault();
+                                            pickMention(mentionMenu.options[mentionActive]!);
+                                            return;
+                                        }
+                                        if (event.key === "Escape") {
+                                            setMentionClosedAt(mentionMenu.start);
+                                            return;
+                                        }
+                                    }
+                                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                                        event.preventDefault();
+                                        submit();
+                                    } else if (event.key === "Escape") {
+                                        if (editing) {
+                                            stopEditing();
+                                        } else if (replyTo) {
+                                            setReplyTo(null);
+                                        }
+                                    }
+                                }}
+                                onPaste={(event) => {
+                                    if (editing) return;
+                                    const pasted = Array.from(event.clipboardData.files);
+                                    if (pasted.length > 0) {
+                                        event.preventDefault();
+                                        addFiles(pasted);
+                                    }
+                                }}
+                                placeholder="Mesaj yazın"
+                                aria-label="Mesaj"
+                                className="max-h-40 min-h-9 flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm leading-5 outline-none md:text-[0.8125rem] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+                            />
+                        </div>
                         {!editing && !text.trim() && files.length === 0 ? (
                             <Button
                                 size="icon-lg"
@@ -1286,6 +1461,12 @@ export function MessageThread({
 
             {viewer && <ImageViewer images={viewer.images} startIndex={viewer.index} onClose={() => setViewer(null)} />}
 
+            <ClearConversationDialog
+                conversation={confirmClear ? conversation : null}
+                onCancel={() => setConfirmClear(false)}
+                onConfirm={() => void confirmClearConversation()}
+            />
+
             {toDelete && (
                 <ChatModal title="Mesajı sil" onClose={() => !deleting && setToDelete(null)}>
                     <div className="flex flex-col gap-2 px-5 py-4">
@@ -1338,7 +1519,15 @@ function MessageBubble({
     onCopy,
     onForward,
     onInfo,
+    onStar,
+    pinned,
+    onPin,
 }: {
+    onStar: () => void;
+    /** Grubun üstünde duruyor */
+    pinned: boolean;
+    /** Yalnız grup yöneticisinde */
+    onPin?: (pinned: boolean) => void;
     onCopy: () => void;
     onForward: () => void;
     /** Kendi mesajında: kim okudu */
@@ -1391,6 +1580,24 @@ function MessageBubble({
                 items={[
                     ...(!deleted && message.body ? [{ icon: <Copy />, label: "Kopyala", onClick: onCopy }] : []),
                     ...(!deleted ? [{ icon: <CornerUpRight />, label: "İlet", onClick: onForward }] : []),
+                    ...(!deleted
+                        ? [
+                              {
+                                  icon: message.starred ? <StarOff /> : <Star />,
+                                  label: message.starred ? "Yıldızı kaldır" : "Yıldızla",
+                                  onClick: onStar,
+                              },
+                          ]
+                        : []),
+                    ...(onPin && !deleted
+                        ? [
+                              {
+                                  icon: pinned ? <PinOff /> : <Pin />,
+                                  label: pinned ? "Sabitlemeyi kaldır" : "Gruba sabitle",
+                                  onClick: () => onPin(!pinned),
+                              },
+                          ]
+                        : []),
                     ...(onInfo && !deleted ? [{ icon: <Info />, label: "Mesaj bilgisi", onClick: onInfo }] : []),
                     ...(canEdit ? [{ icon: <Pencil />, label: "Düzenle", onClick: onEdit }] : []),
                     { icon: <Trash2 />, label: "Sil", onClick: onDelete, danger: true },
@@ -1550,8 +1757,8 @@ function MessageBubble({
                         )}
 
                         {message.body && (
-                            <p className="break-words whitespace-pre-wrap">
-                                <MessageText text={message.body} />
+                            <p className="break-words whitespace-pre-wrap md:text-[0.8125rem]">
+                                <MessageText text={message.body} mentions={message.mentions} currentUserId={currentUserId} />
                             </p>
                         )}
                     </>
@@ -1563,6 +1770,8 @@ function MessageBubble({
                         mine && !deleted ? "text-primary-foreground/75" : "text-muted-foreground",
                     )}
                 >
+                    {pinned && !deleted && <Pin className="size-3 rotate-45" aria-label="Sabitlendi" />}
+                    {message.starred && <Star className="size-3 fill-current" aria-label="Yıldızlı" />}
                     {message.editedAt && !deleted && <span>düzenlendi</span>}
                     <span>{formatTime(message.createdAt)}</span>
                     {status && !deleted && (
@@ -1806,25 +2015,54 @@ function MenuItem({
     );
 }
 
-/** Mesajın "daha fazla" menüsü: kopyala, ilet, bilgi, düzenle, sil */
-function MessageMenu({
+const MENU_WIDTH_PX = 192;
+const MENU_ROW_PX = 36;
+
+/** Üç nokta menüsü: mesajın ve listedeki sohbetin işlemleri */
+export function MessageMenu({
     items,
     align,
+    label = "Diğer işlemler",
 }: {
+    label?: string;
     items: { icon: React.ReactNode; label: string; onClick: () => void; danger?: boolean }[];
     align: "start" | "end";
 }) {
-    const [open, setOpen] = useState(false);
+    /** Menünün ekrandaki yeri; kapalıyken null */
+    const [place, setPlace] = useState<React.CSSProperties | null>(null);
+    const open = place !== null;
     const ref = useRef<HTMLSpanElement>(null);
 
     useEffect(() => {
         if (!open) return;
         function close(event: PointerEvent) {
-            if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+            if (ref.current && !ref.current.contains(event.target as Node)) setPlace(null);
         }
+        // Mesajlar kayınca menü mesajdan ayrı kalmasın
+        const onScroll = () => setPlace(null);
         document.addEventListener("pointerdown", close);
-        return () => document.removeEventListener("pointerdown", close);
+        document.addEventListener("scroll", onScroll, true);
+        return () => {
+            document.removeEventListener("pointerdown", close);
+            document.removeEventListener("scroll", onScroll, true);
+        };
     }, [open]);
+
+    /** Düğmenin üstünde açılır; oraya sığmıyorsa ekranın içinde kalacak kadar aşağı iner */
+    function placeFor(button: HTMLElement): React.CSSProperties {
+        const rect = button.getBoundingClientRect();
+        const height = items.length * MENU_ROW_PX + 10;
+        return {
+            ...(rect.top - height - 4 >= 8
+                ? { bottom: window.innerHeight - rect.top + 4 }
+                : { top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - height - 8)) }),
+            left: Math.max(
+                8,
+                Math.min(align === "end" ? rect.right - MENU_WIDTH_PX : rect.left, window.innerWidth - MENU_WIDTH_PX - 8),
+            ),
+            width: MENU_WIDTH_PX,
+        };
+    }
 
     return (
         <span ref={ref} className="relative">
@@ -1833,20 +2071,18 @@ function MessageMenu({
                 size="icon-xs"
                 onClick={(event) => {
                     event.stopPropagation();
-                    setOpen((value) => !value);
+                    setPlace(open ? null : placeFor(event.currentTarget));
                 }}
-                aria-label="Diğer işlemler"
-                title="Diğer işlemler"
+                aria-label={label}
+                title={label}
             >
                 <MoreVertical />
             </Button>
-            {open && (
+            {place && (
                 <span
                     role="menu"
-                    className={cn(
-                        "absolute bottom-full z-20 mb-1 flex w-44 flex-col rounded-xl border border-border bg-popover p-1 shadow-lg",
-                        align === "end" ? "right-0" : "left-0",
-                    )}
+                    style={place}
+                    className="fixed z-50 flex flex-col rounded-xl border border-border bg-popover p-1 shadow-lg"
                 >
                     {items.map((item) => (
                         <MenuItem
@@ -1855,7 +2091,7 @@ function MessageMenu({
                             label={item.label}
                             danger={item.danger}
                             onClick={() => {
-                                setOpen(false);
+                                setPlace(null);
                                 item.onClick();
                             }}
                         />

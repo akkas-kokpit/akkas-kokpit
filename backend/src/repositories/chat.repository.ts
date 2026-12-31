@@ -28,6 +28,8 @@ const messageInclude = {
     select: { userId: true, emoji: true, user: { select: { firstName: true, lastName: true } } },
     orderBy: { createdAt: "asc" },
   },
+  mentions: { select: { userId: true, user: { select: { firstName: true, lastName: true } } } },
+  starredBy: { select: { userId: true } },
   // Yanıtlanan mesajın kısa önizlemesi
   replyTo: {
     select: {
@@ -58,12 +60,35 @@ export type ChatConversationRow = Prisma.ChatConversationGetPayload<{
   include: typeof conversationInclude;
 }>;
 
-/** Kişinin "Benden sil" dediği mesajlar hariç */
-const visibleTo = (viewerId: number) =>
-  ({ hiddenBy: { none: { userId: viewerId } } }) satisfies Prisma.ChatMessageWhereInput;
+/** Sohbete bakan kişi: "Sohbeti sil" dediği yere kadarki mesajları görmez */
+export type ChatViewer = { id: number; clearedMessageId: number };
+
+/** Kişinin "Benden sil" dediği mesajlar ve sildiği sohbet geçmişi hariç */
+const visibleTo = (viewer: ChatViewer) =>
+  ({
+    hiddenBy: { none: { userId: viewer.id } },
+    AND: [{ id: { gt: viewer.clearedMessageId } }],
+  }) satisfies Prisma.ChatMessageWhereInput;
+
+/** Aramada Türkçe harf ve büyük/küçük harf farkı sayılmaz (iki taraf da aynı çevrilir) */
+const SEARCH_FROM = "İIıŞşĞğÜüÖöÇçÂâÎîÛû";
+const SEARCH_TO = "iiissgguuooccaaiiuu";
+
+export function chatSearchKey(text: string): string {
+  return [...text]
+    .map((char) => {
+      const index = SEARCH_FROM.indexOf(char);
+      return index < 0 ? char : SEARCH_TO[index];
+    })
+    .join("")
+    .toLowerCase();
+}
 
 /** Bir sayfada gelen mesaj sayısı */
 export const CHAT_PAGE_SIZE = 50;
+
+/** Okunmamış mesaj sayısı ve bunlardan kişinin etiketlendikleri */
+export type ChatUnread = { count: number; mentions: number };
 
 type Tx = Prisma.TransactionClient;
 
@@ -128,30 +153,34 @@ export class ChatRepository {
   /** Her sohbetin son mesajı (liste önizlemesi) */
   async findLastMessages(conversationIds: number[], viewerId: number): Promise<Map<number, ChatMessageRow>> {
     if (conversationIds.length === 0) return new Map();
-    const ids = await prisma.chatMessage.groupBy({
-      by: ["conversationId"],
-      where: { conversationId: { in: conversationIds }, ...visibleTo(viewerId) },
-      _max: { id: true },
-    });
-    const messageIds = ids.map((row) => row._max.id).filter((value): value is number => value !== null);
-    const rows = await prisma.chatMessage.findMany({
-      where: { id: { in: messageIds } },
-      include: messageInclude,
-    });
+    const ids = await prisma.$queryRaw<{ id: number }[]>`
+      SELECT MAX(m."id") AS "id"
+      FROM "ChatMessage" m
+      JOIN "ChatMember" cm
+        ON cm."conversationId" = m."conversationId" AND cm."userId" = ${viewerId}
+      WHERE m."conversationId" = ANY(${conversationIds})
+        AND m."id" > cm."clearedMessageId"
+        AND NOT EXISTS (
+          SELECT 1 FROM "ChatHiddenMessage" h WHERE h."messageId" = m."id" AND h."userId" = ${viewerId}
+        )
+      GROUP BY m."conversationId"`;
+    const rows = await this.findMessages(ids.map((row) => row.id));
     return new Map(rows.map((row) => [row.conversationId, row]));
   }
 
   /**
-   * Kişinin okumadığı mesaj sayıları (sohbet başına). Kendi mesajları,
-   * sistem satırları ve silinmiş mesajlar sayılmaz.
+   * Kişinin okumadığı mesaj sayıları (sohbet başına) ve bunlardan kaçında
+   * etiketlendiği. Kendi mesajları, sistem satırları ve silinmiş mesajlar sayılmaz.
    */
-  async unreadCounts(userId: number): Promise<Map<number, number>> {
-    const rows = await prisma.$queryRaw<{ conversationId: number; count: bigint }[]>`
-      SELECT m."conversationId", COUNT(*)::bigint AS "count"
+  async unreadCounts(userId: number): Promise<Map<number, ChatUnread>> {
+    const rows = await prisma.$queryRaw<{ conversationId: number; count: bigint; mentions: bigint }[]>`
+      SELECT m."conversationId", COUNT(*)::bigint AS "count", COUNT(mt."id")::bigint AS "mentions"
       FROM "ChatMessage" m
       JOIN "ChatMember" cm
         ON cm."conversationId" = m."conversationId" AND cm."userId" = ${userId}
+      LEFT JOIN "ChatMention" mt ON mt."messageId" = m."id" AND mt."userId" = ${userId}
       WHERE m."id" > cm."lastReadMessageId"
+        AND m."id" > cm."clearedMessageId"
         AND m."kind" = 'TEXT'
         AND m."deletedAt" IS NULL
         AND (m."senderId" IS NULL OR m."senderId" <> ${userId})
@@ -159,7 +188,9 @@ export class ChatRepository {
           SELECT 1 FROM "ChatHiddenMessage" h WHERE h."messageId" = m."id" AND h."userId" = ${userId}
         )
       GROUP BY m."conversationId"`;
-    return new Map(rows.map((row) => [row.conversationId, Number(row.count)]));
+    return new Map(
+      rows.map((row) => [row.conversationId, { count: Number(row.count), mentions: Number(row.mentions) }]),
+    );
   }
 
   createDirect(directKey: string, creatorId: number, otherId: number): Promise<ChatConversationRow> {
@@ -245,28 +276,102 @@ export class ChatRepository {
     return new Set(rows.map((row) => row.conversationId));
   }
 
-  /** Sohbet içinde arama (silinmemiş, gizlenmemiş metin mesajları; yeniden eskiye) */
-  searchMessages(conversationId: number, viewerId: number, query: string): Promise<ChatMessageRow[]> {
-    return prisma.chatMessage.findMany({
-      where: {
-        conversationId,
-        ...visibleTo(viewerId),
-        kind: "TEXT",
-        deletedAt: null,
-        body: { contains: query, mode: "insensitive" },
-      },
-      include: messageInclude,
-      orderBy: { id: "desc" },
-      take: 50,
+  /**
+   * Mesaj metninde arama: kişinin üyesi olduğu bütün sohbetlerde ya da tek
+   * sohbette (silinmemiş, gizlenmemiş metin mesajları; yeniden eskiye).
+   */
+  async searchMessages(viewerId: number, query: string, conversationId: number | null): Promise<ChatMessageRow[]> {
+    const rows = await prisma.$queryRaw<{ id: number }[]>`
+      SELECT m."id"
+      FROM "ChatMessage" m
+      JOIN "ChatMember" cm
+        ON cm."conversationId" = m."conversationId" AND cm."userId" = ${viewerId}
+      WHERE (${conversationId}::int IS NULL OR m."conversationId" = ${conversationId}::int)
+        AND m."id" > cm."clearedMessageId"
+        AND m."kind" = 'TEXT'
+        AND m."deletedAt" IS NULL
+        AND POSITION(${chatSearchKey(query)} IN LOWER(TRANSLATE(m."body", ${SEARCH_FROM}, ${SEARCH_TO}))) > 0
+        AND NOT EXISTS (
+          SELECT 1 FROM "ChatHiddenMessage" h WHERE h."messageId" = m."id" AND h."userId" = ${viewerId}
+        )
+      ORDER BY m."id" DESC
+      LIMIT 50`;
+    return this.findMessages(rows.map((row) => row.id));
+  }
+
+  /** Kişinin yıldızladığı mesajlar (son yıldızlanan önce) */
+  async findStarred(viewerId: number): Promise<ChatMessageRow[]> {
+    const rows = await prisma.$queryRaw<{ id: number }[]>`
+      SELECT m."id"
+      FROM "ChatStarredMessage" s
+      JOIN "ChatMessage" m ON m."id" = s."messageId"
+      JOIN "ChatMember" cm
+        ON cm."conversationId" = m."conversationId" AND cm."userId" = ${viewerId}
+      WHERE s."userId" = ${viewerId}
+        AND m."id" > cm."clearedMessageId"
+        AND m."deletedAt" IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM "ChatHiddenMessage" h WHERE h."messageId" = m."id" AND h."userId" = ${viewerId}
+        )
+      ORDER BY s."createdAt" DESC, s."id" DESC
+      LIMIT 200`;
+    return this.findMessages(rows.map((row) => row.id));
+  }
+
+  /** Mesajlar, verilen sırayla */
+  private async findMessages(ids: number[]): Promise<ChatMessageRow[]> {
+    if (ids.length === 0) return [];
+    const rows = await prisma.chatMessage.findMany({ where: { id: { in: ids } }, include: messageInclude });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.map((id) => byId.get(id)).filter((row): row is ChatMessageRow => row !== undefined);
+  }
+
+  /** "Sohbeti sil": bu mesaja kadar olanlar yalnız bu kişiden kalkar, geriye gitmez */
+  clearConversation(conversationId: number, userId: number, messageId: number) {
+    return prisma.chatMember.updateMany({
+      where: { conversationId, userId, clearedMessageId: { lt: messageId } },
+      data: { clearedMessageId: messageId, pinnedAt: null },
     });
   }
 
+  /** Grubun üstüne sabitlenen mesajlar (son sabitlenen önce) */
+  findPinned(conversationId: number, viewer: ChatViewer): Promise<ChatMessageRow[]> {
+    return prisma.chatMessage.findMany({
+      where: { conversationId, pinnedAt: { not: null }, deletedAt: null, ...visibleTo(viewer) },
+      include: messageInclude,
+      orderBy: { pinnedAt: "desc" },
+    });
+  }
+
+  countPinned(conversationId: number): Promise<number> {
+    return prisma.chatMessage.count({ where: { conversationId, pinnedAt: { not: null }, deletedAt: null } });
+  }
+
+  /** Mesajı grubun üstüne sabitler (bilgi satırıyla) ya da sabitlemeyi kaldırır */
+  setPinned(conversationId: number, messageId: number, systemText: string | null) {
+    return prisma.$transaction(async (tx) => {
+      await tx.chatMessage.update({
+        where: { id: messageId },
+        data: { pinnedAt: systemText ? new Date() : null },
+      });
+      if (systemText) await this.addSystemMessage(tx, conversationId, systemText);
+    });
+  }
+
+  async setStarred(messageId: number, userId: number, starred: boolean): Promise<void> {
+    if (starred) {
+      await prisma.chatStarredMessage.createMany({ data: [{ messageId, userId }], skipDuplicates: true });
+    } else {
+      await prisma.chatStarredMessage.deleteMany({ where: { messageId, userId } });
+    }
+  }
+
   /** Sohbette paylaşılan fotoğraf, video ve belgeler (yeniden eskiye) */
-  findMedia(conversationId: number, viewerId: number) {
+  findMedia(conversationId: number, viewer: ChatViewer) {
     return prisma.chatAttachment.findMany({
       where: {
         isVoice: false,
-        message: { conversationId, deletedAt: null, ...visibleTo(viewerId) },
+        message: { conversationId, deletedAt: null, ...visibleTo(viewer) },
       },
       include: {
         message: {
@@ -355,11 +460,11 @@ export class ChatRepository {
   /** Son sayfa ya da "before"dan önceki sayfa (eskiden yeniye sıralı) */
   async findPage(
     conversationId: number,
-    viewerId: number,
+    viewer: ChatViewer,
     before?: number,
   ): Promise<{ rows: ChatMessageRow[]; hasMore: boolean }> {
     const rows = await prisma.chatMessage.findMany({
-      where: { conversationId, ...visibleTo(viewerId), ...(before ? { id: { lt: before } } : {}) },
+      where: { conversationId, ...visibleTo(viewer), ...(before ? { id: { lt: before } } : {}) },
       include: messageInclude,
       orderBy: { id: "desc" },
       take: CHAT_PAGE_SIZE + 1,
@@ -369,11 +474,11 @@ export class ChatRepository {
   }
 
   /** Açık ekranın yenilemesi: "after"dan sonraki yeni mesajlar ve "since"ten beri değişenler */
-  findChanges(conversationId: number, viewerId: number, after: number, since: Date | null): Promise<ChatMessageRow[]> {
+  findChanges(conversationId: number, viewer: ChatViewer, after: number, since: Date | null): Promise<ChatMessageRow[]> {
     return prisma.chatMessage.findMany({
       where: {
         conversationId,
-        ...visibleTo(viewerId),
+        ...visibleTo(viewer),
         OR: [{ id: { gt: after } }, ...(since ? [{ updatedAt: { gt: since } }] : [])],
       },
       include: messageInclude,
@@ -408,6 +513,7 @@ export class ChatRepository {
     replyToId: number | null,
     forwarded = false,
     broadcast = false,
+    mentionIds: number[] = [],
   ): Promise<ChatMessageRow> {
     return prisma.$transaction(async (tx) => {
       const message = await tx.chatMessage.create({
@@ -419,6 +525,7 @@ export class ChatRepository {
           forwarded,
           broadcast,
           attachments: { create: files },
+          mentions: { create: mentionIds.map((userId) => ({ userId })) },
         },
         include: messageInclude,
       });
@@ -435,10 +542,14 @@ export class ChatRepository {
     });
   }
 
-  editMessage(id: number, body: string): Promise<ChatMessageRow> {
+  editMessage(id: number, body: string, mentionIds: number[]): Promise<ChatMessageRow> {
     return prisma.chatMessage.update({
       where: { id },
-      data: { body, editedAt: new Date() },
+      data: {
+        body,
+        editedAt: new Date(),
+        mentions: { deleteMany: {}, create: mentionIds.map((userId) => ({ userId })) },
+      },
       include: messageInclude,
     });
   }
@@ -453,7 +564,7 @@ export class ChatRepository {
       await tx.chatAttachment.deleteMany({ where: { messageId: id } });
       await tx.chatMessage.update({
         where: { id },
-        data: { body: null, deletedAt: new Date() },
+        data: { body: null, deletedAt: new Date(), pinnedAt: null },
       });
       return files.map((file) => file.storedName);
     });

@@ -87,6 +87,22 @@ export const chatReadSchema = z.object({
   body: z.object({ messageId: z.number().int().nonnegative("Geçersiz mesaj.") }),
 });
 
+/** "Sohbeti sil": ekrandaki son mesaja kadar */
+export const chatClearSchema = z.object({
+  params: conversationParams,
+  body: z.object({ messageId: z.number({ error: "Geçersiz mesaj." }).int().positive("Geçersiz mesaj.") }),
+});
+
+export const chatStarSchema = z.object({
+  params: z.object({ messageId: id }),
+  body: z.object({ starred: z.boolean({ error: "Geçersiz değer." }) }),
+});
+
+export const chatPinSchema = z.object({
+  params: z.object({ messageId: id }),
+  body: z.object({ pinned: z.boolean({ error: "Geçersiz değer." }) }),
+});
+
 export const chatMessageIdSchema = z.object({
   params: z.object({ messageId: id }),
 });

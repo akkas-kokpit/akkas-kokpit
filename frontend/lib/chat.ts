@@ -47,6 +47,8 @@ export type ChatConversation = {
   pinned: boolean;
   lastMessage: ChatLastMessage | null;
   unreadCount: number;
+  /** Okunmamışların içinde bu kişinin etiketlendiği mesaj var */
+  mentioned: boolean;
   lastMessageAt: string | null;
 };
 
@@ -84,6 +86,9 @@ export type ChatReplyPreview = {
   deleted: boolean;
 };
 
+/** Metinde @ ile etiketlenen kişi */
+export type ChatMention = { id: number; name: string };
+
 export type ChatMessage = {
   id: number;
   conversationId: number;
@@ -101,6 +106,18 @@ export type ChatMessage = {
   forwarded: boolean;
   /** Toplu mesajla gönderildi */
   broadcast: boolean;
+  mentions: ChatMention[];
+  /** Bu kişi yıldızladı */
+  starred: boolean;
+};
+
+/** Grubun üstünde duran mesaj */
+export type ChatPinnedMessage = { id: number; senderId: number | null; senderName: string | null; preview: string };
+
+/** Bütün sohbetlerde arama ve yıldızlı mesajlar */
+export type ChatMessageHit = {
+  message: ChatMessage;
+  conversation: Pick<ChatConversation, "id" | "type" | "name" | "otherUser" | "photoPath">;
 };
 
 export type ChatMediaItem = {
@@ -117,6 +134,8 @@ export type ChatMessagesResponse = {
   serverTime: string;
   /** Şu an yazanların adları */
   typing: string[];
+  /** Grubun üstüne sabitlenen mesajlar */
+  pinned: ChatPinnedMessage[];
 };
 
 /** Mesaj okununca / gönderilince menü rozeti yenilenir */
@@ -234,6 +253,44 @@ export async function searchConversation(id: number, query: string): Promise<Cha
       { cache: "no-store" },
     )
   ).messages;
+}
+
+/** Kişinin bütün sohbetlerinde mesaj arama */
+export async function searchAllMessages(query: string): Promise<ChatMessageHit[]> {
+  return (
+    await apiFetch<{ results: ChatMessageHit[] }>(`/chat/search?q=${encodeURIComponent(query)}`, { cache: "no-store" })
+  ).results;
+}
+
+export async function fetchStarredMessages(): Promise<ChatMessageHit[]> {
+  return (await apiFetch<{ results: ChatMessageHit[] }>("/chat/starred", { cache: "no-store" })).results;
+}
+
+export async function starMessage(messageId: number, starred: boolean): Promise<ChatMessage> {
+  return (
+    await apiFetch<{ message: ChatMessage }>(`/chat/messages/${messageId}/star`, {
+      method: "PUT",
+      body: JSON.stringify({ starred }),
+    })
+  ).message;
+}
+
+/** Grubun üstüne sabitler ya da kaldırır (grup yöneticisi); güncel liste döner */
+export async function pinMessage(messageId: number, pinned: boolean): Promise<ChatPinnedMessage[]> {
+  return (
+    await apiFetch<{ pinned: ChatPinnedMessage[] }>(`/chat/messages/${messageId}/pin`, {
+      method: "PUT",
+      body: JSON.stringify({ pinned }),
+    })
+  ).pinned;
+}
+
+/** "Sohbeti sil": bu mesaja kadar olanlar yalnız bu kişinin ekranından kalkar */
+export async function clearConversation(id: number, messageId: number): Promise<void> {
+  await apiFetch<null>(`/chat/conversations/${id}/clear`, {
+    method: "POST",
+    body: JSON.stringify({ messageId }),
+  });
 }
 
 export async function fetchConversationMedia(id: number): Promise<ChatMediaItem[]> {

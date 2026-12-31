@@ -7,6 +7,7 @@ import { validate } from "../middlewares/validate.js";
 import { chatController } from "../modules/chat/chat.module.js";
 import {
   chatAddMembersSchema,
+  chatClearSchema,
   chatConversationIdSchema,
   chatDirectSchema,
   chatEditMessageSchema,
@@ -16,9 +17,11 @@ import {
   chatMemberAdminSchema,
   chatMemberSchema,
   chatMessageIdSchema,
+  chatPinSchema,
   chatReactionSchema,
   chatReadSchema,
   chatSettingsSchema,
+  chatStarSchema,
 } from "../schemas/chat.schema.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
@@ -62,6 +65,10 @@ chatRouter.use((req: Request, res: Response, next: NextFunction) => {
 chatRouter.get("/people", chatController.people);
 chatRouter.get("/unread-count", chatController.unreadCount);
 
+// Bütün sohbetlerde mesaj arama ve kişinin yıldızladıkları
+chatRouter.get("/search", chatController.searchAll);
+chatRouter.get("/starred", chatController.starred);
+
 chatRouter.get("/conversations", chatController.list);
 chatRouter.post("/conversations/direct", validate(chatDirectSchema), chatController.openDirect);
 chatRouter.post(
@@ -73,6 +80,7 @@ chatRouter.post(
 chatRouter.get("/conversations/:id", validate(chatConversationIdSchema), chatController.detail);
 chatRouter.patch("/conversations/:id", validate(chatGroupRenameSchema), chatController.updateGroup);
 chatRouter.patch("/conversations/:id/settings", validate(chatSettingsSchema), chatController.updateSettings);
+chatRouter.post("/conversations/:id/clear", validate(chatClearSchema), chatController.clear);
 chatRouter.post("/conversations/:id/photo", validate(chatConversationIdSchema), chatPhotoUpload, chatController.setPhoto);
 chatRouter.delete("/conversations/:id/photo", validate(chatConversationIdSchema), chatController.removePhoto);
 chatRouter.get("/conversations/:id/search", validate(chatConversationIdSchema), chatController.search);
@@ -98,4 +106,6 @@ chatRouter.patch("/messages/:messageId", validate(chatEditMessageSchema), chatCo
 chatRouter.delete("/messages/:messageId", validate(chatMessageIdSchema), chatController.deleteMessage);
 chatRouter.post("/messages/:messageId/hide", validate(chatMessageIdSchema), chatController.hideMessage);
 chatRouter.put("/messages/:messageId/reaction", validate(chatReactionSchema), chatController.react);
+chatRouter.put("/messages/:messageId/star", validate(chatStarSchema), chatController.star);
+chatRouter.put("/messages/:messageId/pin", validate(chatPinSchema), chatController.pin);
 chatRouter.post("/messages/:messageId/forward", validate(chatForwardSchema), chatController.forward);

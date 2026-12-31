@@ -257,8 +257,13 @@ export function KvkFirmList({
           </button>
         </div>
         {unplanned > 0 && (
-          <p className="text-xs text-amber-700 dark:text-amber-300">
-            {unplanned} firma bu ay takvimde yok.
+          <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+            {/* Aşağıdaki sarı "0" etiketinin anlamı */}
+            <span
+              className="size-2.5 shrink-0 rounded-full bg-amber-300"
+              aria-hidden
+            />
+            {unplanned} firmanın bu ay ziyareti yok.
           </p>
         )}
         <label className="flex h-9 items-center gap-2 rounded-lg border border-input bg-background px-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40">

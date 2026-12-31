@@ -428,13 +428,13 @@ export class KvkCalendarService {
   }
 
   async excel(userId: number, month: string) {
-    const [{ cells }, user] = await Promise.all([
+    const [{ cells, firms }, user] = await Promise.all([
       this.month(userId, month),
       prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true } }),
     ]);
     const title = monthTitle(month);
     return {
-      buffer: await writeProgram(month, title, cells),
+      buffer: await writeProgram(month, title, cells, firms.map((firm) => firm.label)),
       fileName: `KVK Takvim - ${user ? `${user.firstName} ${user.lastName}` : ""} - ${title}.xlsx`,
     };
   }

@@ -5,6 +5,8 @@ import {
   type ChatMessageRow,
   type ChatPersonRow,
   ChatRepository,
+  type ChatUnread,
+  type ChatViewer,
 } from "../repositories/chat.repository.js";
 import { pushChatMessage } from "./chat-push.js";
 import { CHAT_MESSAGE_MAX_LENGTH, type ChatMessagesQuery } from "../schemas/chat.schema.js";
@@ -74,6 +76,8 @@ export type ChatConversationSummary = {
   pinned: boolean;
   lastMessage: ChatLastMessage | null;
   unreadCount: number;
+  /** Okunmamışların içinde bu kişinin etiketlendiği mesaj var */
+  mentioned: boolean;
   lastMessageAt: string | null;
 };
 
@@ -132,6 +136,19 @@ export type ChatMessageDto = {
   forwarded: boolean;
   /** Toplu mesajla gönderildi */
   broadcast: boolean;
+  /** Metinde @ ile etiketlenenler */
+  mentions: { id: number; name: string }[];
+  /** Bu kişi yıldızladı */
+  starred: boolean;
+};
+
+/** Grubun üstünde duran mesaj */
+export type ChatPinnedMessage = { id: number; senderId: number | null; senderName: string | null; preview: string };
+
+/** Bütün sohbetlerde arama ve yıldızlı mesajlar: mesaj, hangi sohbette olduğuyla */
+export type ChatMessageHit = {
+  message: ChatMessageDto;
+  conversation: Pick<ChatConversationSummary, "id" | "type" | "name" | "otherUser" | "photoPath">;
 };
 
 export type ChatMediaItem = {
@@ -151,6 +168,8 @@ export type ChatMessagesResponse = {
   serverTime: string;
   /** Şu an yazanlar ("Ahmet yazıyor…") */
   typing: string[];
+  /** Grubun üstüne sabitlenen mesajlar (birebirde boş) */
+  pinned: ChatPinnedMessage[];
 };
 
 type UploadedFile = Pick<Express.Multer.File, "originalname" | "filename" | "size" | "mimetype">;
@@ -250,7 +269,7 @@ function groupReactions(rows: ChatMessageRow["reactions"]): ChatReactionDto[] {
   return [...groups.values()];
 }
 
-function toMessage(row: ChatMessageRow): ChatMessageDto {
+function toMessage(row: ChatMessageRow, viewerId: number): ChatMessageDto {
   return {
     id: row.id,
     conversationId: row.conversationId,
@@ -267,6 +286,8 @@ function toMessage(row: ChatMessageRow): ChatMessageDto {
     reactions: row.deletedAt ? [] : groupReactions(row.reactions),
     forwarded: row.forwarded,
     broadcast: row.broadcast,
+    mentions: row.deletedAt ? [] : row.mentions.map((item) => ({ id: item.userId, name: fullName(item.user) })),
+    starred: !row.deletedAt && row.starredBy.some((item) => item.userId === viewerId),
     replyTo:
       row.replyToId === null
         ? null
@@ -300,6 +321,30 @@ function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} ve ${names[names.length - 1]}`;
 }
+
+const MENTION_NAME_CHAR = /[\p{L}\p{N}]/u;
+
+/**
+ * Metinde "@Ad SOYAD" yazan grup üyeleri. Ad uzunluğuna göre bakılır:
+ * "@Ali Kayan" yazınca "Ali Kaya" etiketlenmiş sayılmaz.
+ */
+export function findMentions(body: string, members: { userId: number; name: string }[]): number[] {
+  const found = new Set<number>();
+  if (!body.includes("@")) return [];
+  const names = members.filter((member) => member.name).sort((a, b) => b.name.length - a.name.length);
+  for (let at = body.indexOf("@"); at >= 0; at = body.indexOf("@", at + 1)) {
+    // "ali@firma.com" gibi adresler etiket değildir
+    if (at > 0 && MENTION_NAME_CHAR.test(body[at - 1]!)) continue;
+    const rest = body.slice(at + 1);
+    const hit = names.find(({ name }) => rest.startsWith(name) && !MENTION_NAME_CHAR.test(rest[name.length] ?? " "));
+    if (!hit) continue;
+    for (const member of names) if (member.name === hit.name) found.add(member.userId);
+  }
+  return [...found];
+}
+
+/** Grubun üstünde en fazla bu kadar mesaj durur */
+const MAX_PINNED = 3;
 
 /* ---------------- Servis ---------------- */
 
@@ -384,19 +429,19 @@ export class ChatService {
         .filter((row) => row.type === "GROUP" || lastMessages.has(row.id))
         // Sabitlenenler en üstte (en son sabitlenen önce), sonra son mesaja göre
         .sort((a, b) => pinnedAt(b) - pinnedAt(a))
-        .map((row) => this.toSummary(row, viewerId, lastMessages.get(row.id) ?? null, unread.get(row.id) ?? 0))
+        .map((row) => this.toSummary(row, viewerId, lastMessages.get(row.id) ?? null, unread.get(row.id)))
     );
   }
 
-  /** Menü rozeti ve zil: sessize alınan sohbetler sayılmaz */
+  /** Menü rozeti ve zil: sessize alınan sohbetlerde yalnız etiketlendiği mesajlar sayılır */
   async unreadTotal(viewerId: number): Promise<number> {
     const [counts, muted] = await Promise.all([
       this.repository.unreadCounts(viewerId),
       this.repository.mutedConversationIds(viewerId),
     ]);
     let total = 0;
-    counts.forEach((count, conversationId) => {
-      if (!muted.has(conversationId)) total += count;
+    counts.forEach((unread, conversationId) => {
+      total += muted.has(conversationId) ? unread.mentions : unread.count;
     });
     return total;
   }
@@ -407,7 +452,7 @@ export class ChatService {
       this.repository.findLastMessages([id], viewerId),
       this.repository.unreadCounts(viewerId),
     ]);
-    return this.toDetail(row, viewerId, lastMessages.get(id) ?? null, unread.get(id) ?? 0);
+    return this.toDetail(row, viewerId, lastMessages.get(id) ?? null, unread.get(id));
   }
 
   /* ---------- Sohbet açma ---------- */
@@ -531,19 +576,71 @@ export class ChatService {
     await this.memberConversation(viewerId, id);
     const text = query.trim();
     if (text.length < 2) return [];
-    const rows = await this.repository.searchMessages(id, viewerId, text.slice(0, 100));
-    return rows.map(toMessage);
+    const rows = await this.repository.searchMessages(viewerId, text.slice(0, 100), id);
+    return rows.map((row) => toMessage(row, viewerId));
+  }
+
+  /** Kişinin bütün sohbetlerinde mesaj arama */
+  async searchAll(viewerId: number, query: string): Promise<ChatMessageHit[]> {
+    const text = query.trim();
+    if (text.length < 2) return [];
+    return this.toHits(viewerId, await this.repository.searchMessages(viewerId, text.slice(0, 100), null));
+  }
+
+  /* ---------- Yıldızlı mesajlar (kişiye özel) ---------- */
+
+  async starred(viewerId: number): Promise<ChatMessageHit[]> {
+    return this.toHits(viewerId, await this.repository.findStarred(viewerId));
+  }
+
+  async star(viewerId: number, messageId: number, starred: boolean): Promise<ChatMessageDto> {
+    const message = await this.textMessage(viewerId, messageId, "Bu mesaj yıldızlanamaz.");
+    await this.repository.setStarred(message.id, viewerId, starred);
+    return toMessage((await this.repository.findMessage(messageId))!, viewerId);
+  }
+
+  /* ---------- Gruba mesaj sabitleme ---------- */
+
+  /** Mesajı grubun üstüne sabitler ya da kaldırır (grup yöneticisi) */
+  async pin(viewerId: number, messageId: number, pinned: boolean): Promise<ChatPinnedMessage[]> {
+    const message = await this.textMessage(viewerId, messageId, "Bu mesaj sabitlenemez.");
+    const row = await this.adminGroup(viewerId, message.conversationId);
+    if (pinned !== Boolean(message.pinnedAt)) {
+      if (pinned && (await this.repository.countPinned(row.id)) >= MAX_PINNED) {
+        throw invalid(`Bir grupta en fazla ${MAX_PINNED} mesaj sabitlenebilir. Önce birinin sabitlemesini kaldırın.`);
+      }
+      await this.repository.setPinned(
+        row.id,
+        messageId,
+        pinned ? `${this.nameIn(row, viewerId)} bir mesajı sabitledi.` : null,
+      );
+    }
+    return this.pinnedOf(row, viewerId);
+  }
+
+  /* ---------- Sohbeti silme (yalnız kendi ekranından) ---------- */
+
+  /**
+   * Bu mesaja kadar olan geçmiş yalnız bu kişiden kalkar; karşı taraf görmeye
+   * devam eder. Birebir sohbet listeden de düşer, yeni mesaj gelince döner.
+   * Mesaj numarası ekrandan gelir: o sırada gelen, görülmemiş mesaj silinmez.
+   */
+  async clear(viewerId: number, id: number, messageId: number): Promise<void> {
+    await this.memberConversation(viewerId, id);
+    const message = await this.repository.findMessageMeta(messageId);
+    if (!message || message.conversationId !== id) throw invalid("Mesaj bulunamadı.");
+    await this.repository.clearConversation(id, viewerId, messageId);
   }
 
   /** Sohbette paylaşılan fotoğraf, video ve belgeler */
   async media(viewerId: number, id: number): Promise<ChatMediaItem[]> {
-    await this.memberConversation(viewerId, id);
-    const rows = await this.repository.findMedia(id, viewerId);
-    return rows.map((row) => ({
-      messageId: row.message.id,
-      attachment: toAttachment(row),
-      senderName: row.message.sender ? fullName(row.message.sender) : null,
-      createdAt: row.message.createdAt.toISOString(),
+    const row = await this.memberConversation(viewerId, id);
+    const rows = await this.repository.findMedia(id, this.viewerOf(row, viewerId));
+    return rows.map((file) => ({
+      messageId: file.message.id,
+      attachment: toAttachment(file),
+      senderName: file.message.sender ? fullName(file.message.sender) : null,
+      createdAt: file.message.createdAt.toISOString(),
     }));
   }
 
@@ -648,20 +745,21 @@ export class ChatService {
 
   async messages(viewerId: number, id: number, query: ChatMessagesQuery): Promise<ChatMessagesResponse> {
     const row = await this.memberConversation(viewerId, id);
+    const viewer = this.viewerOf(row, viewerId);
     const serverTime = new Date();
 
     let rows: ChatMessageRow[];
     let hasMore = false;
     if (query.after !== undefined) {
-      rows = await this.repository.findChanges(id, viewerId, query.after, query.since ? new Date(query.since) : null);
+      rows = await this.repository.findChanges(id, viewer, query.after, query.since ? new Date(query.since) : null);
     } else {
-      const page = await this.repository.findPage(id, viewerId, query.before);
+      const page = await this.repository.findPage(id, viewer, query.before);
       rows = page.rows;
       hasMore = page.hasMore;
     }
 
     return {
-      messages: rows.map(toMessage),
+      messages: rows.map((item) => toMessage(item, viewerId)),
       hasMore,
       readState: row.members.map((member) => ({
         userId: member.userId,
@@ -669,6 +767,7 @@ export class ChatService {
       })),
       serverTime: serverTime.toISOString(),
       typing: typingNames(id, viewerId),
+      pinned: await this.pinnedOf(row, viewerId),
     };
   }
 
@@ -682,7 +781,8 @@ export class ChatService {
     const cleanup = () => Promise.all(files.map((file) => removeChatFile(file.filename)));
 
     try {
-      await this.assertDirectWritable(viewerId, await this.memberConversation(viewerId, id));
+      const conversation = await this.memberConversation(viewerId, id);
+      await this.assertDirectWritable(viewerId, conversation);
 
       const { body, attachments } = buildOutgoing(rawBody, files, options);
 
@@ -700,10 +800,13 @@ export class ChatService {
         body || null,
         attachments,
         options.replyToId,
+        false,
+        false,
+        this.mentionsIn(conversation, viewerId, body),
       );
       stopTyping(id, viewerId);
       pushChatMessage(message);
-      return toMessage(message);
+      return toMessage(message, viewerId);
     } catch (error) {
       await cleanup();
       throw error;
@@ -789,7 +892,11 @@ export class ChatService {
     if (Date.now() - message.createdAt.getTime() > EDIT_WINDOW_MS) {
       throw invalid("Mesaj yalnızca gönderildikten sonraki 24 saat içinde düzenlenebilir.");
     }
-    return toMessage(await this.repository.editMessage(messageId, body));
+    const conversation = await this.memberConversation(viewerId, message.conversationId);
+    return toMessage(
+      await this.repository.editMessage(messageId, body, this.mentionsIn(conversation, viewerId, body)),
+      viewerId,
+    );
   }
 
   async remove(viewerId: number, messageId: number): Promise<ChatMessageDto> {
@@ -797,7 +904,7 @@ export class ChatService {
     const files = await this.repository.deleteMessage(messageId);
     await Promise.all(files.map(removeChatFile));
     const row = await this.repository.findMessage(messageId);
-    return toMessage(row!);
+    return toMessage(row!, viewerId);
   }
 
   /** Mesaja emoji bırakır; aynı emoji tekrar seçilirse ya da null gelirse kaldırır */
@@ -811,7 +918,7 @@ export class ChatService {
 
     const current = message.reactions.find((reaction) => reaction.userId === viewerId)?.emoji ?? null;
     const next = emoji && emoji !== current ? emoji : null;
-    return toMessage(await this.repository.setReaction(messageId, viewerId, next));
+    return toMessage(await this.repository.setReaction(messageId, viewerId, next), viewerId);
   }
 
   /** "Benden sil": mesaj yalnızca bu kişinin ekranından kalkar, diğerleri görmeye devam eder */
@@ -850,6 +957,59 @@ export class ChatService {
     const row = await this.repository.findConversation(id);
     if (!row || !row.members.some((member) => member.userId === viewerId)) throw notFound();
     return row;
+  }
+
+  /** Bu kişinin sohbette gördüğü kısım ("Sohbeti sil" dediği yerden sonrası) */
+  private viewerOf(row: ChatConversationRow, viewerId: number): ChatViewer {
+    const member = row.members.find((item) => item.userId === viewerId);
+    return { id: viewerId, clearedMessageId: member?.clearedMessageId ?? 0 };
+  }
+
+  /** Grupta @ ile etiketlenenler (yazan kişi hariç); birebirde etiket yoktur */
+  private mentionsIn(row: ChatConversationRow, viewerId: number, body: string): number[] {
+    if (row.type !== "GROUP") return [];
+    return findMentions(
+      body,
+      row.members
+        .filter((member) => member.userId !== viewerId)
+        .map((member) => ({ userId: member.userId, name: fullName(member.user) })),
+    );
+  }
+
+  private async pinnedOf(row: ChatConversationRow, viewerId: number): Promise<ChatPinnedMessage[]> {
+    if (row.type !== "GROUP") return [];
+    const rows = await this.repository.findPinned(row.id, this.viewerOf(row, viewerId));
+    return rows.map((item) => ({
+      id: item.id,
+      senderId: item.senderId,
+      senderName: item.sender ? fullName(item.sender) : null,
+      preview: previewOf(item),
+    }));
+  }
+
+  /** Üyesi olduğu sohbetteki, silinmemiş kişi mesajı (yıldızlama, sabitleme) */
+  private async textMessage(viewerId: number, messageId: number, problem: string): Promise<ChatMessageRow> {
+    const message = await this.repository.findMessage(messageId);
+    if (!message) {
+      throw new AppError("Mesaj bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "MESSAGE_NOT_FOUND" });
+    }
+    await this.memberConversation(viewerId, message.conversationId);
+    if (message.kind !== "TEXT" || message.deletedAt) throw invalid(problem);
+    return message;
+  }
+
+  /** Mesajları hangi sohbette olduklarıyla döner */
+  private async toHits(viewerId: number, rows: ChatMessageRow[]): Promise<ChatMessageHit[]> {
+    if (rows.length === 0) return [];
+    const conversations = new Map(
+      (await this.repository.findConversationsOf(viewerId)).map((row) => [row.id, row]),
+    );
+    return rows.flatMap((row) => {
+      const conversation = conversations.get(row.conversationId);
+      if (!conversation) return [];
+      const { id, type, name, otherUser, photoPath } = this.toSummary(conversation, viewerId, null, undefined);
+      return [{ message: toMessage(row, viewerId), conversation: { id, type, name, otherUser, photoPath } }];
+    });
   }
 
   /** Seçilen kişilerden KİS yetkisi olmayan olan varsa işlem yapılmaz */
@@ -899,7 +1059,7 @@ export class ChatService {
     row: ChatConversationRow,
     viewerId: number,
     last: ChatMessageRow | null,
-    unreadCount: number,
+    unread: ChatUnread | undefined,
   ): ChatConversationSummary {
     const other =
       row.type === "DIRECT" ? row.members.find((member) => member.userId !== viewerId)?.user ?? null : null;
@@ -918,7 +1078,8 @@ export class ChatService {
       muted: row.members.find((member) => member.userId === viewerId)?.muted ?? false,
       pinned: Boolean(row.members.find((member) => member.userId === viewerId)?.pinnedAt),
       lastMessage: last ? toLastMessage(last) : null,
-      unreadCount,
+      unreadCount: unread?.count ?? 0,
+      mentioned: (unread?.mentions ?? 0) > 0,
       lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
     };
   }
@@ -927,10 +1088,10 @@ export class ChatService {
     row: ChatConversationRow,
     viewerId: number,
     last: ChatMessageRow | null,
-    unreadCount: number,
+    unread: ChatUnread | undefined,
   ): ChatConversationDetail {
     return {
-      ...this.toSummary(row, viewerId, last, unreadCount),
+      ...this.toSummary(row, viewerId, last, unread),
       members: row.members
         .map((member) => ({
           ...toPerson(member.user),
