@@ -1322,7 +1322,53 @@ export class IsgService {
    */
   async importOsgbFirms(actor: IsgActor) {
     if (!this.canViewAll(actor)) throw forbidden("Firma aktarma yetkiniz yok.");
-    const { links, creates } = await this.osgbImportPlan();
+    return this.runOsgbImport(actor.id);
+  }
+
+  /** İSG listesinde henüz olmayan OSGB carileri (cari yüklemesinden önceki hali saklamak için) */
+  async pendingOsgbIds(): Promise<Set<number>> {
+    return new Set((await this.osgbCandidates()).map((firm) => firm.id));
+  }
+
+  /**
+   * Cari listesi yüklenince kendiliğinden çalışır: yalnız bu yüklemeyle gelen
+   * OSGB firmaları "Atanmamış" eklenir. Önceden bekleyenlere dokunulmaz; bilerek
+   * silinmiş firma her yüklemede geri gelmesin (onları düğme getirir). Atama
+   * yapabilenlere bildirim gider.
+   */
+  async importNewOsgbFirms(userId: number, before: ReadonlySet<number>) {
+    const result = await this.runOsgbImport(userId, before);
+    if (result.created > 0) void this.notifyNewFirms(result.created);
+    return result;
+  }
+
+  private async notifyNewFirms(count: number) {
+    try {
+      const users = await prisma.user.findMany({
+        where: { isActive: true, OR: permissionHolderWhere(ASSIGN) },
+        select: { id: true },
+      });
+      await Promise.all(
+        users.map((user) =>
+          sendPushToUser(user.id, {
+            title: "Yeni OSGB firması geldi",
+            body: `${count} yeni firma uzman atanmasını bekliyor.`,
+            url: "/isg/firmalar?liste=atanmamis",
+            tag: "isg-yeni-firma",
+          }),
+        ),
+      );
+    } catch (error) {
+      console.error("[isg] yeni firma bildirimi gönderilemedi:", error);
+    }
+  }
+
+  /** except: bu carilere dokunulmaz */
+  private async runOsgbImport(userId: number, except?: ReadonlySet<number>) {
+    const plan = await this.osgbImportPlan();
+    const links = plan.links.filter((link) => !except?.has(link.customerId));
+    const creates = plan.creates.filter((firm) => !except?.has(firm.id));
+    if (except && !links.length && !creates.length) return { created: 0, linked: 0, suggested: 0 };
     const takenKeys = new Map(
       (await prisma.isgFirm.findMany({ select: { id: true, matchKey: true } })).map((firm) => [firm.matchKey, firm.id]),
     );
@@ -1353,7 +1399,7 @@ export class IsgService {
           matchKey: c.matchKey,
           customerId: c.id,
           district: c.district,
-          createdById: actor.id,
+          createdById: userId,
         })),
         skipDuplicates: true,
       }),
@@ -1591,7 +1637,14 @@ export class IsgService {
       data,
       select: entrySelect,
     });
-    await IsgPlanService.touch(entry.expertId, [entry.date, updated.date]);
+    // Gidildi işareti ve not planı değiştirmez; yalnız gün ya da hekim değişince "sonra değişti" görünür
+    if (
+      updated.date.getTime() !== entry.date.getTime() ||
+      updated.withPhysician !== entry.withPhysician ||
+      updated.physicianName !== entry.physicianName
+    ) {
+      await IsgPlanService.touch(entry.expertId, [entry.date, updated.date]);
+    }
     return toEntryDto(updated);
   }
 
