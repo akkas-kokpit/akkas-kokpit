@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Pencil, Plus, Star, Trash2, UserPlus } from "lucide-react";
+import { Pencil, Plus, Star, Trash2, UserPlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { formatMobile, type FirmContact, type ReceivableFirmDetail } from "@/lib/receivables";
@@ -185,7 +185,8 @@ function usablePhone(raw: string | null): string | null {
 
 /**
  * Firma kaydındaki kişiler (müşteri ziyareti, Check-Up, DİA cari kartı).
- * "İletişim kişisi yap" ile tek tıkla yukarıdaki listeye eklenir; mesajın gittiği numara değişmez.
+ * "İletişim kişisi yap" ile tek tıkla yukarıdaki listeye eklenir (ve burada artık gösterilmez);
+ * mesajın gittiği numara değişmez.
  */
 function RegistryContacts({
   contacts,
@@ -206,9 +207,14 @@ function RegistryContacts({
 }) {
   const [open, setOpen] = useState(false);
   const [addingId, setAddingId] = useState<number | null>(null);
-  if (!contacts.length) return null;
-  const shown = open ? contacts : contacts.slice(0, 5);
+  // Yukarıya (iletişim kişilerine) alınmış numaralar burada tekrar gösterilmez
   const savedKeys = new Set(saved.map((c) => phoneKey(c.mobile)));
+  const remaining = contacts.filter((c) => {
+    const phone = usablePhone(c.phone);
+    return phone === null || !savedKeys.has(phoneKey(phone));
+  });
+  if (!remaining.length) return null;
+  const shown = open ? remaining : remaining.slice(0, 5);
 
   async function add(c: RegistryContact, phone: string) {
     setAddingId(c.id);
@@ -231,12 +237,11 @@ function RegistryContacts({
   return (
     <div className="flex flex-col gap-1 border-t border-border pt-2">
       <h4 className="font-semibold text-muted-foreground">
-        Firma kaydındaki kişiler ({contacts.length}) · ziyaret, Check-Up ve DİA cari kartı
+        Firma kaydındaki kişiler ({remaining.length}) · ziyaret, Check-Up ve DİA cari kartı
       </h4>
       <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
         {shown.map((c) => {
           const phone = usablePhone(c.phone);
-          const already = phone !== null && savedKeys.has(phoneKey(phone));
           return (
             <li key={c.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5">
               <span className="font-medium text-foreground">{c.name}</span>
@@ -253,12 +258,7 @@ function RegistryContacts({
                   {c.seenAt ? ` · ${new Date(c.seenAt).toLocaleDateString("tr-TR")}` : ""}
                 </span>
                 {canEdit &&
-                  (already ? (
-                    <span className="flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
-                      <Check className="size-3" aria-hidden />
-                      İletişim kişilerinde
-                    </span>
-                  ) : phone ? (
+                  (phone ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -287,9 +287,9 @@ function RegistryContacts({
           );
         })}
       </ul>
-      {contacts.length > 5 && (
+      {remaining.length > 5 && (
         <button type="button" className="self-start text-[11px] text-sky-700 hover:underline" onClick={() => setOpen((v) => !v)}>
-          {open ? "Daha az göster" : `Hepsini göster (${contacts.length})`}
+          {open ? "Daha az göster" : `Hepsini göster (${remaining.length})`}
         </button>
       )}
       <p className="text-[11px] text-muted-foreground">
