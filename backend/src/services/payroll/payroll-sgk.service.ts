@@ -470,6 +470,17 @@ export async function exportSgk(input: SgkInput, actorId: number) {
     select: { userId: true, tcNoEnc: true },
   });
   const tc = new Map(profiles.map((profile) => [profile.userId, decryptOptional(profile.tcNoEnc)]));
+  // TC'siz satırı SGK / GİB kabul etmez: belge hiç kaydedilmez, eksikler adıyla söylenir
+  const noTc = [...new Set(lines.filter((line) => !tc.get(line.userId)?.trim()).map((line) => line.userId))].map((id) => {
+    const p = people.get(id);
+    return p ? `${p.firstName} ${p.lastName}` : `#${id}`;
+  });
+  if (noTc.length) {
+    badRequest(
+      `TC kimlik numarası girilmemiş: ${noTc.join(", ")}. Kişi Kartı'nda TC'yi girip tekrar kaydedin.`,
+      "PAYROLL_SGK_MISSING_TC",
+    );
+  }
 
   // Asıl belge yeniden kaydedilirse (ör. önce Excel, sonra XML) öncekinin yerine geçer.
   // SGK'ya verilmiş asıl belge değiştirilmez: düzeltme Ek ya da İptal belgesiyle yapılır.
