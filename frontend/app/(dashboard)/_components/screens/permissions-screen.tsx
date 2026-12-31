@@ -126,9 +126,9 @@ export function PermissionsScreen() {
   // görünmez. Ekipler sekmesi tam listeyi alır (pasif yöneticiyi tanıması için).
   const activePeople = useMemo(() => people.filter((p) => p.isActive), [people]);
 
-  // Ekranı kullanan kişinin rolleri: kendi rolünü / Admin'i düzenleyemez
+  // Ekranı kullanan kişinin rolleri: Admin rolünü yalnız Admin düzenler
   const me = people.find((p) => p.id === user.id);
-  // Ekibinden gelen roller de "kendi rolü": izinlerini değiştiremez
+  // Ekibinden gelen roller de "kendi rolü": "Yetki ver" iznini kaldıramaz
   const myRoleIds = me ? effectiveRoleIds(me) : [];
   const iAmAdmin = roles.some((r) => r.isSystem && myRoleIds.includes(r.id));
 

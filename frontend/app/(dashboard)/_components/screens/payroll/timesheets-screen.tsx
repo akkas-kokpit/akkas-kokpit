@@ -40,6 +40,7 @@ import {
   type PuantajRow,
   type Slip,
   type WageCardRow,
+  fetchTimesheetChart,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +50,7 @@ import { printGrid, downloadGridExcel } from "./grid-export";
 import { MenuButton } from "./menu-button";
 import { errorText, FormField, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
 import { printSlip } from "./slip-print";
+import { downloadTimesheetChart } from "./puantaj-cetveli";
 
 /* ------------------------------------------------------------------------ */
 /* Sütunlar: DİA'daki Personel Puantaj Listesi sırasıyla                      */
@@ -558,6 +560,25 @@ export function TimesheetsScreen() {
                 disabled: !single?.slip,
                 onSelect: () => {
                   if (single?.slip) void fetchSlip(single.slip.id).then(printSlip).catch((err) => setError(errorText(err)));
+                },
+              },
+              {
+                label: "Aylık puantaj cetveli (ÇSYS'den, Excel)",
+                onSelect: () => {
+                  const chartMonth = month ?? sharedMonth;
+                  void fetchTimesheetChart(year, chartMonth)
+                    .then(async (chart) => {
+                      if (chart.rows.length === 0) {
+                        setError(`${MONTH_NAMES[chartMonth - 1]} ${year}: ÇSYS'de verisi olan puantaj fişi yok.`);
+                        return;
+                      }
+                      await downloadTimesheetChart(chart);
+                      setMessage({
+                        tone: "info",
+                        text: `${chart.rows.length} kişilik cetvel indirildi${chart.skipped ? `; ÇSYS'de verisi olmayan ${chart.skipped} kişi alınmadı` : ""}.`,
+                      });
+                    })
+                    .catch((err) => setError(errorText(err)));
                 },
               },
               {

@@ -252,7 +252,7 @@ const ACTION_PERMISSIONS = {
   "permissions:manage": {
     label: "Yetki ver: rol, izin ve ekipleri değiştir",
     group: "Yönetim",
-    note: "Yetkilendirme'de rol oluşturur, rollerin ve kişilerin izinlerini, ekipleri değiştirir. Sayfayı kendiliğinden açar. Kendi yetkilerine ve Admin rolüne dokunamaz",
+    note: "Yetkilendirme'de rol oluşturur, rollerin ve kişilerin izinlerini, ekipleri değiştirir. Sayfayı kendiliğinden açar. Kendinde olan rollerin izinlerini de değiştirebilir. Kendine rol ya da kişiye özel izin veremez, Admin rolüne dokunamaz",
   },
 
   "requests:manage": {
