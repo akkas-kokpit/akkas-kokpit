@@ -68,11 +68,17 @@ export class RoleService {
 
     if (role.isSystem) return this.updateAdminRole(actorId, role, payload);
 
-    // Kişi, sahip olduğu bir rolün izinlerini değiştirerek kendi yetkisini
-    // genişletemesin / daraltamasın
-    if (payload.permissions && (await this.actorHasRole(actorId, roleId))) {
+    // Yetki verebilen kişi kendi rolünün izinlerini de değiştirebilir (31 Aralık
+    // kararı). Tek istisna: kendi rolünden "Yetki ver" iznini kaldıramaz;
+    // yanlışlıkla kendini Yetkilendirme'nin dışında bırakmasın.
+    if (
+      payload.permissions &&
+      !payload.permissions.includes(ADMIN_LOCKED_PERMISSION) &&
+      role.permissions.some((item) => item.permission === ADMIN_LOCKED_PERMISSION) &&
+      (await this.actorHasRole(actorId, roleId))
+    ) {
       throw new AppError(
-        "Kendi rolünüzün izinlerini değiştiremezsiniz; bunu başka bir yetkili yapmalı.",
+        "Kendi rolünüzden \"Yetki ver\" iznini kaldıramazsınız; bunu başka bir yetkili yapmalı.",
         {
           statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
           code: "CANNOT_CHANGE_OWN_ROLE",
