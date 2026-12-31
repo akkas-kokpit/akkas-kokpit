@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { Check, Pencil, Plus, Star, Trash2, UserPlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { formatMobile, type FirmContact, type ReceivableFirmDetail } from "@/lib/receivables";
@@ -153,43 +153,139 @@ export function ContactsEditor({
         />
       )}
 
-      <RegistryContacts contacts={firm.registryContacts ?? []} />
+      <RegistryContacts
+        contacts={firm.registryContacts ?? []}
+        saved={contacts}
+        // Başka bir numara varsa (kişi ya da Excel) mesajın gittiği yer değişmesin; hiç numara yoksa ilk kişi öncelikli olur
+        keepCurrentTarget={contacts.some((c) => isMobileNumber(c.mobile)) || !!excelPhone}
+        canEdit={canEdit}
+        busy={busy}
+        onAdd={onAdd}
+      />
     </section>
   );
 }
 
 const SOURCE_LABEL = { VISIT: "Ziyaret", CHECKUP: "Check-Up", MANUAL: "Elle", CARI: "DİA cari kartı" } as const;
 
+type RegistryContact = NonNullable<ReceivableFirmDetail["registryContacts"]>[number];
+
+/** Son 10 hane: aynı numara farklı yazılmış olsa da eşleşsin (0532…, 90532…, 532…) */
+const phoneKey = (value: string) => value.replace(/\D/g, "").slice(-10);
+
 /**
- * Firma kaydındaki kişiler (müşteri ziyareti, Check-Up, DİA cari kartı): yalnız gösterilir.
- * WhatsApp numarası olarak kullanmak için yukarıdan "Kişi ekle" ile eklenir.
+ * Kayıttaki telefon alanından kişi olarak eklenecek numara: birden çok yazılmışsa ("0532… / 0212…")
+ * önce cep (WhatsApp gider), yoksa geçerli ilk sabit hat; hiçbiri geçerli değilse null.
  */
-function RegistryContacts({ contacts }: { contacts: NonNullable<ReceivableFirmDetail["registryContacts"]> }) {
+function usablePhone(raw: string | null): string | null {
+  if (!raw) return null;
+  const parts = raw.split(/[/,;|]| - /).map((p) => p.trim()).filter(Boolean);
+  return parts.find((p) => isValidMobile(p)) ?? parts.find((p) => isValidPhone(p)) ?? null;
+}
+
+/**
+ * Firma kaydındaki kişiler (müşteri ziyareti, Check-Up, DİA cari kartı).
+ * "İletişim kişisi yap" ile tek tıkla yukarıdaki listeye eklenir; mesajın gittiği numara değişmez.
+ */
+function RegistryContacts({
+  contacts,
+  saved,
+  keepCurrentTarget,
+  canEdit,
+  busy,
+  onAdd,
+}: {
+  contacts: RegistryContact[];
+  /** Zaten eklenmiş iletişim kişileri (aynı numara iki kez eklenmesin) */
+  saved: FirmContact[];
+  /** true: eklenen kişi öncelikli yapılmaz, mesaj şimdiki numaraya gitmeye devam eder */
+  keepCurrentTarget: boolean;
+  canEdit: boolean;
+  busy: boolean;
+  onAdd: (input: { name: string; mobile: string; email?: string; note?: string; isPrimary?: boolean }) => Promise<boolean>;
+}) {
   const [open, setOpen] = useState(false);
+  const [addingId, setAddingId] = useState<number | null>(null);
   if (!contacts.length) return null;
   const shown = open ? contacts : contacts.slice(0, 5);
+  const savedKeys = new Set(saved.map((c) => phoneKey(c.mobile)));
+
+  async function add(c: RegistryContact, phone: string) {
+    setAddingId(c.id);
+    // "İsimsiz" kayıtlarda görevi ad yerine kullanılır; görev adda zaten geçiyorsa tekrar yazılmaz
+    const lower = (v: string) => v.toLocaleLowerCase("tr");
+    const unnamed = lower(c.name.trim()).startsWith("isimsiz");
+    const role = c.role?.trim() || null;
+    const name = unnamed ? (role ?? `İsimsiz (${SOURCE_LABEL[c.source]})`) : c.name.trim();
+    await onAdd({
+      name: (role && !lower(name).includes(lower(role)) ? `${name} (${role})` : name).slice(0, 120),
+      mobile: phone,
+      email: c.email?.split(/[,\s]+/)[0] || undefined,
+      note: `${SOURCE_LABEL[c.source]} kaydından eklendi`,
+      // Sabit hat hiçbir zaman öncelikli olamaz; cep ise yalnız başka numara yoksa öncelikli olur
+      ...(isValidMobile(phone) ? { isPrimary: !keepCurrentTarget } : { isPrimary: false }),
+    });
+    setAddingId(null);
+  }
+
   return (
     <div className="flex flex-col gap-1 border-t border-border pt-2">
       <h4 className="font-semibold text-muted-foreground">
         Firma kaydındaki kişiler ({contacts.length}) · ziyaret, Check-Up ve DİA cari kartı
       </h4>
       <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
-        {shown.map((c) => (
-          <li key={c.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-2 py-1.5">
-            <span className="font-medium text-foreground">{c.name}</span>
-            {c.role && <span className="text-muted-foreground">{c.role}</span>}
-            {c.phone && <span className="tabular-nums">{c.phone}</span>}
-            {c.email && (
-              <a href={`mailto:${c.email.split(/[,\s]+/)[0]}`} className="text-sky-700 hover:underline">
-                {c.email}
-              </a>
-            )}
-            <span className="ml-auto text-[10px] text-muted-foreground">
-              {SOURCE_LABEL[c.source]}
-              {c.seenAt ? ` · ${new Date(c.seenAt).toLocaleDateString("tr-TR")}` : ""}
-            </span>
-          </li>
-        ))}
+        {shown.map((c) => {
+          const phone = usablePhone(c.phone);
+          const already = phone !== null && savedKeys.has(phoneKey(phone));
+          return (
+            <li key={c.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5">
+              <span className="font-medium text-foreground">{c.name}</span>
+              {c.role && <span className="text-muted-foreground">{c.role}</span>}
+              {c.phone && <span className="tabular-nums">{c.phone}</span>}
+              {c.email && (
+                <a href={`mailto:${c.email.split(/[,\s]+/)[0]}`} className="text-sky-700 hover:underline">
+                  {c.email}
+                </a>
+              )}
+              <span className="ml-auto flex items-center gap-2">
+                <span className="text-[10px] text-muted-foreground">
+                  {SOURCE_LABEL[c.source]}
+                  {c.seenAt ? ` · ${new Date(c.seenAt).toLocaleDateString("tr-TR")}` : ""}
+                </span>
+                {canEdit &&
+                  (already ? (
+                    <span className="flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
+                      <Check className="size-3" aria-hidden />
+                      İletişim kişilerinde
+                    </span>
+                  ) : phone ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-6 gap-1 px-2 text-[11px]"
+                      disabled={busy}
+                      title={
+                        isValidMobile(phone)
+                          ? keepCurrentTarget
+                            ? `${phone} iletişim kişilerine eklenir. Mesaj şimdiki numaraya gitmeye devam eder.`
+                            : `${phone} iletişim kişilerine eklenir ve mesaj bu numaraya gider (başka numara yok).`
+                          : `${phone} sabit hat: iletişim kişilerine eklenir, WhatsApp gitmez.`
+                      }
+                      aria-label={`${c.name} kişisini iletişim kişilerine ekle`}
+                      onClick={() => void add(c, phone)}
+                    >
+                      <UserPlus className="size-3" aria-hidden />
+                      {addingId === c.id ? "Ekleniyor…" : "İletişim kişisi yap"}
+                    </Button>
+                  ) : (
+                    <span className="text-[10px] italic text-muted-foreground" title="Geçerli telefon numarası yok; Kişi ekle ile elle girin.">
+                      telefon yok
+                    </span>
+                  ))}
+              </span>
+            </li>
+          );
+        })}
       </ul>
       {contacts.length > 5 && (
         <button type="button" className="self-start text-[11px] text-sky-700 hover:underline" onClick={() => setOpen((v) => !v)}>
@@ -197,8 +293,16 @@ function RegistryContacts({ contacts }: { contacts: NonNullable<ReceivableFirmDe
         </button>
       )}
       <p className="text-[11px] text-muted-foreground">
-        Bu kişiler müşteri ziyareti, Check-Up ve teklif formlarında da önerilir. WhatsApp mesajı için yukarıdan &quot;Kişi
-        ekle&quot; ile ekleyin.
+        {canEdit ? (
+          <>
+            Bir kişiyi aranacak / mesaj atılacak kişilere almak için satırındaki <strong>İletişim kişisi yap</strong>&apos;a basın.
+            {keepCurrentTarget
+              ? " Mesaj şimdiki numaraya gitmeye devam eder; bu kişiye gitsin isterseniz yukarıdaki listede yuvarlağını seçin."
+              : " Firmada başka numara olmadığı için mesaj eklediğiniz cep numarasına gider."}
+          </>
+        ) : (
+          "Bu kişiler müşteri ziyareti, Check-Up ve teklif formlarında da önerilir."
+        )}
       </p>
     </div>
   );
