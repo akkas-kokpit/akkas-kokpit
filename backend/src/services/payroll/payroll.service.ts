@@ -2187,12 +2187,15 @@ export async function getSlipDetails(ids: number[], actorId?: number) {
 // ödeme olarak girer (vergisi orada kesilir); bu liste hiçbir şey yazmaz.
 // ---------------------------------------------------------------------------
 
-/** Ayın bordrosu olan ve Ücret Kartı'nda demo maaşı girilmiş kişiler için fark listesi */
+/**
+ * Demo Maaş sayfası: ayın bordrosu olan herkes; demo maaşı girilenlerde demo neti ve fark.
+ * Demo maaş Ücret Kartı'nda saklanır (Kıdem-İhbar da oradan okur) ama bu sayfadan girilir.
+ */
 export async function getDemoSalaryDifferences(year: number, month: number) {
   const period = await prisma.payrollPeriod.findUnique({ where: { year_month: { year, month } } });
-  if (!period) return { year, month, rows: [], totals: { bordroNet: "0.00", demoNet: "0.00", difference: "0.00" } };
+  if (!period) return { year, month, rows: [], totals: { count: 0, bordroNet: "0.00", demoNet: "0.00", difference: "0.00" } };
   const slips = await prisma.payrollSlip.findMany({
-    where: { periodId: period.id, user: { payrollWageCard: { demoSalary: { not: null } } } },
+    where: { periodId: period.id, user: { payrollWageCard: { isNot: null } } },
     select: {
       userId: true,
       premiumDays: true,
@@ -2225,34 +2228,48 @@ export async function getDemoSalaryDifferences(year: number, month: number) {
         return calculateMonthlyPayroll({ ...base, grossEarnings: proratedSalary(wage, slip.premiumDays) }).netPay;
       };
       const bordroNet = netOf(cardWage(card));
-      const demoNet = netOf(m(card.demoSalary));
+      const demoNet = card.demoSalary != null ? netOf(m(card.demoSalary)) : null;
       return {
+        userId: slip.userId,
         sicilNo: sicilNo(slip.userId),
         name: `${slip.user.firstName} ${slip.user.lastName}`,
         company: slip.user.profile?.company?.name ?? null,
         method: card.paymentMethod,
         premiumDays: slip.premiumDays,
         wage: toFixed2(cardWage(card)),
-        demoSalary: toFixed2(m(card.demoSalary)),
+        demoSalary: card.demoSalary != null ? toFixed2(m(card.demoSalary)) : null,
         bordroNet,
         demoNet,
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name, "tr"));
-  const total = (key: "bordroNet" | "demoNet") => rows.reduce((sum, row) => sum + row[key], ZERO);
+  // Toplamlar yalnız demo maaşı girilenlerden
+  const withDemo = rows.filter((row) => row.demoNet !== null);
+  const bordroTotal = withDemo.reduce((sum, row) => sum + row.bordroNet, ZERO);
+  const demoTotal = withDemo.reduce((sum, row) => sum + (row.demoNet ?? ZERO), ZERO);
   return {
     year,
     month,
     rows: rows.map((row) => ({
       ...row,
       bordroNet: toFixed2(row.bordroNet),
-      demoNet: toFixed2(row.demoNet),
-      difference: toFixed2(row.demoNet - row.bordroNet),
+      demoNet: row.demoNet !== null ? toFixed2(row.demoNet) : null,
+      difference: row.demoNet !== null ? toFixed2(row.demoNet - row.bordroNet) : null,
     })),
-    totals: {
-      bordroNet: toFixed2(total("bordroNet")),
-      demoNet: toFixed2(total("demoNet")),
-      difference: toFixed2(total("demoNet") - total("bordroNet")),
-    },
+    totals: { count: withDemo.length, bordroNet: toFixed2(bordroTotal), demoNet: toFixed2(demoTotal), difference: toFixed2(demoTotal - bordroTotal) },
   };
+}
+
+/** Demo Maaş sayfasından toplu kayıt: Ücret Kartı'ndaki demo maaş alanı (boş = silinir) */
+export async function saveDemoSalaries(items: { userId: number; demoSalary: string | null }[], actorId: number) {
+  const cards = await prisma.payrollWageCard.findMany({ where: { userId: { in: items.map((item) => item.userId) } }, select: { userId: true } });
+  const known = new Set(cards.map((card) => card.userId));
+  const missing = items.filter((item) => !known.has(item.userId));
+  if (missing.length) badRequest("Ücret kartı olmayan personele demo maaş girilemez.", "PAYROLL_DEMO_NO_CARD");
+  await prisma.$transaction(
+    items.map((item) =>
+      prisma.payrollWageCard.update({ where: { userId: item.userId }, data: { demoSalary: item.demoSalary, updatedById: actorId } }),
+    ),
+  );
+  return { saved: items.length };
 }

@@ -233,7 +233,6 @@ function WageCardPanel({
   const [openingYear, setOpeningYear] = useState(card?.openingYear ?? new Date().getFullYear());
   const [openingMonth, setOpeningMonth] = useState(card?.openingMonth ?? Math.max(1, new Date().getMonth()));
   const [note, setNote] = useState(card?.note ?? "");
-  const [demo, setDemo] = useState(card?.demoSalary != null ? formatAmount(card.demoSalary) : "");
   const [active, setActive] = useState(card?.isActive ?? true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -244,8 +243,6 @@ function WageCardPanel({
     const openingTaxBase = opening.trim() ? parseAmount(opening) : "0";
     if (!amount || Number(amount) <= 0) return setError(`Aylık ${method === "NET" ? "net" : "brüt"} ücreti yazın (ör. 45.000,00).`);
     if (!openingTaxBase) return setError("Devreden matrah geçerli bir tutar olmalı.");
-    const demoSalary = demo.trim() ? parseAmount(demo) : null;
-    if (demo.trim() && !demoSalary) return setError("Demo maaş geçerli bir tutar olmalı (ör. 40.000,00).");
     const hasOpening = Number(openingTaxBase) > 0;
 
     setBusy(true);
@@ -262,7 +259,6 @@ function WageCardPanel({
         openingTaxBase,
         openingYear: hasOpening ? openingYear : null,
         openingMonth: hasOpening ? openingMonth : null,
-        demoSalary,
         note: note.trim() || null,
         isActive: active,
         kanunNo: kanun || null,
@@ -319,9 +315,6 @@ function WageCardPanel({
           <Input inputMode="decimal" value={gross} onChange={(e) => setGross(e.target.value)} placeholder="45.000,00" autoFocus />
         </FormField>
 
-        <FormField label="Demo maaş (bilgi amaçlı)" hint="Yalnız bilgi olarak saklanır; bordroya, SGK ve vergi hesabına, ödeme listelerine girmez.">
-          <Input inputMode="decimal" value={demo} onChange={(e) => setDemo(e.target.value)} placeholder="Boş bırakılabilir" />
-        </FormField>
 
         <div className="grid grid-cols-2 gap-3">
           <FormField label="Engellilik">
