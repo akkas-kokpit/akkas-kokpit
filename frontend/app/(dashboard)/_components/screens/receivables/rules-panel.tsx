@@ -17,6 +17,7 @@ import {
   type RuleSettings,
 } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
+import { useConfirm } from "../../use-confirm";
 
 /**
  * WhatsApp mesaj kuralları paneli (Cari Borçlar → Kural): kural sırası düz cümleyle (girilen
@@ -108,6 +109,7 @@ function RulesPanel({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [confirmDialog, ask] = useConfirm();
   const [form, setForm] = useState<Form>(() => toForm(settings));
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
   const proposed = useMemo(() => fromForm(form), [form]);
@@ -145,8 +147,8 @@ function RulesPanel({
     return () => window.clearTimeout(t);
   }, [previewKey, dirty, canManage, proposed]);
 
-  const close = () => {
-    if (dirty && canManage && !window.confirm("Kaydedilmemiş değişiklikler silinsin mi?")) return;
+  const close = async () => {
+    if (dirty && canManage && !(await ask({ title: "Kaydedilmemiş değişiklikler silinsin mi?", confirmLabel: "Sil", tone: "danger" }))) return;
     onClose();
   };
 
@@ -359,6 +361,7 @@ function RulesPanel({
           </footer>
         )}
       </div>
+      {confirmDialog}
     </SidePanel>
   );
 }

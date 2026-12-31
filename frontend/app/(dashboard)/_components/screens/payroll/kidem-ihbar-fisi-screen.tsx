@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils";
 import { openPrintWindow, printSeveranceSlip } from "./kidem-ihbar-print";
 import { Lookup } from "./lookup-field";
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
+import { useConfirm } from "../../use-confirm";
 
 type Form = {
   userId: number | null;
@@ -158,6 +159,7 @@ function Field({ label, className, children }: { label: string; className?: stri
 
 /** Kıdem-İhbar Hesapla (DİA PER1031): Ekle / Değiştir / İncele */
 export function KidemIhbarFisiScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const router = useRouter();
   const params = useParams<{ id?: string }>();
   const search = useSearchParams();
@@ -357,7 +359,14 @@ export function KidemIhbarFisiScreen() {
       const saved = id ? await updateSeverance(id, body) : await createSeverance(body);
       if (print) {
         const slip = await fetchSeveranceSlip(saved.id);
-        if (!printSeveranceSlip(slip, win)) window.alert("Fiş kaydedildi ama yazdırma penceresi açılamadı; listeden Yazdır ile yazdırın.");
+        if (!printSeveranceSlip(slip, win)) {
+          await ask({
+            title: "Fiş kaydedildi, yazdırılamadı",
+            body: "Yazdırma penceresi açılamadı (tarayıcı açılır pencereyi engellemiş olabilir). Listeden Yazdır ile yazdırın.",
+            confirmLabel: "Tamam",
+            cancelLabel: "Kapat",
+          });
+        }
       }
       // Sayfa hafızada saklı kalabildiği için (Cache Components) düğmeler kilitli kalmasın
       setBusy(false);
@@ -771,6 +780,7 @@ export function KidemIhbarFisiScreen() {
           Vazgeç
         </Button>
       </PayrollActionBar>
+      {confirmDialog}
     </form>
   );
 }
