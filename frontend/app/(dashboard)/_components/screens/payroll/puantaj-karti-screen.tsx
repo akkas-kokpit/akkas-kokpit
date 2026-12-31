@@ -31,6 +31,7 @@ import { bordroGaps } from "./workplace-panel";
 import { cn } from "@/lib/utils";
 
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
+import { useConfirm } from "../../use-confirm";
 
 /* ------------------------------------------------------------------------ */
 /* Form durumu                                                                */
@@ -267,6 +268,7 @@ const TABS: { key: Tab; label: string }[] = [
 const factorText = (value: number) => String(Math.round(value * 100) / 100).replace(".", ",");
 
 export function PuantajKartiScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const id = Number(params.id);
@@ -435,8 +437,8 @@ export function PuantajKartiScreen() {
     }
   }
 
-  const cancel = () => {
-    if (dirty && !window.confirm("Kaydedilmemiş değişiklikler silinsin mi?")) return;
+  const cancel = async () => {
+    if (dirty && !(await ask({ title: "Kaydedilmemiş değişiklikler silinsin mi?", confirmLabel: "Değişiklikleri sil", tone: "danger" }))) return;
     router.push("/bordrolama/puantaj");
   };
 
@@ -943,6 +945,7 @@ export function PuantajKartiScreen() {
           Vazgeç
         </Button>
       </PayrollActionBar>
+      {confirmDialog}
     </div>
   );
 }

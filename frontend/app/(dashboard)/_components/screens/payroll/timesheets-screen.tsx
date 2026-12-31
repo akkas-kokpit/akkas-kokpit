@@ -51,6 +51,7 @@ import { MenuButton } from "./menu-button";
 import { errorText, FormField, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
 import { printSlip } from "./slip-print";
 import { downloadTimesheetChart } from "./puantaj-cetveli";
+import { useConfirm } from "../../use-confirm";
 
 /* ------------------------------------------------------------------------ */
 /* Sütunlar: DİA'daki Personel Puantaj Listesi sırasıyla                      */
@@ -300,6 +301,7 @@ function gridColumns(closedMonths: Set<number>): GridColumn<PuantajRow>[] {
 
 /** Personel Puantaj Listesi (DİA PER2000): her kişinin her ayı için bir puantaj fişi */
 export function TimesheetsScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const router = useRouter();
   const { year, month: sharedMonth, setPeriod } = usePayrollPeriod();
   const [monthFilter, setMonthFilter] = useState<number | "all">("all");
@@ -514,8 +516,17 @@ export function TimesheetsScreen() {
           <Button
             variant="destructive"
             disabled={selected.size === 0 || busy}
-            onClick={() => {
-              if (!window.confirm(`${selected.size} puantaj fişi, ek ödeme/kesintileri ve bordrolarıyla birlikte silinsin mi?`)) return;
+            onClick={async () => {
+              if (
+                !(await ask({
+                  title: `${selected.size} puantaj fişi silinsin mi?`,
+                  body: "Ek ödeme/kesintileri ve bordrolarıyla birlikte silinir.",
+                  confirmLabel: "Sil",
+                  tone: "danger",
+                }))
+              ) {
+                return;
+              }
               void run(async () => {
                 const result = await deleteTimesheets(ids);
                 setSelected(new Set());
@@ -677,6 +688,7 @@ export function TimesheetsScreen() {
           onCreated={(id) => router.push(`/bordrolama/puantaj/${id}`)}
         />
       )}
+      {confirmDialog}
     </div>
   );
 }

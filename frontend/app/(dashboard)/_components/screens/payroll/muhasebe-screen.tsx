@@ -18,6 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { useConfirm } from "../../use-confirm";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const trDay = (iso: string) => iso.split("-").reverse().join(".");
@@ -176,6 +177,7 @@ async function downloadVoucher(voucher: AccountingVoucher) {
  * firmanın hesap planına göre buradan değiştirilir.
  */
 export function MuhasebeScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const router = useRouter();
   const { year, month, setPeriod } = usePayrollPeriod();
   const [voucher, setVoucher] = useState<AccountingVoucher | null>(null);
@@ -208,7 +210,11 @@ export function MuhasebeScreen() {
     if (!voucher) return;
     if (
       voucher.exportedBefore > 0 &&
-      !window.confirm(`${MONTH_NAMES[month - 1]} ${year} bordrosu daha önce muhasebe fişine alındı. Yine de oluşturulsun mu? Muhasebeye iki kez girilmediğinden emin olun.`)
+      !(await ask({
+        title: `${MONTH_NAMES[month - 1]} ${year} bordrosu daha önce muhasebe fişine alındı`,
+        body: "Yine de oluşturulsun mu? Muhasebeye iki kez girilmediğinden emin olun.",
+        confirmLabel: "Yine de oluştur",
+      }))
     ) {
       return;
     }
@@ -438,6 +444,7 @@ export function MuhasebeScreen() {
           Vazgeç
         </Button>
       </PayrollActionBar>
+      {confirmDialog}
     </div>
   );
 }

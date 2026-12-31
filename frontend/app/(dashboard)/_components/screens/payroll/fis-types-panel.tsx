@@ -18,11 +18,13 @@ import {
 } from "@/lib/payroll";
 
 import { errorText, FormField, Notice, selectClass } from "./payroll-shared";
+import { useConfirm } from "../../use-confirm";
 
 const EMPTY: AdjustmentTypeInput = { category: "EARNING", code: "", name: "", isNet: false, isActive: true };
 
 /** Kazanç / kesinti / yardım türleri (fişteki "İşlem Kodu") */
 export function FisTypesPanel({ onClose, onChanged }: { onClose: () => void; onChanged?: (types: AdjustmentType[]) => void }) {
+  const [confirmDialog, ask] = useConfirm();
   const [types, setTypes] = useState<AdjustmentType[] | null>(null);
   const [editing, setEditing] = useState<{ id: number | null; form: AdjustmentTypeInput } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -145,8 +147,10 @@ export function FisTypesPanel({ onClose, onChanged }: { onClose: () => void; onC
                       aria-label={`${type.name} sil`}
                       disabled={busy || type.usage > 0}
                       title={type.usage > 0 ? "Fişlerde kullanılıyor; pasif yapabilirsiniz." : undefined}
-                      onClick={() => {
-                        if (window.confirm(`${type.code} ${type.name} silinsin mi?`)) void apply(() => deleteAdjustmentType(type.id));
+                      onClick={async () => {
+                        if (await ask({ title: `${type.code} ${type.name} silinsin mi?`, confirmLabel: "Sil", tone: "danger" })) {
+                          void apply(() => deleteAdjustmentType(type.id));
+                        }
                       }}
                     >
                       <Trash2 className="size-4" />
@@ -158,6 +162,7 @@ export function FisTypesPanel({ onClose, onChanged }: { onClose: () => void; onC
           </tbody>
         </table>
       </div>
+      {confirmDialog}
     </SidePanel>
   );
 }

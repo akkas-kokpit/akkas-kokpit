@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 
 import { MenuButton } from "./menu-button";
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
+import { useConfirm } from "../../use-confirm";
 
 /* ------------------------------------------------------------------------ */
 /* Seçenek listeleri                                                          */
@@ -271,6 +272,7 @@ const TABS: { key: Tab; letter: string; label: string }[] = [
 
 /** Personel Kartı (DİA PER1001): Toplu Puantaj Girişi'nde çift tıklayınca açılır */
 export function PersonelKartiScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const params = useParams<{ userId: string }>();
   const router = useRouter();
   const userId = Number(params.userId);
@@ -368,14 +370,14 @@ export function PersonelKartiScreen() {
     }
   }
 
-  const go = (id: number | null) => {
+  const go = async (id: number | null) => {
     if (!id) return;
-    if ((dirty || wageDirty) && !window.confirm("Kaydedilmemiş değişiklikler silinsin mi?")) return;
+    if ((dirty || wageDirty) && !(await ask({ title: "Kaydedilmemiş değişiklikler silinsin mi?", confirmLabel: "Değişiklikleri sil", tone: "danger" }))) return;
     router.push(`/bordrolama/personel/${id}?sekme=${tab}`);
   };
 
-  const cancel = () => {
-    if ((dirty || wageDirty) && !window.confirm("Kaydedilmemiş değişiklikler silinsin mi?")) return;
+  const cancel = async () => {
+    if ((dirty || wageDirty) && !(await ask({ title: "Kaydedilmemiş değişiklikler silinsin mi?", confirmLabel: "Değişiklikleri sil", tone: "danger" }))) return;
     router.push("/bordrolama/toplu-puantaj");
   };
 
@@ -836,6 +838,7 @@ export function PersonelKartiScreen() {
           Vazgeç
         </Button>
       </PayrollActionBar>
+      {confirmDialog}
     </div>
   );
 }
@@ -853,6 +856,7 @@ function RecurringTab({
   onChange: (data: PersonnelCardData) => void;
   onError: (message: string | null) => void;
 }) {
+  const [confirmDialog, ask] = useConfirm();
   const now = new Date();
   const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const [kind, setKind] = useState<AdjustmentKind>("NET_EARNING");
@@ -884,7 +888,16 @@ function RecurringTab({
   }
 
   async function remove(id: number, label: string) {
-    if (!window.confirm(`"${label}" sabit kalemi silinsin mi? Daha önce fişlere eklenmiş tutarlar kalır, yeni aylara eklenmez.`)) return;
+    if (
+      !(await ask({
+        title: `"${label}" sabit kalemi silinsin mi?`,
+        body: "Daha önce fişlere eklenmiş tutarlar kalır, yeni aylara eklenmez.",
+        confirmLabel: "Sil",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     try {
       onChange(await deleteRecurring(data.person.id, id));
     } catch (err) {
@@ -967,6 +980,7 @@ function RecurringTab({
           </Button>
         </div>
       </fieldset>
+      {confirmDialog}
     </div>
   );
 }

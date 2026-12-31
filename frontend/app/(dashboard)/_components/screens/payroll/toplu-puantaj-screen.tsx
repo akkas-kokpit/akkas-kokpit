@@ -25,6 +25,7 @@ import { DataGrid, type GridColumn } from "./data-grid";
 import { downloadGridExcel, printGrid } from "./grid-export";
 import { MenuButton } from "./menu-button";
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { useConfirm } from "../../use-confirm";
 
 
 const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("tr-TR") : "");
@@ -228,6 +229,7 @@ function NumberBox({ value, onChange, label, placeholder, disabled }: { value: s
 
 /** Toplu Puantaj Girişi (DİA PER2100) */
 export function TopluPuantajScreen() {
+  const [confirmDialog, ask] = useConfirm();
   const router = useRouter();
   const { year, month, setPeriod } = usePayrollPeriod();
   const [data, setData] = useState<BulkScreen | null>(null);
@@ -292,7 +294,17 @@ export function TopluPuantajScreen() {
     if (ids.length === 0) return setError("Puantaj hesaplanacak personeli seçin (satıra tıklayın ya da boşluk tuşuna basın).");
     const body = toBody(defaults);
     if (typeof body === "string") return setError(body);
-    if (overwrite && !window.confirm(`${ids.length} kişinin ${periodLabel(year, month)} puantajı öndeğerlerle yeniden oluşturulacak. Elle yapılan düzeltmeler silinir. Devam edilsin mi?`)) return;
+    if (
+      overwrite &&
+      !(await ask({
+        title: `${ids.length} kişinin ${periodLabel(year, month)} puantajı öndeğerlerle yeniden oluşturulacak`,
+        body: "Elle yapılan düzeltmeler silinir. Devam edilsin mi?",
+        confirmLabel: "Yeniden oluştur",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -314,7 +326,16 @@ export function TopluPuantajScreen() {
   async function remove() {
     const ids = [...selected].filter((id) => data?.people.find((p) => p.id === id)?.timesheetId);
     if (ids.length === 0) return setError("Seçilenlerin bu ay puantajı yok.");
-    if (!window.confirm(`${ids.length} kişinin ${periodLabel(year, month)} puantaj fişi, ek ödeme/kesintileri ve bordrosuyla birlikte silinsin mi?`)) return;
+    if (
+      !(await ask({
+        title: `${ids.length} kişinin ${periodLabel(year, month)} puantaj fişi silinsin mi?`,
+        body: "Ek ödeme/kesintileri ve bordrosuyla birlikte silinir.",
+        confirmLabel: "Sil",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -605,6 +626,7 @@ export function TopluPuantajScreen() {
             Vazgeç
           </Button>
       </PayrollActionBar>
+      {confirmDialog}
     </div>
   );
 }
