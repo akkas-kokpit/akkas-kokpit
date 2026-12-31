@@ -518,7 +518,8 @@ async function writeGeneratedTimesheets(
     [...figures].map(([userId, values]) => {
       const card = cardOf.get(userId);
       const wage = card ? { wageAmount: toFixed2(cardWage(card)), paymentMethod: card.paymentMethod } : {};
-      const custom = customize ? customize(values) : { ...values };
+      // Gün kodları yalnız puantaj cetveli içindir, veritabanına yazılmaz
+      const { dayCodes: _dayCodes, ...custom } = customize ? customize(values) : { ...values };
       const fill = {
         ...custom,
         missingDayReason:
@@ -2272,4 +2273,41 @@ export async function saveDemoSalaries(items: { userId: number; demoSalary: stri
     ),
   );
   return { saved: items.length };
+}
+
+// ---------------------------------------------------------------------------
+// Aylık puantaj cetveli (Personel Puantaj Listesi → Excel): ÇSYS'den gün gün kod
+// ---------------------------------------------------------------------------
+
+/**
+ * Ayın puantaj fişi olan ve ÇSYS'de giriş-çıkışı izlenen kişiler (izlenmeyen /
+ * boş olanlar hariç) için gün gün X / İ / Ü / R / T / RT / D kodları. Her
+ * indirmede ÇSYS'den yeniden hesaplanır; fişlere ve bordroya bir şey yazmaz.
+ */
+export async function getTimesheetChart(year: number, month: number) {
+  const period = await prisma.payrollPeriod.findUnique({ where: { year_month: { year, month } } });
+  const sheets = period
+    ? await prisma.payrollTimesheet.findMany({ where: { periodId: period.id }, select: { userId: true } })
+    : [];
+  const userIds = sheets.map((sheet) => sheet.userId);
+  const [figures, users] = await Promise.all([
+    computeTimesheets(year, month, userIds),
+    prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, firstName: true, lastName: true, teamMemberships: { select: { team: { select: { name: true } } } } },
+    }),
+  ]);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const rows = users
+    .map((user) => ({ user, values: figures.get(user.id) }))
+    .filter(({ values }) => values && !values.noAttendanceData && values.dayCodes?.some((code) => code !== ""))
+    .map(({ user, values }) => ({
+      userId: user.id,
+      sicilNo: sicilNo(user.id),
+      name: `${user.firstName} ${user.lastName}`,
+      department: [...new Set(user.teamMemberships.map(({ team }) => team.name))].join(", ") || null,
+      codes: values!.dayCodes!,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+  return { year, month, daysInMonth, generatedAt: new Date().toISOString(), rows, skipped: userIds.length - rows.length };
 }
