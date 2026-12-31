@@ -204,6 +204,7 @@ export function KidemIhbarFisiScreen() {
       setTaxWarn(null);
       setOthers([]);
       setError(null);
+      setBusy(false);
       return;
     }
     {
@@ -358,6 +359,8 @@ export function KidemIhbarFisiScreen() {
         const slip = await fetchSeveranceSlip(saved.id);
         if (!printSeveranceSlip(slip, win)) window.alert("Fiş kaydedildi ama yazdırma penceresi açılamadı; listeden Yazdır ile yazdırın.");
       }
+      // Sayfa hafızada saklı kalabildiği için (Cache Components) düğmeler kilitli kalmasın
+      setBusy(false);
       router.push("/bordrolama/kidem-ihbar");
     } catch (err) {
       win?.close();
