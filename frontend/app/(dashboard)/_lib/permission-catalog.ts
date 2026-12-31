@@ -32,7 +32,7 @@ const ACTION_PERMISSIONS = {
   "kvk-calendar:view-all": {
     label: "Bütün KVK takvimlerini gör ve düzenle",
     group: "KVK",
-    note: "Takvim sayfasında uzman seçer, takvimini görür ve düzenler, günleri uzmanlar arasında kopyalar ya da taşır. Gönderilen planlar ona gelir. Yöneticiye verilir, uzmanlara verilmez: bu iznin sahibinin kendi takvimi olmaz.",
+    note: "Takvim sayfasında uzman seçer, takvimini görür ve düzenler, günleri uzmanlar arasında kopyalar ya da taşır. Uzmanların gönderdiği planlar bu izni alan kişilere bildirilir; Admin'e de gelsin istenirse bu izni taşıyan ikinci bir rol verilir. Uzmanlara verilmez: “Kendi KVK takvimini kullan” ile birlikte alan kişi yönetici sayılır ve uzman listesinde çıkmaz.",
   },
   "isg-tracking:manage": {
     label: "İSG Takip kayıtlarını yönet",

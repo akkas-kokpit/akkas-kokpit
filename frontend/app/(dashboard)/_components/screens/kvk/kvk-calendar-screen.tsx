@@ -786,10 +786,19 @@ export function KvkCalendarScreen() {
 
   if (data?.experts && isOwn)
     return (
-      <p className="mx-auto max-w-xl py-16 text-center text-sm text-muted-foreground">
-        Takvim kullanan uzman yok. Yetkilendirme&apos;den uzmanlara &quot;Kendi
-        KVK takvimini kullan&quot; izni verin.
-      </p>
+      <div className="mx-auto flex max-w-xl flex-col gap-2 py-16 text-center text-sm text-muted-foreground">
+        <p className="text-base font-medium text-foreground">
+          Takvim kullanan uzman yok
+        </p>
+        <p>
+          Yetkilendirme&apos;den uzmanlara &quot;Kendi KVK takvimini
+          kullan&quot; izni verin.
+        </p>
+        <p>
+          &quot;Bütün KVK takvimlerini gör ve düzenle&quot; izni de olan kişi ve
+          Admin yönetici sayılır, uzman listesinde çıkmaz.
+        </p>
+      </div>
     );
 
   if (!data) {

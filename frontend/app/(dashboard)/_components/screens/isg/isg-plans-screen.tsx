@@ -15,6 +15,7 @@ import {
   Search,
 } from "lucide-react";
 
+import { MonthPicker } from "@/components/month-picker";
 import { Toaster, useToasts } from "@/components/toaster";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
@@ -68,6 +69,9 @@ const dayName = (value: string) =>
     month: "long",
     timeZone: "Europe/Istanbul",
   });
+
+/** Ziyaret planları Kokpit'te bu aydan itibaren tutuluyor */
+const FIRST_MONTH = "2026-12";
 
 /** Ayın son haftası: yönetici artık gelecek ayın planlarını bekler */
 function isLastWeek(): boolean {
@@ -185,16 +189,6 @@ export function IsgPlansScreen() {
   const setMonth = (next: string) =>
     setQuery({ ay: next === current ? null : next });
 
-  // Altı ay önceden üç ay sonraya; oklarla daha uzağa gidildiyse o ay da listede
-  const monthOptions = [
-    ...new Set([
-      ...Array.from({ length: 10 }, (_, index) =>
-        shiftMonth(current, index - 6),
-      ),
-      month,
-    ]),
-  ].sort();
-
   const error = view === "uzmanlar" ? experts?.error : firms?.error;
   const loading =
     view === "uzmanlar" ? experts?.month !== month : firms?.month !== month;
@@ -207,29 +201,24 @@ export function IsgPlansScreen() {
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-t-xl border border-border bg-card px-4 py-2.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h1 className="mr-1 text-lg font-semibold tracking-tight">
+            <h1 className="mr-1 text-lg font-semibold tracking-tight max-sm:w-full">
               Plan Takibi
             </h1>
             <Button
               variant="outline"
               size="icon"
               aria-label="Önceki ay"
+              disabled={month <= FIRST_MONTH}
               onClick={() => setMonth(shiftMonth(month, -1))}
             >
               <ChevronLeft aria-hidden />
             </Button>
-            <select
-              aria-label="Ay seç"
+            <MonthPicker
               value={month}
-              onChange={(event) => setMonth(event.target.value)}
-              className="h-9 cursor-pointer rounded-lg border-2 border-teal-600 bg-background px-2.5 text-base font-semibold"
-            >
-              {monthOptions.map((value) => (
-                <option key={value} value={value}>
-                  {monthTitle(value)}
-                </option>
-              ))}
-            </select>
+              current={current}
+              min={FIRST_MONTH}
+              onChange={setMonth}
+            />
             <Button
               variant="outline"
               size="icon"
