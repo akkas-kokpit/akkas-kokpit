@@ -14,6 +14,7 @@ import {
   LEAVE_MODULE_PERMISSIONS,
   effectiveRoleIds,
   fetchRoles,
+  logMatrixExport,
   permissionsFromAllRoles,
   sameSet,
   teamsGivingRole,
@@ -473,6 +474,8 @@ export function PermissionMatrix({
   async function exportExcel() {
     setIsExporting(true);
     try {
+      // Önce kayda geçer: kayıt isteği ulaşmazsa dosya da verilmez
+      await logMatrixExport();
       await downloadMatrixExcel(roles, people, personCells);
     } catch (err) {
       showToast({

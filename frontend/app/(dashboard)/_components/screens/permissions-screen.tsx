@@ -17,18 +17,20 @@ import { cn } from "@/lib/utils";
 
 import { hasPermission } from "../../_lib/permissions";
 import { useTrainingTab } from "../training/training-context";
+import { PermissionHistory } from "./permissions/permission-history";
 import { PermissionMatrix } from "./permissions/permission-matrix";
 import { RoleEditor } from "./permissions/role-editor";
 import { TeamEditor } from "./permissions/team-editor";
 import { UserRoles } from "./permissions/user-roles";
 
-type Tab = "matrix" | "roles" | "users" | "teams";
+type Tab = "matrix" | "roles" | "users" | "teams" | "history";
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "matrix", label: "Yetki matrisi" },
   { value: "roles", label: "Roller" },
   { value: "users", label: "Kullanıcı rolleri" },
   { value: "teams", label: "Ekipler" },
+  { value: "history", label: "Geçmiş" },
 ];
 
 export function PermissionsScreen() {
@@ -99,7 +101,7 @@ export function PermissionsScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [setRoles, setPeople, setTeams]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -159,6 +161,8 @@ export function PermissionsScreen() {
               ? "Rolleri ve her rolün hangi sayfaları göreceğini belirle."
               : tab === "users"
                 ? "Kişiye bir veya birden fazla rol ver; gerekirse rolünde olmayan bir izni sadece ona aç."
+                : tab === "history"
+                ? "Kim, ne zaman, kimin yetkisini değiştirdi."
                 : "Ekip kur, yöneticisini seç. Üyelerin günlük raporu yöneticiye hazır gider."}
           </p>
         </div>
@@ -168,7 +172,8 @@ export function PermissionsScreen() {
           aria-label="Yetkilendirme görünümü"
           className="flex w-full overflow-x-auto rounded-lg border border-border bg-popover p-1 sm:w-auto"
         >
-          {TABS.map((item) => (
+          {/* Geçmişi yalnız yetki verebilenler görür (sunucuda da böyle) */}
+          {TABS.filter((item) => item.value !== "history" || canManage).map((item) => (
             <button
               key={item.value}
               type="button"
@@ -254,6 +259,8 @@ export function PermissionsScreen() {
           showToast={showToast}
           onDirtyChange={setIsDirty}
         />
+      ) : tab === "history" ? (
+        <PermissionHistory people={people} />
       ) : (
         <UserRoles
           people={activePeople}

@@ -5,10 +5,13 @@ import {
   requirePasswordChanged,
   requirePermission,
 } from "../middlewares/auth.js";
+import { auditDeniedPermission } from "../middlewares/audit-denied-permission.js";
 import { validate } from "../middlewares/validate.js";
+import { AuditModule } from "../generated/prisma/client.js";
 import { roleController } from "../modules/role/role.module.js";
 import {
   createRoleSchema,
+  permissionHistorySchema,
   roleIdSchema,
   updateRoleSchema,
   updateUserAccessSchema,
@@ -26,6 +29,11 @@ roleRouter.use(
 
 const manage = requirePermission("permissions:manage");
 
+// Geçmiş: kim, kime, hangi yetkiyi verdi. Yalnız yetki verebilenler görür.
+roleRouter.get("/history", manage, validate(permissionHistorySchema), roleController.history);
+// Excel tarayıcıda hazırlanır; aktaran kişi buradan kayda geçer
+roleRouter.post("/matrix-export", roleController.logMatrixExport);
+
 // Kişilerin rolleri ve kişiye özel izinleri
 roleRouter.get("/users", roleController.listUsers);
 roleRouter.put(
@@ -40,3 +48,5 @@ roleRouter.get("/", roleController.list);
 roleRouter.post("/", manage, validate(createRoleSchema), roleController.create);
 roleRouter.patch("/:id", manage, validate(updateRoleSchema), roleController.update);
 roleRouter.delete("/:id", manage, validate(roleIdSchema), roleController.remove);
+
+roleRouter.use(auditDeniedPermission(AuditModule.PERMISSION));
