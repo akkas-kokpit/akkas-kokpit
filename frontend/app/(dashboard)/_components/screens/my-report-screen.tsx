@@ -79,7 +79,7 @@ function hasAutoContent(day: MyReportDay): boolean {
 }
 
 const fieldClass =
-  "w-full rounded-xl border border-input bg-background px-4 py-3 text-base leading-relaxed outline-none placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 sm:text-[15px]";
+  "w-full rounded-xl border border-input bg-background px-4 py-3 text-base leading-relaxed outline-none placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 sm:text-[15px] md:text-[13px] lg:rounded-lg lg:px-3 lg:py-1.5";
 
 export function MyReportScreen() {
   const [day, setDay] = useState<MyReportDay | null>(null);
@@ -777,10 +777,11 @@ export function MyReportScreen() {
         : "Henüz rapor gönderilmedi";
 
   return (
-    <div className="flex flex-col gap-5">
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+    // Bilgisayarda tek ekran: rapor formu ve sağdaki liste kendi içinde kayar
+    <div className="person-card-scale page-fit flex flex-col gap-5 lg:gap-2.5">
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 lg:shrink-0 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0">
+        <div className="flex min-w-0 flex-col gap-1 lg:flex-row lg:items-baseline lg:gap-3">
+          <h1 className="text-xl font-semibold tracking-tight md:text-[18px]">
             Günlük raporum
           </h1>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
@@ -853,11 +854,12 @@ export function MyReportScreen() {
         </div>
       </section>
 
-      <div className="flex flex-wrap items-start gap-5">
+      <div className="flex flex-wrap items-start gap-5 lg:min-h-0 lg:flex-1 lg:flex-nowrap lg:items-stretch lg:gap-2.5">
         <div
           aria-busy={isLoading}
+          data-report-scroll
           className={cn(
-            "flex min-w-0 flex-[999_1_560px] flex-col gap-4 transition-opacity",
+            "flex min-w-0 flex-[999_1_560px] flex-col gap-4 transition-opacity lg:relative lg:min-h-0 lg:gap-2.5 lg:overflow-y-auto lg:p-px lg:[&>*]:shrink-0",
             isLoading && "opacity-60",
           )}
         >
@@ -931,7 +933,7 @@ export function MyReportScreen() {
               <form
                 key={`${day.date}-${composeKey}`}
                 onSubmit={handleSubmit}
-                className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 sm:p-5"
+                className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 sm:p-5 lg:flex-[1_0_auto] lg:gap-2.5 lg:rounded-xl lg:p-4 lg:[&>*]:shrink-0"
               >
                 <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
                   <div className="flex min-w-0 flex-col gap-1.5">
@@ -1005,7 +1007,7 @@ export function MyReportScreen() {
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2 lg:flex-[1_0_auto]">
                   <span id="report-body-label" className="text-sm font-medium">
                     Rapor
                   </span>
@@ -1207,7 +1209,7 @@ export function MyReportScreen() {
           )}
         </div>
 
-        <aside className="flex min-w-0 flex-[1_1_280px] flex-col gap-4">
+        <aside className="flex min-w-0 flex-[1_1_280px] flex-col gap-4 lg:min-h-0 lg:max-w-[340px]">
           <RecentReports
             reports={recent}
             today={day.today}
@@ -1240,8 +1242,11 @@ function FieldError({ id, children }: { id?: string; children: ReactNode }) {
   );
 }
 
-/** Telefonda pencereyi, geniş ekranda içerik alanını (main) en üste kaydırır. */
+/** Telefonda pencereyi, tablette içerik alanını (main), bilgisayarda formu en üste kaydırır. */
 function scrollPageToTop() {
   window.scrollTo({ top: 0, behavior: "smooth" });
   document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
+  document
+    .querySelector("[data-report-scroll]")
+    ?.scrollTo({ top: 0, behavior: "smooth" });
 }

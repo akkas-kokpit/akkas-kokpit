@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleAlert, Loader2 } from "lucide-react";
+import { CircleAlert, Eye, Loader2 } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { Toaster, useToasts } from "@/components/toaster";
@@ -15,24 +15,29 @@ import {
 import { fetchTeams, type Team } from "@/lib/teams";
 import { cn } from "@/lib/utils";
 
+import { hasPermission } from "../../_lib/permissions";
 import { useTrainingTab } from "../training/training-context";
+import { PermissionHistory } from "./permissions/permission-history";
 import { PermissionMatrix } from "./permissions/permission-matrix";
 import { RoleEditor } from "./permissions/role-editor";
 import { TeamEditor } from "./permissions/team-editor";
 import { UserRoles } from "./permissions/user-roles";
 
-type Tab = "matrix" | "roles" | "users" | "teams";
+type Tab = "matrix" | "roles" | "users" | "teams" | "history";
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "matrix", label: "Yetki matrisi" },
   { value: "roles", label: "Roller" },
   { value: "users", label: "Kullanıcı rolleri" },
   { value: "teams", label: "Ekipler" },
+  { value: "history", label: "Geçmiş" },
 ];
 
 export function PermissionsScreen() {
   const user = useSessionUser();
   const { toasts, showToast, dismissToast } = useToasts();
+  /** false: "Yetkilendirme sayfasını görüntüle" izniyle gelmiş, hiçbir şeyi değiştiremez */
+  const canManage = hasPermission(user, "permissions:manage");
 
   const [tab, setTab] = useState<Tab>("matrix");
   // "Nasıl kullanılır?" açık sekmenin videosunu açsın
@@ -96,7 +101,7 @@ export function PermissionsScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [setRoles, setPeople, setTeams]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -130,22 +135,23 @@ export function PermissionsScreen() {
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col gap-2 sm:gap-3",
-        // Yetki matrisi bilgisayarda tek ekrana sığar: sayfa kaymaz, tablo kendi içinde kayar.
+        // Bilgisayarda bütün sekmeler tek ekran: listeler ve formlar kendi içinde kayar
+        "person-card-scale page-fit flex min-w-0 flex-col gap-2 sm:gap-3 lg:gap-2",
+        // Yetki matrisi tablette de tek ekrana sığar (bilgisayarda yüksekliği page-fit verir).
         // 145px = üst çubuk (80px + 1px çizgi) + sayfanın üst ve alt boşluğu (2 × 32px)
-        tab === "matrix" && "md:h-[calc(100dvh-145px)]",
+        tab === "matrix" && "md:max-lg:h-[calc(100dvh-145px)]",
       )}
     >
       {/* Başlık: dar ekranda sekmeler alta iner, tam genişlik olur */}
       {/* Başlık tek satır: açıklama yalnız Yetki matrisi dışındaki sekmelerde (matriste tabloya yer kalsın) */}
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
-          <h1 className="text-lg font-semibold tracking-tight sm:text-xl">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5 lg:flex-row lg:items-baseline lg:gap-2">
+          <h1 className="text-lg font-semibold tracking-tight sm:text-xl md:text-[18px]">
             Yetkilendirme
           </h1>
           <p
             className={cn(
-              "hidden text-sm text-muted-foreground",
+              "hidden min-w-0 text-sm text-muted-foreground lg:truncate",
               tab !== "matrix" && "sm:block",
             )}
           >
@@ -155,6 +161,8 @@ export function PermissionsScreen() {
               ? "Rolleri ve her rolün hangi sayfaları göreceğini belirle."
               : tab === "users"
                 ? "Kişiye bir veya birden fazla rol ver; gerekirse rolünde olmayan bir izni sadece ona aç."
+                : tab === "history"
+                ? "Kim, ne zaman, kimin yetkisini değiştirdi."
                 : "Ekip kur, yöneticisini seç. Üyelerin günlük raporu yöneticiye hazır gider."}
           </p>
         </div>
@@ -164,7 +172,8 @@ export function PermissionsScreen() {
           aria-label="Yetkilendirme görünümü"
           className="flex w-full overflow-x-auto rounded-lg border border-border bg-popover p-1 sm:w-auto"
         >
-          {TABS.map((item) => (
+          {/* Geçmişi yalnız yetki verebilenler görür (sunucuda da böyle) */}
+          {TABS.filter((item) => item.value !== "history" || canManage).map((item) => (
             <button
               key={item.value}
               type="button"
@@ -186,6 +195,16 @@ export function PermissionsScreen() {
 
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
+      {!canManage && (
+        <p className="flex shrink-0 items-center gap-2 rounded-lg border border-border bg-secondary/60 px-3 py-1.5 text-xs text-muted-foreground">
+          <Eye className="size-3.5 shrink-0" aria-hidden />
+          <span>
+            <b className="font-semibold text-foreground">Yalnız görüntüleme.</b> Rolleri, izinleri ve
+            ekipleri görebilirsin; değiştirmek için &quot;Yetki ver&quot; izni gerekir.
+          </span>
+        </p>
+      )}
+
       {loadError && (
         <div
           role="alert"
@@ -206,6 +225,7 @@ export function PermissionsScreen() {
           roles={roles}
           people={activePeople}
           myRoleIds={myRoleIds}
+          canManage={canManage}
           onRolesChange={setRoles}
           onEditPerson={(personId) => changeTab("users", personId)}
           showToast={showToast}
@@ -220,12 +240,14 @@ export function PermissionsScreen() {
           roles={roles}
           onRolesChange={setRoles}
           myRoleIds={myRoleIds}
+          canManage={canManage}
           showToast={showToast}
           onDirtyChange={setIsDirty}
         />
       ) : tab === "teams" ? (
         <TeamEditor
           teams={teams}
+          canManage={canManage}
           people={people}
           roles={roles}
           onTeamsChange={setTeams}
@@ -237,12 +259,15 @@ export function PermissionsScreen() {
           showToast={showToast}
           onDirtyChange={setIsDirty}
         />
+      ) : tab === "history" ? (
+        <PermissionHistory people={people} />
       ) : (
         <UserRoles
           people={activePeople}
           roles={roles}
           currentUserId={user.id}
           iAmAdmin={iAmAdmin}
+          canManage={canManage}
           onPersonUpdated={(updated) => {
             setPeople((list) =>
               list.map((p) => (p.id === updated.id ? updated : p)),

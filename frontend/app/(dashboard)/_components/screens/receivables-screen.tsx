@@ -268,12 +268,12 @@ export function ReceivablesScreen() {
   const current = data?.import;
 
   return (
-    // Masaüstünde tek ekran: sayfa kaymaz; listeler kendi içinde kayar
-    // Büyük ekranda (genişlik ≥1280, yükseklik ≥820) sayfa ekrana sığar; küçük ekranda sayfa normal kayar
-    <div className="flex flex-col gap-2 xl:[@media(min-height:820px)]:h-[calc(100dvh-146px)]">
+    // Bilgisayarda tek ekran: sayfa kaymaz, listeler kendi içinde kayar. Pencere çok
+    // kısaysa liste belli bir boyun altına inmez, sayfa o zaman kendi içinde kayar.
+    <div className="person-card-scale page-fit flex flex-col gap-2 lg:overflow-y-auto lg:p-px lg:[&>*]:shrink-0">
       <header className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-border bg-card px-4 py-1.5">
         <div className="flex min-w-0 flex-col">
-          <h1 className="text-lg font-semibold leading-tight tracking-tight">
+          <h1 className="text-lg font-semibold leading-tight tracking-tight md:text-[18px]">
             Cari Borçlar{unitSel ? ` · ${unitSel}` : ""}
             {data && current ? ` · ${formatMoneyShort(debtTotal)}` : ""}
           </h1>
@@ -479,6 +479,7 @@ export function ReceivablesScreen() {
           label={`${openedRow.title} · firma detayı`}
           onClose={() => withGuard(() => setOpened(null))}
           size="lg"
+          scaled
           showClose={false}
         >
           <FirmPanel
@@ -642,8 +643,8 @@ function ImportsView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: numb
   }, []);
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
+    <div className="person-card-scale flex flex-col gap-6 lg:gap-3">
+      <header className="flex flex-col gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 lg:gap-1.5 lg:py-3">
         <button
           type="button"
           onClick={onBack}
@@ -651,7 +652,7 @@ function ImportsView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: numb
         >
           ← Cari Borçlar
         </button>
-        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Yükleme geçmişi</h1>
+        <h1 className="text-xl font-semibold tracking-tight md:text-[18px]">Yükleme geçmişi</h1>
         <p className="text-sm text-muted-foreground">
           Her yükleme o günün bakiye listesidir. Birine tıklayınca o günkü liste açılır.
         </p>

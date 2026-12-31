@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Ban, Check, ChevronDown, Loader2, Search } from "lucide-react";
+import { ArrowLeft, Ban, Check, ChevronDown, Info, Loader2, Search } from "lucide-react";
 
 
 import type { ToastInput } from "@/components/toaster";
@@ -27,14 +27,20 @@ import { cn } from "@/lib/utils";
 import { groupNavigation, navigationItems } from "../../../_lib/navigation";
 import {
   ALL_PERMISSIONS,
-  groupedPermissions,
+  impliedFrom,
   PAGE_OPENED_BY,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
 import { BASE_PERMISSIONS, type Permission } from "../../../_lib/permissions";
 
-/** İzinler Roller sekmesindeki gibi başlıklar altında, aynı sırayla görünür */
-const GROUPS = groupedPermissions();
+import {
+  PermissionCheckbox,
+  PermissionListTools,
+  PermissionNote,
+  PermissionSectionList,
+  usePermissionSections,
+  type PermissionSectionsState,
+} from "./permission-sections";
 
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
@@ -45,6 +51,7 @@ export function UserRoles({
   roles,
   currentUserId,
   iAmAdmin,
+  canManage,
   onPersonUpdated,
   onEditRoles,
   showToast,
@@ -56,6 +63,8 @@ export function UserRoles({
   currentUserId: number;
   /** Ekranı kullanan kişi Admin mi (Admin rolünü sadece Admin verebilir) */
   iAmAdmin: boolean;
+  /** false: yalnız görüntüleme */
+  canManage: boolean;
   onPersonUpdated: (person: UserAccess) => void;
   onEditRoles: () => void;
   showToast: (toast: ToastInput) => void;
@@ -73,6 +82,8 @@ export function UserRoles({
   );
   /** Seçili kişide kaydedilmemiş değişiklik var mı */
   const [isDirty, setIsDirty] = useState(false);
+  /** Açık gruplar burada tutulur: başka kişiye geçince aynı gruplar açık kalır */
+  const sections = usePermissionSections();
   /**
    * Telefon / tablet: liste ile kişi paneli aynı anda sığmaz, biri gösterilir.
    * Yetki matrisinden bir kişi için gelindiyse doğrudan o kişi açılır.
@@ -137,12 +148,12 @@ export function UserRoles({
   const selected = people.find((p) => p.id === selectedId) ?? null;
 
   return (
-    <div className="flex flex-wrap items-start gap-5">
+    <div className="flex flex-wrap items-start gap-5 lg:min-h-0 lg:flex-1 lg:flex-nowrap lg:items-stretch lg:gap-2.5">
       {/* Kişi listesi */}
       <section
         aria-label="Kullanıcılar"
         className={cn(
-          "min-w-0 flex-[1_1_260px] flex-col gap-3 rounded-xl border border-border bg-card p-3 lg:flex lg:max-w-[320px]",
+          "min-w-0 flex-[1_1_260px] flex-col gap-3 rounded-xl border border-border bg-card p-3 lg:flex lg:min-h-0 lg:max-w-[280px] lg:gap-2 lg:p-2.5",
           showDetail ? "hidden" : "flex",
         )}
       >
@@ -161,7 +172,7 @@ export function UserRoles({
           />
         </div>
 
-        <ul className="flex max-h-[calc(100dvh-300px)] min-h-[200px] flex-col gap-0.5 overflow-y-auto">
+        <ul className="flex max-h-[calc(100dvh-300px)] min-h-[200px] flex-col gap-0.5 overflow-y-auto lg:relative lg:max-h-none lg:min-h-0 lg:flex-1">
           {filtered.length === 0 && (
             <li className="px-2 py-6 text-center text-sm text-muted-foreground">
               Aramaya uygun kişi bulunamadı.
@@ -248,9 +259,11 @@ export function UserRoles({
         <PersonAccess
           key={selected.id}
           person={selected}
+          sections={sections}
           roles={roles}
           isSelf={selected.id === currentUserId}
           iAmAdmin={iAmAdmin}
+          canManage={canManage}
           onSaved={onPersonUpdated}
           onEditRoles={onEditRoles}
           showToast={showToast}
@@ -268,18 +281,23 @@ export function UserRoles({
 
 function PersonAccess({
   person,
+  sections,
   roles,
   isSelf,
   iAmAdmin,
+  canManage,
   onSaved,
   onEditRoles,
   showToast,
   onDirtyChange,
 }: {
   person: UserAccess;
+  sections: PermissionSectionsState;
   roles: Role[];
   isSelf: boolean;
   iAmAdmin: boolean;
+  /** false: yalnız görüntüleme */
+  canManage: boolean;
   onSaved: (person: UserAccess) => void;
   onEditRoles: () => void;
   showToast: (toast: ToastInput) => void;
@@ -298,7 +316,7 @@ function PersonAccess({
   const adminRoleIds = roles.filter((r) => r.isSystem).map((r) => r.id);
   const targetIsAdmin = person.roleIds.some((id) => adminRoleIds.includes(id));
   // Kendi yetkisini değiştiremez; Admin olmayan biri Admin'e dokunamaz
-  const readOnly = isSelf || (!iAmAdmin && targetIsAdmin);
+  const readOnly = !canManage || isSelf || (!iAmAdmin && targetIsAdmin);
 
   // Ekiplerinden gelen roller: buradan değişmez, Ekipler sekmesinden
   const teamRoleIds = useMemo(
@@ -346,6 +364,7 @@ function PersonAccess({
             !(LEAVE_MODULE_PERMISSIONS.includes(item.permission) && leaveBlock !== null) &&
             (granted.has(item.permission) ||
               PAGE_OPENED_BY[item.permission]?.some((p) => granted.has(p)) ||
+              impliedFrom([...granted], item.permission) !== null ||
               (item.permission === INBOX_PERMISSION && inboxAccess !== null)),
         ),
       ),
@@ -365,6 +384,11 @@ function PersonAccess({
     !sameSet(roleIds, person.roleIds) ||
     !sameSet(effectiveExtras, savedExtras) ||
     !sameSet(effectiveDenied, savedDenied);
+
+  /** Kişiye özel açma / kapatma kaydedilmeyi bekliyor mu */
+  const isChanged = (permission: Permission) =>
+    effectiveExtras.includes(permission) !== savedExtras.includes(permission) ||
+    effectiveDenied.includes(permission) !== savedDenied.includes(permission);
 
   useEffect(() => {
     onDirtyChange(dirty);
@@ -430,9 +454,9 @@ function PersonAccess({
     <>
       <section
         aria-label={`${fullName(person)} yetkileri`}
-        className="order-2 min-w-0 overflow-hidden rounded-xl border border-border bg-card lg:order-none lg:flex-[3_1_420px]"
+        className="order-2 min-w-0 overflow-hidden rounded-xl border border-border bg-card lg:relative lg:order-none lg:min-h-0 lg:flex-[3_1_420px] lg:overflow-y-auto"
       >
-        <div className="flex flex-col border-b border-border px-5 py-4">
+        <div className="flex flex-col border-b border-border px-5 py-4 lg:sticky lg:top-0 lg:z-10 lg:flex-row lg:items-baseline lg:gap-2 lg:bg-card lg:px-4 lg:py-2">
           <h2 className="truncate text-base font-semibold">
             {fullName(person)}
             {isSelf && <span className="ml-1.5 text-xs font-normal text-subtle">(siz)</span>}
@@ -441,17 +465,17 @@ function PersonAccess({
         </div>
 
         {/* Roller */}
-        <div className="flex flex-col gap-2.5 border-b border-border px-5 py-4">
+        <div className="flex flex-col gap-2.5 border-b border-border px-5 py-4 lg:gap-2 lg:px-4 lg:py-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-xs font-semibold text-muted-foreground">
-              Rolleri · birden fazla seçilebilir
+              Rolleri{canManage && " · birden fazla seçilebilir"}
             </h3>
             <button
               type="button"
               onClick={onEditRoles}
               className="text-xs font-medium text-chart-4 hover:underline"
             >
-              Rolleri düzenle
+              {canManage ? "Rolleri düzenle" : "Rolleri gör"}
             </button>
           </div>
           <div role="group" aria-label="Roller" className="flex flex-wrap gap-2">
@@ -521,12 +545,12 @@ function PersonAccess({
               </span>
             </div>
           )}
-          {isSelf && (
+          {canManage && isSelf && (
             <p className="text-xs text-subtle">
               Kendi rollerini ve izinlerini değiştiremezsin; bunu başka bir yetkili yapmalı.
             </p>
           )}
-          {!isSelf && readOnly && (
+          {canManage && !isSelf && readOnly && (
             <p className="text-xs text-subtle">
               Admin olan bir kişinin yetkisini sadece bir Admin değiştirebilir.
             </p>
@@ -539,50 +563,53 @@ function PersonAccess({
         </div>
 
         {/* İzinler */}
-        <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4 pb-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4 pb-1 lg:px-4 lg:pt-2.5 lg:pb-0">
           <h3 className="text-xs font-semibold text-muted-foreground">
             İzinleri · {granted.size} / {ALL_PERMISSIONS.length}
           </h3>
-          <span className="text-xs text-subtle">
-            Rolden gelmeyen bir izni bu kişiye özel açabilir, rolden ya da ekipten geleni
-            yalnız bu kişide kapatabilirsin
+          <span
+            title="Rolden gelmeyen bir izni bu kişiye özel açabilir, rolden ya da ekipten geleni yalnız bu kişide kapatabilirsin."
+            className="hidden cursor-help items-center gap-1 text-xs text-muted-foreground sm:inline-flex"
+          >
+            <Info className="size-3.5" aria-hidden />
+            Nasıl kullanılır?
           </span>
         </div>
-        <div className="px-5 pb-4">
-          {GROUPS.map((group) => (
-            <fieldset key={group.title} className="border-0 p-0">
-              <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
-                {group.title}
-              </legend>
-              <ul className="flex flex-col">
-                {group.permissions.map((permission) => {
-                  // Kişiye özel kapalı: rolünden / ekibinden gelse de bu kişide kapalı
-                  const isDenied = effectiveDenied.includes(permission);
-                  const canDeny =
-                    !readOnly &&
-                    !willBeAdmin &&
-                    !UNDENIABLE_PERMISSIONS.includes(permission);
-                  const viaRole = fromRoles.has(permission) && !isDenied;
-                  const extra = !viaRole && !isDenied && extras.includes(permission);
-                  const on = viaRole || extra;
-                  // Yarı zamanlı / danışman: izin modülü işaretli olsa bile kapalı
-                  const blocked = LEAVE_MODULE_PERMISSIONS.includes(permission) && !!leaveBlock;
-                  const sources = roles
-                    .filter(
-                      (r) =>
-                        (roleIds.includes(r.id) || teamRoleIds.includes(r.id)) &&
-                        r.permissions.includes(permission),
-                    )
-                    .map((r) =>
-                      roleIds.includes(r.id) ? r.name : `${r.name} (ekip)`,
-                    );
-                  const id = `extra-${permission}`;
+        <div className="flex flex-col gap-1.5 px-3 pt-1.5 pb-4 sm:px-5 lg:px-3 lg:pb-2">
+          <PermissionListTools state={sections} />
+          <PermissionSectionList
+            state={sections}
+            countOf={(permission) => granted.has(permission)}
+            changedIn={isChanged}
+            renderRow={(permission) => {
+              // Kişiye özel kapalı: rolünden / ekibinden gelse de bu kişide kapalı
+              const isDenied = effectiveDenied.includes(permission);
+              const canDeny =
+                !readOnly &&
+                !willBeAdmin &&
+                !UNDENIABLE_PERMISSIONS.includes(permission);
+              const viaRole = fromRoles.has(permission) && !isDenied;
+              const extra = !viaRole && !isDenied && extras.includes(permission);
+              const on = viaRole || extra;
+              // Yarı zamanlı / danışman: izin modülü işaretli olsa bile kapalı
+              const blocked = LEAVE_MODULE_PERMISSIONS.includes(permission) && !!leaveBlock;
+              const sources = roles
+                .filter(
+                  (r) =>
+                    (roleIds.includes(r.id) || teamRoleIds.includes(r.id)) &&
+                    r.permissions.includes(permission),
+                )
+                .map((r) =>
+                  roleIds.includes(r.id) ? r.name : `${r.name} (ekip)`,
+                );
+              const id = `extra-${permission}`;
 
-                  return (
-                    <li
-                      key={permission}
+              return (
+                <PermissionNote key={permission} permission={permission}>
+                  {(infoButton) => (
+                    <div
                       className={cn(
-                        "flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-secondary py-2 last:border-b-0",
+                        "flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1 lg:py-0.5",
                         (!on || blocked) && "text-muted-foreground",
                       )}
                     >
@@ -608,18 +635,17 @@ function PersonAccess({
                           <Check className="size-3" aria-hidden />
                         </span>
                       ) : (
-                        <input
+                        <PermissionCheckbox
                           id={id}
-                          type="checkbox"
+                          tone="extra"
                           checked={extra}
                           disabled={readOnly || isSaving}
                           onChange={() => toggleExtra(permission)}
-                          className="size-5 shrink-0 cursor-pointer accent-amber-600 disabled:cursor-default"
+                          className="size-5"
                         />
                       )}
                       <label
                         htmlFor={viaRole || blocked || isDenied ? undefined : id}
-                        title={PERMISSION_CATALOG[permission].note}
                         className={cn(
                           "flex-[1_1_180px] text-sm",
                           (blocked || isDenied) && "line-through",
@@ -685,16 +711,17 @@ function PersonAccess({
                           {LEAVE_BLOCK_LABELS[leaveBlock].label}
                         </span>
                       )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </fieldset>
-          ))}
+                      {infoButton}
+                    </div>
+                  )}
+                </PermissionNote>
+              );
+            }}
+          />
         </div>
 
         {!readOnly && (
-          <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3">
+          <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3 lg:z-10 lg:px-4 lg:py-1.5">
             <p
               aria-live="polite"
               className={cn("text-sm", dirty ? "font-medium text-warning" : "text-muted-foreground")}
@@ -717,7 +744,7 @@ function PersonAccess({
       {/* Menü önizlemesi: geniş ekranda sağ sütun; telefonda kişi panelinin üstünde, açılır kapanır tek satır */}
       <aside
         aria-label="Menü önizlemesi"
-        className="order-1 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4 lg:order-none lg:max-w-[280px] lg:flex-[1_1_220px]"
+        className="order-1 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4 lg:relative lg:order-none lg:min-h-0 lg:max-w-[250px] lg:flex-[1_1_200px] lg:gap-2 lg:overflow-y-auto lg:p-2.5"
       >
         <button
           type="button"
@@ -757,7 +784,7 @@ function PersonAccess({
                 return (
                   <span
                     key={item.href}
-                    className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-sidebar-foreground"
+                    className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-sidebar-foreground lg:py-1"
                   >
                     <Icon className="size-3.5 text-subtle" aria-hidden />
                     {item.label}

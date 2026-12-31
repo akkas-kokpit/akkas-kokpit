@@ -164,7 +164,7 @@ export function ReportDrawer({
         className="absolute inset-0 bg-black/30 motion-safe:animate-in motion-safe:fade-in"
       />
 
-      <aside className="absolute inset-y-0 right-0 flex w-full max-w-xl flex-col bg-card shadow-2xl motion-safe:animate-in motion-safe:slide-in-from-right">
+      <aside className="person-card-scale absolute inset-y-0 right-0 flex w-full max-w-xl flex-col bg-card shadow-2xl motion-safe:animate-in motion-safe:slide-in-from-right">
         <header className="flex items-start gap-3 border-b border-border px-5 py-4 sm:px-6">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">

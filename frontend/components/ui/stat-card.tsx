@@ -25,6 +25,8 @@ type StatCardProps = {
   active?: boolean;
   /** Verilirse kart düğme gibi davranır; verilmezse yalnızca bilgi kartıdır. */
   onClick?: () => void;
+  /** Tek ekran sayfalarında: bilgisayarda alçak kart, sayı sağda */
+  compact?: boolean;
   className?: string;
 };
 
@@ -46,6 +48,7 @@ export function StatCard({
   hint,
   active = false,
   onClick,
+  compact = false,
   className,
 }: StatCardProps) {
   const content = (
@@ -59,7 +62,12 @@ export function StatCard({
       >
         <Icon className="size-5" aria-hidden />
       </span>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 flex-col",
+          compact && "lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-x-2",
+        )}
+      >
         <span className="flex min-w-0 items-start gap-1.5 text-[11px] font-medium leading-tight text-muted-foreground sm:text-xs">
           {/* Telefonda küçük ikon etiketin yanında */}
           <span
@@ -72,7 +80,12 @@ export function StatCard({
           </span>
           <span className="line-clamp-2 sm:line-clamp-none sm:truncate">{label}</span>
         </span>
-        <span className="mt-1 truncate text-base font-semibold tabular-nums sm:mt-0 sm:text-xl">
+        <span
+          className={cn(
+            "mt-1 truncate text-base font-semibold tabular-nums sm:mt-0 sm:text-xl",
+            compact && "lg:col-start-2 lg:row-span-2 lg:row-start-1",
+          )}
+        >
           {value}
         </span>
         {hint && (
@@ -82,8 +95,10 @@ export function StatCard({
     </>
   );
 
-  const base =
-    "flex min-w-0 items-start gap-3 rounded-xl border bg-card p-2.5 text-left sm:rounded-2xl sm:p-4";
+  const base = cn(
+    "flex min-w-0 items-start gap-3 rounded-xl border bg-card p-2.5 text-left sm:rounded-2xl sm:p-4",
+    compact && "lg:items-center lg:rounded-xl lg:px-3 lg:py-1.5",
+  );
 
   if (!onClick) {
     return <div className={cn(base, "border-border", className)}>{content}</div>;

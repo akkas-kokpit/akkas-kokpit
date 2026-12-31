@@ -180,7 +180,12 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
 
   // Kişiye özel kapatılanlar en son düşülür: rolünden, ekibinden ya da
   // otomatik kurallardan (ekip yöneticisi vb.) gelse bile kapalıdır.
-  const denied = new Set((user.deniedPermissions ?? []).map((item) => item.permission));
+  const denied = new Set<string>((user.deniedPermissions ?? []).map((item) => item.permission));
+  // Yetki verme izni kişiye özel kapatıldıysa, ondan kendiliğinden açılan
+  // Yetkilendirme sayfası da kapanır; görmeye devam edecekse ayrıca verilir.
+  if (denied.has("permissions:manage") && !granted.has("permissions:view")) {
+    denied.add("permissions:view");
+  }
   return denied.size === 0 ? result : result.filter((permission) => !denied.has(permission));
 }
 
@@ -212,6 +217,8 @@ const IMPLIED_PERMISSIONS: readonly { when: Permission; add: Permission }[] = [
   { when: "legal-lawyers:view", add: "legal:view" },
   // Firma atayan kişi Firmalar sayfasını da görür
   { when: "isg-firms:assign", add: "isg-firms:manage" },
+  // Yetki verebilen kişi Yetkilendirme sayfasını da görür
+  { when: "permissions:manage", add: "permissions:view" },
   // KVK takvimlerini gören kişi Takvim sayfasını da açar
   { when: "kvk-calendar:view-all", add: "kvk-calendar:manage" },
 ];

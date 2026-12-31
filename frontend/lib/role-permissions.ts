@@ -162,6 +162,43 @@ export async function updateUserAccess(
   return result.user;
 }
 
+/* ---------- Geçmiş ---------- */
+
+export type PermissionHistoryKind = "people" | "roles" | "teams" | "denied" | "export";
+
+export type PermissionHistoryItem = {
+  id: number;
+  createdAt: string;
+  /** "Rol güncellendi: Çalışan — verilen izinler: chat:use" (izinler kod adıyla) */
+  details: string;
+  /** null: kullanıcı silinmiş */
+  actor: { id: number; firstName: string; lastName: string } | null;
+};
+
+export type PermissionHistoryFilter = {
+  kind?: PermissionHistoryKind;
+  actorId?: number;
+  personId?: number;
+  from?: string;
+  to?: string;
+  before?: number;
+};
+
+export async function fetchPermissionHistory(
+  filter: PermissionHistoryFilter,
+): Promise<{ items: PermissionHistoryItem[]; hasMore: boolean }> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return apiFetch(`/roles/history?${params.toString()}`);
+}
+
+/** Matrisi Excel'e aktaran kişi işlem kaydına yazılsın */
+export async function logMatrixExport(): Promise<void> {
+  await apiFetch<null>("/roles/matrix-export", { method: "POST" });
+}
+
 /* ---------- Yardımcılar ---------- */
 
 /** Kişinin rollerinden gelen izinler (Admin rolü varsa hepsi) */

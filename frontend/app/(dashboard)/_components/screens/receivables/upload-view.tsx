@@ -104,8 +104,8 @@ export function ReceivableUploadView({
   const c = preview?.counts;
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
+    <div className="person-card-scale flex flex-col gap-6 lg:gap-3">
+      <header className="flex flex-col gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 lg:py-3">
         <button
           type="button"
           onClick={onBack}
@@ -115,7 +115,7 @@ export function ReceivableUploadView({
           Cari Borçlar
         </button>
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+          <h1 className="text-xl font-semibold tracking-tight md:text-[18px]">
             {kind === "balance" ? "Bakiye Excel'i yükle" : "Tahsilat Excel'i yükle"}
           </h1>
           <p className="text-sm text-muted-foreground">

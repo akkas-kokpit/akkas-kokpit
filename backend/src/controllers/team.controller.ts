@@ -138,14 +138,17 @@ export class TeamController {
           removed: "üyeye yeniden geçecek ekip rolleri",
         }),
       ]);
-      await writeAudit({
-        userId: req.user?.id ?? null,
-        action: AuditAction.UPDATE,
-        module: AuditModule.TEAM,
-        entityId: teamId,
-        details: `Ekip güncellendi: ${team.name}${changes ? ` — ${changes}` : ""}`,
-        ipAddress: req.ip,
-      });
+      // Hiçbir şey değişmediyse kayıt yazılmaz
+      if (changes) {
+        await writeAudit({
+          userId: req.user?.id ?? null,
+          action: AuditAction.UPDATE,
+          module: AuditModule.TEAM,
+          entityId: teamId,
+          details: `Ekip güncellendi: ${team.name} — ${changes}`,
+          ipAddress: req.ip,
+        });
+      }
       res.status(HTTP_STATUS.OK).json({ team });
     } catch (error) {
       next(error);

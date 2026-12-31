@@ -808,11 +808,11 @@ export function SalesVisitsAdminScreen() {
     "h-8 rounded-md border bg-popover px-2.5 text-[13px] outline-none focus-visible:border-ring";
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="person-card-scale page-fit flex min-w-0 flex-col gap-3 lg:gap-2.5">
       {/* Başlık ve Excel */}
-      <section className="flex flex-col rounded-xl border border-border bg-card">
-        <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2">
-          <h1 className="text-base font-semibold tracking-tight">
+      <section className="flex flex-col rounded-xl border border-border bg-card lg:shrink-0 lg:rounded-none lg:border-0 lg:bg-transparent">
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 lg:gap-x-2 lg:p-0">
+          <h1 className="text-base font-semibold tracking-tight md:text-[18px]">
             Müşteri Ziyaret Raporları
           </h1>
           <p className="text-[13px] text-muted-foreground">
@@ -826,7 +826,7 @@ export function SalesVisitsAdminScreen() {
               disabled={exportRows.length === 0 || isExporting}
               aria-haspopup="menu"
               aria-expanded={isExportOpen}
-              className="h-8 gap-1.5"
+              className="h-8 gap-1.5 md:text-xs"
             >
               <Download className="size-4" aria-hidden />
               {isExporting ? "Hazırlanıyor..." : "Excel"}
@@ -837,7 +837,7 @@ export function SalesVisitsAdminScreen() {
               <div
                 role="menu"
                 aria-label="Excel'e aktar"
-                className="absolute right-0 z-30 mt-1 flex w-[min(280px,calc(100vw-32px))] flex-col rounded-xl border border-border bg-popover p-1.5 shadow-lg"
+                className="absolute right-0 z-30 mt-1 flex max-h-[70dvh] w-[min(280px,calc(100vw-32px))] flex-col overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-lg"
               >
                 <button
                   type="button"
@@ -877,7 +877,7 @@ export function SalesVisitsAdminScreen() {
       </section>
 
       {/* Ekip durumu: kim kaç ziyaret yapmış (karta tıklayınca satışçı süzgecine eklenir) */}
-      <section aria-labelledby="team-heading" className="flex flex-col gap-2">
+      <section aria-labelledby="team-heading" className="flex flex-col gap-2 lg:shrink-0 lg:gap-1.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="team-heading" className="text-sm font-semibold">
             {filters.date === "all"
@@ -978,9 +978,9 @@ export function SalesVisitsAdminScreen() {
       </section>
 
       {/* Süzgeçler tablonun hemen üstünde */}
-      <section aria-label="Süzgeçler" className="flex flex-col rounded-xl border border-border bg-card">
+      <section aria-label="Süzgeçler" className="flex flex-col rounded-xl border border-border bg-card lg:shrink-0">
         {/* Süzgeçler: tek satır, dar ekranda alt alta */}
-        <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-2">
+        <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-2 lg:px-2.5 lg:py-1.5">
           <label htmlFor="visit-search-field" className="sr-only">
             Nerede aransın
           </label>
@@ -1178,7 +1178,7 @@ export function SalesVisitsAdminScreen() {
         </div>
       )}
 
-      <section aria-label="Ziyaret listesi" className="min-w-0">
+      <section aria-label="Ziyaret listesi" className="min-w-0 lg:flex lg:min-h-0 lg:flex-col">
         {/* Dar ekran (telefon): sıkı kart listesi */}
         <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card md:hidden">
           {isLoading ? (
@@ -1225,7 +1225,7 @@ export function SalesVisitsAdminScreen() {
         </ul>
 
         {/* Orta ve geniş ekran: sıkı tablo, başlık satırı kaydırırken sabit */}
-        <div ref={fitToViewport} className="hidden overflow-auto rounded-xl border border-border bg-card md:block">
+        <div ref={fitToViewport} className="hidden overflow-auto rounded-xl border border-border bg-card md:block lg:relative lg:min-h-0">
           <table className="w-full min-w-[860px] table-fixed border-collapse text-[13px]">
             <thead className="sticky top-0 z-10 bg-card">
               <tr className="text-left text-xs text-subtle">
@@ -1333,16 +1333,19 @@ export function SalesVisitsAdminScreen() {
       </section>
 
       {selected && (
-        <SidePanel zoom={0.75}
+        <SidePanel
           label={`${selected.firmName} ziyareti`}
           showClose={false}
           onClose={() => setSelectedId(null)}
         >
-          <VisitDetail
-            key={selected.id}
-            visit={selected}
-            onClose={() => setSelectedId(null)}
-          />
+          {/* Ayrıntı da sayfayla aynı ölçüde */}
+          <div className="person-card-scale">
+            <VisitDetail
+              key={selected.id}
+              visit={selected}
+              onClose={() => setSelectedId(null)}
+            />
+          </div>
         </SidePanel>
       )}
     </div>

@@ -143,7 +143,7 @@ export function InboxView({
   };
 
   return (
-    <div className="grid h-[calc(100dvh-190px)] min-h-[520px] grid-cols-1 overflow-hidden rounded-xl border border-border bg-card md:grid-cols-[minmax(280px,360px)_1fr]">
+    <div className="grid h-[calc(100dvh-190px)] min-h-[520px] grid-cols-1 lg:h-auto lg:min-h-[340px] lg:flex-1 lg:shrink! lg:grid-rows-[minmax(0,1fr)] overflow-hidden rounded-xl border border-border bg-card md:grid-cols-[minmax(280px,360px)_1fr]">
       {/* Sol: sohbet listesi */}
       <aside className={cn("flex min-h-0 flex-col border-r border-border", selected && "hidden md:flex")}>
         <div className="flex flex-col gap-2 border-b border-border bg-muted/30 p-2.5">

@@ -157,15 +157,16 @@ export function CustomerImportScreen() {
   const last = history?.[0];
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
-        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Cari Aktarımı</h1>
+    // Bilgisayarda tek ekran: listeler kendi içinde kayar (pencere çok kısaysa sayfa da)
+    <div className="person-card-scale page-fit flex flex-col gap-6 lg:gap-2.5 lg:overflow-y-auto lg:p-px lg:[&>*]:shrink-0">
+      <header className="flex flex-col gap-1 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0">
+        <h1 className="text-xl font-semibold tracking-tight md:text-[18px]">Cari Aktarımı</h1>
         <p className="text-sm text-muted-foreground">
           Muhasebeden gelen yeni cari listesini yükleyin. Önce ne olacağı gösterilir, onaylayınca kaydedilir.
           Mevcut firmalar silinmez ve pasife alınmaz.
         </p>
         {last && (
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground lg:mt-0">
             Son yükleme: <span className="font-medium text-foreground">{formatDateTime(last.createdAt)}</span> ·{" "}
             {last.fileName} · {last.createdBy ?? "Terminal"} · {last.created} yeni, {last.updated} güncellenen
           </p>
@@ -176,7 +177,7 @@ export function CustomerImportScreen() {
 
       {/* 1. Dosya */}
       {!result && (
-        <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
+        <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6 lg:gap-2 lg:rounded-xl lg:px-4 lg:py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="flex size-10 items-center justify-center rounded-full bg-accent text-accent-foreground">
@@ -238,7 +239,7 @@ export function CustomerImportScreen() {
         <>
           <PreviewBody preview={preview} mode="preview" tab={tab} onTab={setTab} />
 
-          <section className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 shadow-sm sm:px-6">
+          <section className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 shadow-sm sm:px-6 lg:bottom-0 lg:z-20 lg:rounded-xl lg:px-4 lg:py-2">
             <p className="text-sm text-muted-foreground">
               {nothingToDo
                 ? "Bu dosyadaki firmaların hepsi zaten kayıtlı; yüklenecek bir şey yok."
@@ -372,7 +373,7 @@ function PreviewBody({
   const label = LABELS[mode];
   return (
     <>
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 lg:gap-2">
         <Stat label={label.new} value={c.newFirms} onClick={() => onTab("new")} active={tab === "new"} />
         <Stat
           label={label.updated}
@@ -399,7 +400,7 @@ function PreviewBody({
         />
       </section>
 
-      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6 lg:gap-1.5 lg:rounded-xl lg:px-4 lg:py-2.5">
         <h2 className="text-base font-semibold">Birimler</h2>
         <div className="flex flex-wrap gap-2">
           {preview.units.map((unit) => (
@@ -455,7 +456,7 @@ function PreviewBody({
         )}
       </section>
 
-      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6 lg:min-h-[280px] lg:shrink! lg:gap-2 lg:overflow-y-auto lg:rounded-xl lg:p-3">
         <PreviewList preview={preview} tab={tab} title={TAB_TITLES[mode][tab]} />
       </section>
     </>
@@ -483,12 +484,14 @@ function Stat({
       onClick={onClick}
       className={cn(
         "flex flex-col items-start gap-0.5 rounded-2xl border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/50",
+        // Bilgisayarda alçak kutu: sayı sağda
+        "lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:content-center lg:items-center lg:gap-x-2 lg:gap-y-0 lg:rounded-xl lg:px-3 lg:py-1.5",
         active ? "border-primary ring-1 ring-primary" : "border-border",
         tone === "warn" && "border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100/70",
       )}
     >
-      <span className="text-2xl font-semibold tabular-nums">{value.toLocaleString("tr-TR")}</span>
-      <span className="text-xs font-medium">{label}</span>
+      <span className="text-2xl font-semibold tabular-nums lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:text-xl">{value.toLocaleString("tr-TR")}</span>
+      <span className={cn("text-xs font-medium", !hint && "lg:row-span-2")}>{label}</span>
       {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
     </button>
   );
@@ -518,10 +521,10 @@ function Table({ head, children, empty }: { head: string[]; children: ReactNode[
     return <p className="py-8 text-center text-sm text-muted-foreground">{empty}</p>;
   }
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto lg:relative lg:min-h-0 lg:overflow-y-auto lg:rounded-lg lg:border lg:border-border">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b text-left text-xs text-muted-foreground">
+          <tr className="border-b text-left text-xs text-muted-foreground lg:sticky lg:top-0 lg:z-10 lg:bg-secondary">
             {head.map((h) => (
               <th key={h} className="px-2 py-2 font-medium">
                 {h}
@@ -529,7 +532,7 @@ function Table({ head, children, empty }: { head: string[]; children: ReactNode[
             ))}
           </tr>
         </thead>
-        <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:px-2 [&_td]:py-2 [&_td]:align-top">
+        <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:px-2 [&_td]:py-2 [&_td]:align-top lg:[&_td]:py-1.5">
           {children}
         </tbody>
       </table>
@@ -680,7 +683,13 @@ function HistorySection({
   onOpen: (id: number) => void;
 }) {
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+    <section
+      className={cn(
+        "flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6 lg:shrink! lg:gap-2 lg:rounded-xl lg:p-3",
+        // Liste kısaysa kutu boş yere uzamaz
+        (history?.length ?? 0) > 5 && "lg:min-h-[220px]",
+      )}
+    >
       <h2 className="flex items-center gap-2 text-base font-semibold">
         <History className="size-4" aria-hidden />
         Yükleme geçmişi
@@ -691,10 +700,10 @@ function HistorySection({
       ) : history.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted-foreground">Henüz yükleme yapılmadı.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto lg:relative lg:min-h-0 lg:overflow-y-auto lg:rounded-lg lg:border lg:border-border">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b text-left text-xs text-muted-foreground">
+              <tr className="border-b text-left text-xs text-muted-foreground lg:sticky lg:top-0 lg:z-10 lg:bg-secondary">
                 <th className="px-2 py-2 font-medium">Tarih</th>
                 <th className="px-2 py-2 font-medium">Dosya</th>
                 <th className="px-2 py-2 font-medium">Yükleyen</th>
@@ -710,7 +719,7 @@ function HistorySection({
                 <tr
                   key={item.id}
                   onClick={() => onOpen(item.id)}
-                  className="cursor-pointer border-b last:border-0 hover:bg-muted/40 [&>td]:px-2 [&>td]:py-2.5"
+                  className="cursor-pointer border-b last:border-0 hover:bg-muted/40 [&>td]:px-2 [&>td]:py-2.5 lg:[&>td]:py-1.5"
                 >
                   <td className="whitespace-nowrap tabular-nums text-muted-foreground">{formatDateTime(item.createdAt)}</td>
                   <td>
@@ -764,8 +773,9 @@ function HistoryView({ id, onBack }: { id: number; onBack: () => void }) {
   }, [id]);
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
+    // Bilgisayarda tek ekran: listeler kendi içinde kayar (pencere çok kısaysa sayfa da)
+    <div className="person-card-scale page-fit flex flex-col gap-6 lg:gap-2.5 lg:overflow-y-auto lg:p-px lg:[&>*]:shrink-0">
+      <header className="flex flex-col gap-1 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0">
         <button
           type="button"
           onClick={onBack}
@@ -774,7 +784,7 @@ function HistoryView({ id, onBack }: { id: number; onBack: () => void }) {
           <ArrowLeft className="size-4" aria-hidden />
           Cari Aktarımı
         </button>
-        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{detail?.fileName ?? "Yükleme"}</h1>
+        <h1 className="text-xl font-semibold tracking-tight md:text-[18px]">{detail?.fileName ?? "Yükleme"}</h1>
         {detail && (
           <p className="text-sm text-muted-foreground">
             {formatDateTime(detail.createdAt)} · {detail.createdBy ?? "Terminal"}
